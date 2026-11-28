@@ -23,6 +23,9 @@
 //              rumpfSchaden, treffer }], trupps [{ nr, bereich, weg, arbeit ('frei'|'unterwegs'|'repariert'|'bereit') }],
 //              route (R24, src/sim/route.js: { anzahl, punkte, ziel, folgt, phase, restWeg, restZeit, drossel, … }),
 //              ansagen { liste (Ring, ANSAGE_PLAETZE feste Objekte { nr, takt, station, text }), anzahl },
+//              einschlaege (R28) { liste (Ring, einschlagPlaetze feste Objekte { nr, takt, lx, ly, lz, schaden, bereich }),
+//                anzahl } — Schiffs-Lokallage (+X Backbord, +Z Bug) jedes verbuchten Treffers, nr = laufende Nummer
+//                (0 = leer), bereich = id wie bereiche[].id; NUR Anzeige (Schadenstafel), nicht in pruefsumme(),
 //              abgewiesen (Zähler), angenommen (Zähler) }
 // REIHENFOLGE: befehl() stellt nur in die Warteschlange (fester Vorrat) — schritt() führt sie ZU BEGINN des nächsten
 //        Schritts aus. WARUM: Koop — Befehle wirken auf einer Schrittgrenze, Host und Gäste rechnen dieselbe Folge.
@@ -88,6 +91,7 @@ export const ZENTRALE = {
   hebelK: 4,              // Hebel-Rate je Hebel-Fehler (1/s) — Fahrtstufe wird in ≈ 1 s eingesteuert
   // ---------- Ansagen / Warteschlange ----------
   ansagePlaetze: 16, warteschlange: 32,
+  einschlagPlaetze: 48,   // R28: Ring der letzten Einschläge (Schadenstafel). WARUM 48: ≈ 1 Minute Dauerbeschuss bleibt sichtbar
   schadenStufen: [0.5, 0.15], // Bereichs-Zustand: darunter Meldung „beschädigt“ bzw. „ausgefallen“
 };
 
@@ -124,6 +128,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
     ansagen: { liste: Array.from({ length: Z.ansagePlaetze }, () => ({ nr: 0, takt: 0, station: '', text: '' })), anzahl: 0 },
+    einschlaege: { liste: Array.from({ length: Z.einschlagPlaetze }, () => ({ nr: 0, takt: 0, lx: 0, ly: 0, lz: 0, schaden: 0, bereich: '' })), anzahl: 0 },
     abgewiesen: 0, angenommen: 0,
     route: erstelleRoute(), // R24: Wegpunkt-Route des Kapitäns (src/sim/route.js)
   };
@@ -162,6 +167,8 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
     for (const e of zustand.ansagen.liste) { e.nr = 0; e.takt = 0; e.station = ''; e.text = ''; }
+    for (const e of zustand.einschlaege.liste) { e.nr = 0; e.takt = 0; e.lx = 0; e.ly = 0; e.lz = 0; e.schaden = 0; e.bereich = ''; }
+    zustand.einschlaege.anzahl = 0;
     zustand.ansagen.anzahl = 0; zustand.abgewiesen = 0; zustand.angenommen = 0;
     setzeRoute(zustand.route, null); zustand.route.folgt = false; letzteZ = null; letzteWerte = null;
     schlange.fill(null); inSchlange = 0; stoppOffen = false;
@@ -371,6 +378,10 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
         b.punkte = Math.max(0, b.punkte - t.schaden * Z.trefferFaktor);
         b.rumpfSchaden += t.schaden; b.treffer++;
         if (r.turm >= 0) turmLast[r.turm] += t.schaden;
+        // R28: Einschlag in den Ring (fester Platz, überschreibt den ältesten). WARUM nicht in pruefsumme(): reine
+        // Anzeige-Daten — Bereiche/Punkte tragen den Gleichlauf schon, die Summe bleibt bitgleich zu R27
+        const E = zustand.einschlaege, e = E.liste[E.anzahl % E.liste.length];
+        E.anzahl++; e.nr = E.anzahl; e.takt = zustand.takt; e.lx = l.x; e.ly = l.y; e.lz = l.z; e.schaden = t.schaden; e.bereich = r.bereich;
       }
     }
 
