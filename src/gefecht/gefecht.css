@@ -12,3 +12,17 @@
 body.treffer::after { content: ''; position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px rgba(255, 40, 20, 0.45); }
 /* R26: keine Wisch-Geste „Zurück“ (Touchpad seitlich) im Gefecht — sonst landet man unbemerkt im Startmenü */
 html, body { overscroll-behavior: none; }
+/* R28: Entwickler-Konsole (Taste ^ / Knopf) */
+#konsole-knopf { position: fixed; right: 12px; top: 8px; z-index: 70; font: 11px Consolas, monospace; letter-spacing: 0.06em;
+  color: #c9a46a; background: rgba(10, 12, 13, 0.8); border: 1px solid #3a4144; padding: 3px 8px; cursor: pointer; }
+#konsole-knopf.an, #konsole-knopf:hover { color: #ffc870; border-color: #8a6a34; }
+body.in-bruecke #konsole-knopf { top: 34px; }
+#konsole { display: none; position: fixed; left: 50%; transform: translateX(-50%); top: 36px; width: min(860px, 92vw); z-index: 70;
+  font: 13px/1.45 Consolas, 'Courier New', monospace; color: #8affa8; background: rgba(3, 7, 5, 0.92); border: 1px solid #2f6a44;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); pointer-events: auto; }
+#konsole.an { display: block; }
+#konsole .k-log { max-height: 220px; overflow: auto; padding: 6px 10px; white-space: pre-wrap; }
+#konsole .k-z.hilfe { color: #4f9a66; } #konsole .k-z.ein { color: #c9a46a; } #konsole .k-z.fehler { color: #ff7a5a; }
+#konsole .k-zeile { display: flex; gap: 6px; align-items: center; border-top: 1px solid #1f4a30; padding: 5px 10px; }
+#konsole .k-zeile span { color: #ffc870; }
+#konsole input { flex: 1; font: inherit; color: #b8ffcc; background: transparent; border: none; outline: none; }

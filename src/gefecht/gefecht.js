@@ -23,6 +23,7 @@ import { BEISPIEL_SCHIFFE } from '../sim/form/beispiele.js';
 import { erstelleCic } from '../cic/cic.js';
 import { erstelleBruecke } from '../grafik/bruecke/raum.js';
 import { erstelleBrueckenAnsicht } from '../bruecke/bruecke.js';
+import { erstelleKonsole } from './konsole.js';
 
 const SCHRITT = 1 / 60;
 const LEER_BEFEHL = Object.freeze({});
@@ -75,6 +76,9 @@ const raum = erstelleBruecke({ renderer: bild.renderer });
 const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung });
 addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
 const waffen = () => zentrale.zustand.waffen;
+// R28 (Nutzer: „eine Konsole im HUD, damit ich ganz gezielt Gegner spawnen kann“) — Taste ^ oder Knopf
+let konsoleNeustart = false;
+const konsole = erstelleKonsole({ gefecht, neustart: () => { konsoleNeustart = true; }, meldung: zeigeMeldung });
 
 // ---------------- Flak-Tasten (zusätzlich zur Flugsteuerung aus eingabe.js) ----------------
 const flakTasten = new Set();
@@ -164,7 +168,7 @@ function frame(jetzt) {
     zeigeMeldung(rt?.anzahl ? 'Route angehalten — Ruder von Hand (Navigator-Posten: ROUTE FOLGEN)' : 'Navigator aus — Ruder und Fahrt von Hand');
   }
   if (!drinnen) {
-    if (e.neustart) { gefecht.zuruecksetzen(); gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
+    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
     if (e.hilfe) hilfeUmschalten();
     if (e.kamera) zeigeMeldung('Kamera: ' + KAMERA_NAMEN[kamera.naechsterModus()]);
     if ((e.maus.dx || e.maus.dy) && kamera.modus() !== 'frei') { kamera.setzeModus('frei'); zeigeMeldung('Kamera: ' + KAMERA_NAMEN.frei + ' (C = zurück)'); }
@@ -194,7 +198,7 @@ function frame(jetzt) {
 
 // ---------------- DEBUG / Testhilfen (Browser-Konsole) ----------------
 window.spiel = {
-  THREE, bild, gefecht, welt, sim, flak, angreifer, grafik, modell, kamera, flakBefehl, SCHRITT, cic, zentrale, bruecke, raum,
+  THREE, bild, gefecht, welt, sim, flak, angreifer, grafik, modell, kamera, flakBefehl, SCHRITT, cic, zentrale, bruecke, raum, konsole,
   befehlErsatz: null,
   /** n ganze Bilder von Hand (verdecktes Pane: requestAnimationFrame läuft nicht). */
   bilder(n = 60, befehl = {}) {
