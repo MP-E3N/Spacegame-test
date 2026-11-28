@@ -218,6 +218,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   /** V: gebeugt ↔ Draufsicht · Q: Kapitänspult ↔ zurück (R26). */
   function wechsleAnsicht(ziel = kapAnsicht === 1 ? 0 : 1) {
     kapAnsicht = ziel;
+    if (tafeln.wurzel.contains(document.activeElement)) document.activeElement.blur(); // R28: Fokus nicht im Pult lassen
     const p = rechneSitzKap();
     lagetisch.setzeEingabe(false); tafeln.zeige(null);
     gleite(p.stand, p.blick, () => {
@@ -254,7 +255,13 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   function taste(e) {
     if (!aktiv || e.code === 'Tab') return;
     const runter = e.type === 'keydown';
-    if (istFeld(e.target)) {
+    // Fokus nur in der Tafel behalten, die gerade bedienbar ist (R28) — sonst Fokus weg und die Taste normal verarbeiten
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && tafeln.wurzel.contains(ae)) {
+      const bed = modus === 'posten' && tafeln.sichtbar ? tafeln.tafeln[tafeln.sichtbar]?.el : null;
+      if (!bed || !bed.contains(ae)) ae.blur();
+    }
+    if (istFeld(e.target) && document.activeElement === e.target) {
       if (runter && e.key === 'Escape') { e.preventDefault(); e.target.blur(); }
       e.stopImmediatePropagation(); // Tippen: Zeichen kommen an (kein preventDefault), Flug/Flak/Menü nicht
       return;
@@ -408,6 +415,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (modus === 'posten') zeiger.fange(e); // R27: ab jetzt wieder das Fadenkreuz
   }, true);
 
+  addEventListener('pointerup', (e) => {
+    if (e.isTrusted && aktiv && modus === 'posten' && !zeiger.gefangen && e.button === 0 && !istFeld(document.activeElement)) zeiger.fange(e);
+  });
   // ---------- Maus ----------
   leinwand.addEventListener('pointerdown', (e) => {
     if (!aktiv || modus !== 'laufen' || e.button !== 0) return;
