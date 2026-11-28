@@ -6,7 +6,7 @@
 //          { get aktiv, umschalten(), aktualisiere(dt, zeit), zeichne(), get lenktSelbst, kamera, lagetisch, test }
 // BEDIENUNG: Laufen: W A S D (Umschalt = schneller), Maus = Kopf (Klick fängt den Zeiger, Esc gibt ihn frei),
 //        E am Pult = Posten übernehmen. Am Posten: Maus bedient Tafel/Tisch, Alt HALTEN = Kopf frei drehen (loslassen →
-//        Blick zurück), E oder Esc = aufstehen. Navigator mit „Ruder von Hand“: Flugtasten steuern das Schiff (E = rollen,
+//        Blick zurück), E oder Esc = aufstehen. Am Lagetisch: V = Draufsicht ↔ über den Tisch gebeugt. Navigator mit „Ruder von Hand“: Flugtasten steuern das Schiff (E = rollen,
 //        darum dort nur Esc zum Aufstehen). Tab = zurück in die Außenansicht (gefecht.js).
 // REGEL: liest Sim-Zustand nur, Befehle nur über sende(). In der Brücke erreichen Tasten die Flugsteuerung (eingabe.js),
 //        die Flak-Tasten und das Menü-Esc NICHT (Lauscher in der Einfang-Phase) — außer am Navigator mit Ruder von Hand.
@@ -40,7 +40,19 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const passeAn = () => { kamera.aspect = (leinwand.clientWidth || innerWidth) / (leinwand.clientHeight || innerHeight); kamera.updateProjectionMatrix(); };
   addEventListener('resize', passeAn); passeAn();
 
-  const lagetisch = erstelleLagetisch({ szene: raum.szene, tisch: raum.lagetisch, gefecht, zentrale, sende, leinwand, kamera, meldung });
+  // Holo-Ebene dicht über der Platte (Bildprüfung PL: 0,35 m darüber sah man sie vom Kapitänsplatz fast nur von der Kante)
+  const T = raum.lagetisch, holoY = (T.platte ?? T.mitte.y - 0.35) + 0.16;
+  const tisch = { mitte: new THREE.Vector3(T.mitte.x, holoY, T.mitte.z), radius: T.radius, hoehe: 0.5 };
+  const lagetisch = erstelleLagetisch({ szene: raum.szene, tisch, gefecht, zentrale, sende, leinwand, kamera, meldung });
+  // Sitz je Posten = Augpunkt + Blickziel. Kapitän: über den Tisch gebeugt (≈ 27° von oben) und mit V eine Draufsicht
+  // (≈ 60°, wie eine Lagekarte) — WARUM eigene Punkte: aufrecht am Pult sähe er die Holo-Ebene fast nur von der Kante.
+  const kapZ = raum.posten.kapitaen.stand.z;
+  const SITZ_KAP = [
+    { stand: new THREE.Vector3(0, 2.02, kapZ + 0.45), blick: new THREE.Vector3(T.mitte.x, holoY, T.mitte.z + 0.15) },
+    { stand: new THREE.Vector3(0, 3.15, kapZ + 1.5), blick: new THREE.Vector3(T.mitte.x, holoY, T.mitte.z + 0.1) },
+  ];
+  let kapAnsicht = 0;
+  const sitzFuer = (id) => (id === 'kapitaen' ? SITZ_KAP[kapAnsicht] : raum.posten[id]);
   const schirme = erstelleSchirme({ raum, gefecht, zentrale });
   // WARUM vorab übersetzen: sonst ruckelt das erste Betreten (eigene Szene = eigene Shader-Programme, Regel 5)
   try { bild.renderer.compile(raum.szene, kamera); } catch { /* ältere three-Versionen: übersetzt beim ersten Bild */ }
@@ -111,20 +123,33 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     glt.danach = danach; modus = 'gleiten';
   }
   function uebernehme(id) {
-    const p = raum.posten[id];
+    const p = sitzFuer(id);
     tasten.clear(); vel.set(0, 0);
     if (document.pointerLockElement) document.exitPointerLock();
     gleite(p.stand, p.blick, () => {
-      modus = 'posten'; posten = id;
+      modus = 'posten'; posten = id; pos.copy(p.stand);
       blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0;
       cic.zeigePosten(id);
       lagetisch.setzeEingabe(id === 'kapitaen');
       meldung(STATIONEN[id] + ' übernommen');
     });
   }
+  function wechsleAnsicht() {
+    kapAnsicht = 1 - kapAnsicht;
+    const p = SITZ_KAP[kapAnsicht];
+    lagetisch.setzeEingabe(false);
+    gleite(p.stand, p.blick, () => {
+      modus = 'posten'; pos.copy(p.stand);
+      blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0;
+      lagetisch.setzeEingabe(true);
+    });
+  }
   function stehAuf() {
     if (modus !== 'posten') return;
     const id = posten;
+    // zurück auf den Boden vor dem Pult (der Kapitäns-Sitz liegt über dem Tisch)
+    const st = raum.posten[id].stand;
+    if (frei(st.x, st.z)) { pos.x = st.x; pos.z = st.z; }
     cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false;
     kopf.gier = basis.gier + versatz.gier; kopf.nick = Math.max(-0.5, Math.min(0.5, basis.nick + versatz.nick));
     versatz.gier = versatz.nick = 0;
@@ -164,6 +189,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       if (e.code === 'KeyE' && kandidat) uebernehme(kandidat);
     } else if (modus === 'posten') {
       if (e.code === 'KeyE') stehAuf();
+      else if (e.code === 'KeyV' && posten === 'kapitaen') wechsleAnsicht();
       else lagetisch.beiTaste(e);
     }
   }
@@ -224,7 +250,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       versatz.gier -= versatz.gier * k; versatz.nick -= versatz.nick * k;
     }
     kamera.position.copy(pos);
-    if (modus !== 'gleiten') kamera.position.y = modus === 'posten' ? raum.posten[posten].stand.y : AUGE;
+    if (modus === 'laufen') kamera.position.y = AUGE;
     kamera.rotation.set(kopf.nick + versatz.nick, kopf.gier + versatz.gier, 0);
     lagetisch.aktualisiere(dt);
     schirme.aktualisiere(dt, zeit);
@@ -239,7 +265,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     else if (modus === 'posten') {
       const auf = lenktSelbst() ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
       h = '<b>Alt halten</b> = Kopf drehen · ' + auf + ' · <b>Tab</b> Außenansicht';
-      if (posten === 'kapitaen') h += '<br><b>Klick</b> Ziel · <b>Strg+Klick</b> Wegpunkt anhängen · <b>Umschalt</b>+Maus Höhe · <b>ziehen</b> Endausrichtung · <b>Rechtsklick</b> Wegpunkt löschen · <b>Entf</b> letzten löschen · <b>Rad</b> Maßstab';
+      if (posten === 'kapitaen') h += '<br><b>V</b> ' + (kapAnsicht ? 'über den Tisch gebeugt' : 'Draufsicht') + ' · <b>Klick</b> Ziel · <b>Strg+Klick</b> Wegpunkt anhängen · <b>Umschalt</b>+Maus Höhe · <b>ziehen</b> Endausrichtung · <b>Rechtsklick</b> Wegpunkt löschen · <b>Entf</b> letzten löschen · <b>Rad</b> Maßstab';
     } else h = '';
     setzeHtml(hinweis, h);
   }

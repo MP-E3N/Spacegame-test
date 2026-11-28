@@ -88,7 +88,7 @@ export function erstelleBruecke({ renderer } = {}) {
     rohre: std({ color: 0x6e6a5e, roughness: 0.6, metalness: 0.45 }),
     kabel: std({ color: 0x18191a, roughness: 0.85, metalness: 0.05 }),
     tafel: std({ map: T.tafel, emissiveMap: T.tafelLeucht, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.65, metalness: 0.3 }),
-    glas: std({ color: 0x050807, emissiveMap: T.glas, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.12, metalness: 0.0 }),
+    glas: std({ color: 0x050807, emissiveMap: T.glas, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.85, metalness: 0.0 }), // R24 Bildprüfung PL: 0,12 spiegelte die Tischleuchte als weißen Fleck über das Holo
     warn: std({ map: T.warn, roughness: 0.7, metalness: 0.2 }),
     band: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     lampe: new THREE.MeshBasicMaterial({ color: 0x000000 }),
