@@ -2,7 +2,8 @@
 //        Schalttafeln mit Lampen, Röhrenschirm-Attrappen, Gitter der Lagetisch-Platte, Warnstreifen, Platzhalter-Bild
 //        für die Bedienschirme.
 // LIEFERT: brueckenTexturen() → { wand, wandRelief, boden, bodenRelief, tafel, tafelLeucht, deko, glas, warn,
-//          schirmGruen, schirmBernstein } (alles THREE.DataTexture) · KACHEL = { wand, boden, tafel, warn } (m je Kachel)
+//          schirmGruen, schirmBernstein, bedien, schaden } (alles THREE.DataTexture) · KACHEL = { wand, boden, tafel,
+//          warn, bedien } (m je Kachel)
 // REGEL: kein DOM (DataTexture statt Canvas) → der Raum lässt sich in node bauen und zählen (tests/bruecke.mjs).
 //        Fester Startwert (zufall) → gleiches Bild bei jedem Start. Bildzeile 0 = OBEN (wird beim Erzeugen gedreht,
 //        weil DataTexture keine flipY kennt: Zeile 0 der Daten = v 0 = unten).
@@ -11,7 +12,7 @@
 import * as THREE from 'three';
 import { zufall } from '../zufall.js';
 
-export const KACHEL = { wand: 2, boden: 1, tafel: 1, warn: 0.5 };
+export const KACHEL = { wand: 2, boden: 1, tafel: 1, warn: 0.5, bedien: 1 };
 
 /** Kleines RGB-Bild mit Werten 0..1 und Umbruch an den Rändern (nahtlose Kacheln). */
 class Bild {
@@ -226,6 +227,60 @@ function glasTextur() {
   const t = f.textur(); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
 }
 
+/** Bedienplatte der Kampfstationen (R25): ruhiges, dunkles Panzerblech mit Plattenfugen, Eckbolzen, wenigen
+ *  Beschriftungsschildern und Abrieb — KEINE gemalten Knöpfe (Nutzer: „nicht unendlich viele Knöpfe“). 256 px = 1 m. */
+function bedienTextur(rnd) {
+  const N = 256, P = N / 2;
+  const f = new Bild(N).fuelle(g8(50), g8(54), g8(50));
+  for (let s = 0; s < 2; s++) for (let r = 0; r < 2; r++) {
+    const x = s * P, y = r * P, t = (rnd() - 0.5) * 0.03;
+    f.rechteck(x, y, P, P, g8(50) + t, g8(54) + t, g8(50) + t);
+    f.rechteck(x, y, P, 2, g8(22), g8(24), g8(22)); f.rechteck(x, y, 2, P, g8(22), g8(24), g8(22));
+    f.rechteck(x + 2, y + 2, P - 2, 1, g8(96), g8(100), g8(94), 0.4);
+    for (const [bx, by] of [[9, 9], [P - 9, 9], [9, P - 9], [P - 9, P - 9]]) {
+      f.kreis(x + bx, y + by, 3.2, g8(30), g8(30), g8(28)); f.kreis(x + bx, y + by, 2.4, g8(104), g8(106), g8(100));
+      f.linie(x + bx - 2, y + by, x + bx + 2, y + by, g8(40), g8(40), g8(36));
+    }
+    // ein Beschriftungsschild je Platte (Strichtext), nicht jede Platte
+    if (rnd() < 0.7) {
+      const lx = x + 20 + rnd() * 40, ly = y + 24 + rnd() * 70;
+      f.rechteck(lx, ly, 44, 10, g8(168), g8(164), g8(146)); f.rahmen(lx, ly, 44, 10, 1, g8(60), g8(60), g8(54));
+      for (let k = 0; k < 4; k++) f.rechteck(lx + 4 + k * 10, ly + 4, 6, 2, g8(40), g8(40), g8(36));
+    }
+  }
+  for (let k = 0; k < 26; k++) {
+    const x = rnd() * N, y = rnd() * N, a = rnd() * Math.PI, l = 5 + rnd() * 20;
+    f.linie(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l, g8(110), g8(112), g8(104), 0.3);
+  }
+  for (let k = 0; k < 8; k++) f.kreis(rnd() * N, rnd() * N, 6 + rnd() * 14, g8(34), g8(34), g8(30), 0.12);
+  f.rauschen(rnd, 0.03);
+  return f.textur();
+}
+
+/** Schadenstafel der Technik (R25): Schiffsriss von oben mit 8 Abteilungen, Rumpf grün, zwei Abteilungen bernstein,
+ *  eine rot — liest sich auf 2 m als „Schadensbild“. Werte ≤ 0,85 (unter der Bloom-Schwelle). Bild oben = Bug. */
+function schadenTextur() {
+  const B = 256, H = 192;
+  const GR = [0.2, 0.8, 0.32], BE = [0.95, 0.58, 0.12], RO = [0.9, 0.12, 0.06];
+  const f = new Bild(B, H).fuelle(0.012, 0.03, 0.016);
+  f.rahmen(4, 4, B - 8, H - 8, 2, ...GR, 0.45);
+  // Rumpf: Spitze oben (Bug), breiter Körper, Triebwerke unten
+  const cx = B / 2, oben = 18, unten = H - 22, breit = 46;
+  const rand = (y) => (y < oben + 40 ? breit * (y - oben) / 40 : breit);
+  const zellen = [['g', 'g'], ['b', 'g'], ['g', 'r'], ['g', 'b']];
+  for (let r = 0; r < 4; r++) for (let s = 0; s < 2; s++) {
+    const y0 = oben + 44 + r * ((unten - oben - 50) / 4), y1 = y0 + (unten - oben - 50) / 4 - 4;
+    const x0 = s ? cx + 3 : cx - breit + 3, k = zellen[r][s], c = k === 'r' ? RO : k === 'b' ? BE : GR;
+    f.rechteck(x0, y0, breit - 6, y1 - y0, ...c, k === 'g' ? 0.14 : 0.55);
+    f.rahmen(x0, y0, breit - 6, y1 - y0, 1, ...c, 0.8);
+  }
+  for (let y = oben; y < unten; y++) { const w = rand(y); f.setze(cx - w, y, ...GR, 0.9); f.setze(cx + w, y, ...GR, 0.9); }
+  f.linie(cx - breit, unten, cx + breit, unten, ...GR, 0.9);
+  for (const dx of [-28, 0, 28]) f.rechteck(cx + dx - 8, unten + 2, 16, 10, ...BE, 0.5);
+  for (let j = 0; j < H; j += 2) f.rechteck(0, j, B, 1, 0, 0, 0, 0.3);
+  const t = f.textur(); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
+}
+
 /** Warnstreifen gelb/schwarz 45°, abgenutzt. 64 px = 0,5 m. */
 function warnTextur(rnd) {
   const N = 64;
@@ -243,7 +298,7 @@ export function brueckenTexturen() {
   const rnd = zufall(2424);
   return {
     ...wandTexturen(rnd), ...bodenTexturen(rnd), ...tafelTexturen(rnd),
-    deko: dekoTextur(rnd), glas: glasTextur(), warn: warnTextur(rnd),
+    deko: dekoTextur(rnd), glas: glasTextur(), warn: warnTextur(rnd), bedien: bedienTextur(rnd), schaden: schadenTextur(),
     schirmGruen: schirmPlatzhalter([0.25, 0.9, 0.4]), schirmBernstein: schirmPlatzhalter([1.0, 0.65, 0.18]),
   };
 }
