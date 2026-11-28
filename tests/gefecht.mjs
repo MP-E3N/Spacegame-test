@@ -72,7 +72,11 @@ const LAEUFE = [['sperrfeuer', 'gerade', 3600], ['zielfeuer', 'manoever', 3600],
 // R27 (Flugsystem, Kurvenneigung): Lauf 2 (Manöver, gieren ±0,5) neu gemessen — WARUM: das Schiff rollt jetzt in die
 // Kurve (neue Physik, Schnittstelle A). Mit kurvenNeigung = 0 in allen WERTE ergibt er weiter genau 04a83ebb2d636a87
 // (Gegenprobe gemessen R27); die Geradeaus-Läufe 1 und 3 sind unverändert. Zweimal gemessen, gleich.
-const ANKER = ['75110c4c026c15eb', 'f51c03b6bca530cb', '1ecd876cf82e7a15'];
+// R28 (KI, Konsole/Spawnen): Angreifer-Vorrat 10 → 34 Plätze (24 Spawn-Plätze). WARUM neue Anker: der Fingerabdruck
+// hasht m(aktiv) auch der leeren Plätze; über die ersten 10 Plätze gerechnet ist der Lauf bitgleich zu den R27-Ankern
+// 75110c4c026c15eb / f51c03b6bca530cb / 1ecd876cf82e7a15, pruefsumme() alle 60 Takte gleich (gemessen R28, mit und ohne
+// Änderung). Zweimal gemessen, gleich.
+const ANKER = ['00a1494ca6868d6b', '03a4b1b67e68ac4b', '42cfb6ec6d1b8815'];
 if (process.env.MESSEN) {
   console.log(JSON.stringify(LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T).fp)));
   process.exit(0);
