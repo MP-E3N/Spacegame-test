@@ -4,7 +4,16 @@
 // LIEFERT: erstelleGefecht({ typ?, daten?, werte? } = {}) → { welt, schiff, flak, ki, angreifer, zieleLokal, daten, lafetten,
 //          zaehler, abschuesse, schritt(dt, steuerBefehl, flakBefehl) → { kollision, treffer }, zuruecksetzen(), pruefsumme(),
 //          typ, istForm, stumm [{ index, id }], schussfeld [0..1 je Lafette], abstaende (Form) | null, hoehenfeld | null,
-//          ueberzaehlig (Türme über 255, nicht bewaffnet) } · formAbstaende(daten) · GEFECHT_FORM
+//          ueberzaehlig (Türme über 255, nicht bewaffnet), befehl(b) → { ok, grund?, anzahl? } (R28) } · formAbstaende(daten)
+//          · GEFECHT_FORM · GEFECHT_BEFEHL
+// BEFEHLE (R28, Schnittstelle I — Konsole im Gefechtstest): befehl() prüft sofort und stellt in eine Warteschlange (fester
+//   Vorrat, wie zentrale.befehl); ausgeführt ZU BEGINN des nächsten schritt(), vor dem Schiffsschritt.
+//   { art: 'spawn', typ: 'boot'|'panzer', anzahl 1..8, abstand m (angreifer.spawnGrenzen.abstandMin … 6000, waagerecht),
+//     peilung rad (WELT, 0 = +Z, Uhrzeigersinn: Richtung (−sin p, 0, cos p)), hoehe m (zum Schiff, Standard 0, |h| ≤ 6000) }
+//   { art: 'wellen', an: bool } · { art: 'leeren' }.
+//   Spawn mit zu wenig freien Plätzen: so viele wie möglich → { ok: true, anzahl, grund }; keiner frei → { ok: false, grund }.
+//   WARUM die Plätze schon beim Annehmen gezählt werden: zwischen befehl() und dem nächsten Schritt ändert sich der
+//   Zustand nur durch die Schlange selbst — die Antwort ist exakt (frei − schon eingereihte Spawns, leeren → alle frei).
 // REIHENFOLGE je Schritt (Protokoll R14, Entscheidung 3):
 //   1) Schiff fliegt + Kollision (welt.schritt)
 //   2) Angreifer fliegen, verbuchen die Flak-Ereignisse des vorigen Schritts, schießen → Treffer am Schiff (hier verbucht)
@@ -39,6 +48,8 @@ import { erstelleZentrale } from './zentrale.js';
 const START = { flak: 303, ki: 202, angreifer: 101 };
 const ABSCHUSS_VORRAT = 32;
 const FEST = new Set(['bollwerk', 'ambos']);
+/** R28 Befehls-Warteschlange (Konsole). WARUM 16: mehr als ein Mensch zwischen zwei Takten tippt; Überlauf → abgewiesen. */
+export const GEFECHT_BEFEHL = Object.freeze({ warteschlange: 16, typen: Object.freeze(['boot', 'panzer']) });
 
 /** Werte des Form-Wegs. WARUM diese Zahlen: aus dem Bollwerk abgeleitet (Rumpf reicht R ≈ 133 m weit → mindest 170,
  *  Zünder 150, rumpfZiel 90 ≈ 0,35 · 255 m, Vorrat 640 / 14 Türme, Splitter 256 / 14). */
@@ -147,7 +158,66 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
   const steuerMix = {}, fbZ = {};
   const halt = {}; // Haltebefehl für das Wrack — WARUM fest angelegt: keine neuen Objekte im Schritt (Befund Prüfer R14)
 
+  // ---------- R28 Befehle (Konsole) ----------
+  const schlange = Array.from({ length: GEFECHT_BEFEHL.warteschlange }, () => ({ art: '', typ: 'boot', anzahl: 0, abstand: 0, peilung: 0, hoehe: 0, an: true }));
+  let inSchlange = 0;
+  const befehlZaehler = { angenommen: 0, abgewiesen: 0 };
+  const abweisen = (grund) => { befehlZaehler.abgewiesen++; return { ok: false, grund }; };
+
+  /** Freie Spawn-Plätze, wenn die Schlange bis hierher ausgeführt ist. */
+  function freiNachSchlange() {
+    let frei = angreifer.freiePlaetze();
+    for (let k = 0; k < inSchlange; k++) {
+      const q = schlange[k];
+      if (q.art === 'leeren') frei = angreifer.spawnGrenzen.plaetze;
+      else if (q.art === 'spawn') frei -= Math.min(frei, q.anzahl);
+    }
+    return frei;
+  }
+
+  function befehl(b) {
+    if (!b || typeof b !== 'object') return abweisen('kein Befehl');
+    if (inSchlange >= schlange.length) return abweisen('Warteschlange voll');
+    const G = angreifer.spawnGrenzen;
+    let antwort = { ok: true };
+    if (b.art === 'spawn') {
+      if (!GEFECHT_BEFEHL.typen.includes(b.typ)) return abweisen(`typ muss ${GEFECHT_BEFEHL.typen.join(' oder ')} sein`);
+      if (!Number.isInteger(b.anzahl) || b.anzahl < 1 || b.anzahl > G.anzahlMax) return abweisen(`anzahl 1–${G.anzahlMax}`);
+      if (!Number.isFinite(b.abstand) || b.abstand < G.abstandMin || b.abstand > G.abstandMax) return abweisen(`abstand ${Math.ceil(G.abstandMin)}–${G.abstandMax} m`);
+      if (!Number.isFinite(b.peilung)) return abweisen('peilung fehlt (rad)');
+      const hoehe = b.hoehe ?? 0;
+      if (!Number.isFinite(hoehe) || Math.abs(hoehe) > G.hoeheMax) return abweisen(`hoehe ±${G.hoeheMax} m`);
+      const frei = freiNachSchlange();
+      if (frei <= 0) return abweisen(`keine freien Plätze (${G.plaetze} belegt)`);
+      const n = Math.min(frei, b.anzahl);
+      if (n < b.anzahl) antwort = { ok: true, anzahl: n, grund: `nur ${n} von ${b.anzahl} — Plätze voll` };
+      else antwort = { ok: true, anzahl: n };
+      const q = schlange[inSchlange++];
+      q.art = 'spawn'; q.typ = b.typ; q.anzahl = n; q.abstand = b.abstand; q.peilung = b.peilung; q.hoehe = hoehe;
+    } else if (b.art === 'wellen') {
+      if (typeof b.an !== 'boolean') return abweisen('an muss true oder false sein');
+      const q = schlange[inSchlange++]; q.art = 'wellen'; q.an = b.an;
+    } else if (b.art === 'leeren') {
+      schlange[inSchlange++].art = 'leeren';
+    } else return abweisen(`unbekannte art „${b.art}“ (spawn, wellen, leeren)`);
+    befehlZaehler.angenommen++;
+    return antwort;
+  }
+
+  function fuehreBefehleAus() {
+    for (let k = 0; k < inSchlange; k++) {
+      const q = schlange[k];
+      if (q.art === 'spawn') angreifer.spawne(q.typ, q.anzahl, q.abstand, q.peilung, q.hoehe, schiff.z);
+      else if (q.art === 'wellen') angreifer.setzeWellen(q.an);
+      else if (q.art === 'leeren') angreifer.leeren();
+      q.art = '';
+    }
+    inSchlange = 0;
+  }
+
   function schritt(dt, steuerBefehl, flakBefehl) {
+    // R28: Konsolen-Befehle an der Schrittgrenze (ohne Befehle: nichts — bitgleich)
+    if (inSchlange) fuehreBefehleAus();
     // 0) Wirkung der Zentrale aus dem vorigen Schritt (ein Schritt Verzug — deterministisch, Koop)
     const w = zentrale.wirkung;
     // WARUM erst Grundwerte (Befund Prüfer R23, Soll 1): mit Teilbefehlen ({ hebel }) blieben Autopilot-Ruder und stopp
@@ -216,6 +286,9 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     for (const k of Object.keys(steuerMix)) delete steuerMix[k];
     for (const k of Object.keys(fbZ)) delete fbZ[k];
     ergebnis.kollision = null; ergebnis.treffer = 0;
+    // R28: Warteschlange leer, Felder auf Grundwerte (Wellen an kommt aus angreifer.zuruecksetzen)
+    for (const q of schlange) { q.art = ''; q.typ = 'boot'; q.anzahl = 0; q.abstand = 0; q.peilung = 0; q.hoehe = 0; q.an = true; }
+    inSchlange = 0; befehlZaehler.angenommen = 0; befehlZaehler.abgewiesen = 0;
   }
 
   /** Gleichlauf: Schiffslage, Angreifer, Türme, Zähler. */
@@ -224,11 +297,15 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     let s = z.pos.x * 1.1 + z.pos.y * 1.3 + z.pos.z * 1.7 + z.hp + zaehler.schuesse * 7 + zaehler.abschuesse * 17;
     for (const g of angreifer.ziele) s += g.pos.x * 0.7 + g.pos.y * 0.9 + g.pos.z * 1.1 + g.hp;
     for (const t of flak.tuerme) s += t.gier * 3.1 + t.nick * 3.7;
+    // R28: Konsolen-Zustand — WARUM so: ohne Befehle sind alle drei Glieder 0 (bitgleich zu den alten Summen)
+    const A = angreifer;
+    s += (A.welle.an ? 0 : 19) + A.statistik.gespawnt * 23 + inSchlange * 29;
     return s;
   }
 
   return {
     welt, schiff, flak, ki, angreifer, zentrale, daten, lafetten, zaehler, abschuesse, schritt, zuruecksetzen, pruefsumme, START,
+    befehl, befehlZaehler, get befehleWartend() { return inSchlange; },
     typ: name, istForm, stumm, schussfeld, abstaende, hoehenfeld, ueberzaehlig,
     get zieleLokal() { return zieleLokal; },
   };

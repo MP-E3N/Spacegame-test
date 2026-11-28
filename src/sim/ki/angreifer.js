@@ -10,15 +10,25 @@
 //        je Welle 1, ab Welle 3 je 2, ohne Neustart. Plätze: erst die Kanonenboote (0 … boote−1), dahinter die Panzerboote
 //        (gerade Startnummer → zwei Panzerboote bilden eine eigene Rotte). Welle 1 bleibt bitgleich zum Stand R22.
 //        Die Schadensdämpfung (Flak × (1 − panzer)) rechnet die WAFFE; hier stehen nur r / hp / panzer.
+//        R28 (Nutzer: „Konsole im HUD, damit ich ganz gezielt Gegner spawnen kann“): SPAWN-PLÄTZE hinter den Wellen-Plätzen
+//        (MAXW … MAXS−1, je Rotte ein gerades Paar). spawne() setzt eine Gruppe an eine Stelle (Abstand/Peilung/Höhe zum
+//        Schiff), danach fliegen sie wie Wellen-Gegner. setzeWellen(an) friert die Wellenuhr ein, leeren() räumt alles.
+//        ENTSCHEIDUNG: Gespawnte zählen NICHT zur Welle (die Welle endet, wenn ihre eigenen Plätze leer sind). WARUM: ein
+//        vergessenes Panzerboot (Gatling × 0,15) kreist sonst minutenlang und hält die Wellen an; die Konsole ist Zugabe
+//        zur Grundlast — wer nur seine eigenen Gegner will, schaltet die Wellen aus.
 // LIEFERT: erstelleAngreifer({ startwert, abstand? }) (abstand: Felder aus ANGREIFER_ABSTAENDE, R21) → { ziele, geschosse, welle, statistik, schritt(dt, flakEreignisse, schiffZ,
 //          kugeln) → { abschuesse[{ id, pos }], treffer[{ pos, schaden }] }, zuruecksetzen() } · ANGREIFER (Werte) · GEGNER_TYP
 //          ziele[i] = { id, pos, vel, vorPos, r, hp, hpMax, aktiv, angriff, vorstoss (immer false), phase, art ('boot' |
-//          'panzer'), panzer (0..1) } — WELT, feste Slots (R23: 10 = 8 Boote + 2 Panzerboote)
+//          'panzer'), panzer (0..1) } — WELT, feste Slots (R23: 10 = 8 Boote + 2 Panzerboote; R28: + 24 Spawn = 34)
 //          geschosse = Pool { max, anzahlAktiv, aktiv (Uint8), pos/vorPos/vel (Float64 ×3), alter (Takte), art (Uint8:
 //          0 Autokanone, 1 schwere Kanone, R23 für die Grafik) } — WELT
 //          welle = { nr, gleichzeitig (belegte Plätze = boote + panzer), boote, panzer, rest (Neustarts übrig),
-//          pause (s bis zur nächsten Welle, 0 = läuft) }
-//          statistik = { abschuesse, laeufe, schuesse, treffer, schaden }
+//          pause (s bis zur nächsten Welle, 0 = läuft), an (R28: automatische Wellen an) }
+//          statistik = { abschuesse, laeufe, schuesse, treffer, schaden, gespawnt (R28) }
+//          R28: spawne(typ 'boot'|'panzer', anzahl, abstand, peilung, hoehe, schiffZ) → gesetzte Anzahl · freiePlaetze() ·
+//          setzeWellen(an) · leeren() · spawnGrenzen (SPAWN + abstandMin = mindest, ersterPlatz). Peilung WELT wie
+//          Lageschirm/navigator: 0 = +Z, Uhrzeigersinn, Richtung (−sin p, 0, cos p); abstand waagerecht, hoehe senkrecht
+//          zum Schiff. Eingaben prüft der Aufrufer (gefecht.befehl) — hier nur Klemmen.
 //          schiffZ = { pos, vel, rot (Quaternion), zerstoert } (schiff.js) · kugeln = Rumpfkugeln Schiffs-Lokal (SCHIFFSDATEN)
 // REGEL: Simulation — kein DOM, kein Math.random (eigener Zufall mit Startwert), fester Schritt, keine neuen Objekte im
 //        Schritt. Flak-Ereignisse aus Schritt n wirken zu Beginn von Schritt n+1 (wie zieldrohnen.js). Der Schaden am
@@ -81,8 +91,14 @@ export const GEGNER_TYP = Object.freeze({
 const L = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
 const welleWert = (liste, nr) => liste[Math.min(nr - 1, liste.length - 1)];
 // WARUM die Summe je Welle (nicht Max Boote + Max Panzer): die Plätze müssen für jede Welle reichen (R23: 8 + 2 = 10)
-const MAXS = Math.max(...ANGREIFER.wellen.map((b, k) => b + welleWert(ANGREIFER.panzerWellen, k + 1)),
+const MAXW = Math.max(...ANGREIFER.wellen.map((b, k) => b + welleWert(ANGREIFER.panzerWellen, k + 1)),
   ...ANGREIFER.panzerWellen.map((p, k) => p + welleWert(ANGREIFER.wellen, k + 1)));
+/** R28 Spawn-Grenzen (Konsole). WARUM 24 Plätze: drei volle Gruppen à 8; mit den 10 Wellen-Plätzen 34 Schiffe — im
+ *  Rechenbudget (Rolle KI: 20–40 Schiffe) und unter dem Turm-KI-Vorrat MAXZ 64. abstandMax 6000 = Schnittstelle I. */
+export const SPAWN = Object.freeze({ plaetze: 24, anzahlMax: 8, abstandMax: 6000, hoeheMax: 6000,
+  quer: 35, reihe: 70, streu: 10 }); // m: Rotten-Partner ± quer, nächste Rotte eine Reihe weiter außen, Zufall ± streu/2
+// WARUM gerade: Rotten sind Paare (i, i ^ 1) — der erste Spawn-Platz muss ein Paar beginnen
+const MAXS = MAXW + (MAXW & 1) + SPAWN.plaetze;
 /** Grundzustand der Arbeitsfelder je Platz (Erzeugen UND zuruecksetzen — eine Stelle für beides, Lehre R10). */
 const ST_GRUND = Object.freeze({ tot: 0, peil: 0, nick: 0, t: 0, cd: 0, weave: 0, zielZ: 0, bereit: false, weich: 0, weichPause: 0,
   wx: 0, wy: 0, wz: 0, ax: 0, ay: 0, az: 0 });
@@ -112,8 +128,10 @@ export function erstelleAngreifer({ startwert = 404, abstand = null } = {}) {
     art: new Uint8Array(N), pos: new Float64Array(N * 3), vorPos: new Float64Array(N * 3), vel: new Float64Array(N * 3) };
   const trefferVorrat = Array.from({ length: N }, () => ({ pos: { x: 0, y: 0, z: 0 }, schaden: 0 }));
   const abschuesse = [], treffer = [], ergebnis = { abschuesse, treffer };
-  const welle = { nr: 0, gleichzeitig: 0, boote: 0, panzer: 0, rest: 0, pause: 0 };
-  const statistik = { abschuesse: 0, laeufe: 0, schuesse: 0, treffer: 0, schaden: 0 };
+  const welle = { nr: 0, gleichzeitig: 0, boote: 0, panzer: 0, rest: 0, pause: 0, an: true };
+  const statistik = { abschuesse: 0, laeufe: 0, schuesse: 0, treffer: 0, schaden: 0, gespawnt: 0 };
+  const SP0 = MAXS - SPAWN.plaetze, wahl = new Int32Array(SPAWN.anzahlMax); // erster Spawn-Platz, gewählte Plätze
+  const spawnGrenzen = Object.freeze({ ...SPAWN, abstandMin: A.mindest, ersterPlatz: SP0 });
   let naechsteId, zeiger;
   // Vorlagen (keine neuen Objekte im Schritt)
   const v1 = { x: 0, y: 0, z: 0 }, v2 = { x: 0, y: 0, z: 0 }, ab = { t: 0, x: 0, y: 0, z: 0 }, mP = { x: 0, y: 0, z: 0 };
@@ -137,7 +155,8 @@ export function erstelleAngreifer({ startwert = 404, abstand = null } = {}) {
     geschosse.aktiv.fill(0); geschosse.anzahlAktiv = 0; geschosse.verworfen = 0;
     geschosse.alter.fill(0); geschosse.art.fill(0); geschosse.pos.fill(0); geschosse.vorPos.fill(0); geschosse.vel.fill(0);
     artSlot.fill(0);
-    welle.nr = 0; welle.gleichzeitig = 0; welle.boote = 0; welle.panzer = 0; welle.rest = 0; welle.pause = A.erstePause;
+    welle.nr = 0; welle.gleichzeitig = 0; welle.boote = 0; welle.panzer = 0; welle.rest = 0; welle.pause = A.erstePause; welle.an = true;
+    wahl.fill(0);
     for (const k in statistik) statistik[k] = 0;
     abschuesse.length = 0; treffer.length = 0;
   }
@@ -172,11 +191,79 @@ export function erstelleAngreifer({ startwert = 404, abstand = null } = {}) {
     welle.boote = welleWert(A.wellen, welle.nr);
     welle.panzer = welleWert(A.panzerWellen, welle.nr);
     welle.gleichzeitig = welle.boote + welle.panzer;
-    for (let i = 0; i < MAXS; i++) artSlot[i] = i >= welle.boote && i < welle.gleichzeitig ? 1 : 0;
+    // WARUM nur bis MAXW: die Spawn-Plätze behalten ihre Art (R28)
+    for (let i = 0; i < MAXW; i++) artSlot[i] = i >= welle.boote && i < welle.gleichzeitig ? 1 : 0;
     // WARUM Neustarts nur für Boote: „je Welle 1 Panzerboot“ (R23) — ein abgeschossenes Panzerboot kommt nicht wieder
     welle.rest = welle.boote * (A.kontingent - 1);
     welle.pause = 0;
     for (let i = 0; i < welle.gleichzeitig; i++) erscheine(i, schiffZ);
+  }
+
+  // ---------- R28 Konsole: Spawnen, Wellen an/aus, Leeren ----------
+  function freiePlaetze() {
+    let n = 0;
+    for (let i = SP0; i < MAXS; i++) if (!ziele[i].aktiv) n++;
+    return n;
+  }
+
+  /** Gruppe an einer Stelle erscheinen lassen. Rückgabe: gesetzte Anzahl (≤ anzahl, so viele Plätze frei sind). */
+  function spawne(typ, anzahl, abstand, peilung, hoehe, schiffZ) {
+    const art = typ === 'panzer' ? 1 : 0;
+    const n0 = Math.max(0, Math.min(SPAWN.anzahlMax, anzahl | 0));
+    const ab = Math.max(A.mindest, Math.min(SPAWN.abstandMax, abstand));
+    const hh = Math.max(-SPAWN.hoeheMax, Math.min(SPAWN.hoeheMax, hoehe || 0));
+    // Plätze wählen: erst ganze freie Paare (eine Rotte = ein Paar i, i ^ 1 — so wartet die Rotte aufeinander), dann Lücken
+    let n = 0;
+    for (let i = SP0; i < MAXS && n + 2 <= n0; i += 2) if (!ziele[i].aktiv && !ziele[i + 1].aktiv) { wahl[n++] = i; wahl[n++] = i + 1; }
+    for (let i = SP0; i < MAXS && n < n0; i++) {
+      if (ziele[i].aktiv) continue;
+      let schon = false;
+      for (let k = 0; k < n; k++) if (wahl[k] === i) { schon = true; break; }
+      if (!schon) wahl[n++] = i;
+    }
+    if (!n) return 0;
+    const S = schiffZ.pos, ex = -Math.sin(peilung), ez = Math.cos(peilung); // waagerecht nach außen
+    const qx = Math.cos(peilung), qz = Math.sin(peilung);                   // waagerecht quer (⊥ außen)
+    // Peilung/Nick der Gruppenmitte im Schiffsrahmen → Sammelpunkt in derselben Richtung (Angriff kommt von dort)
+    v2.x = ex * ab; v2.y = hh; v2.z = ez * ab; zuSchiff(schiffZ, v2, v2);
+    const dm = L(v2.x, v2.y, v2.z) || 1, peilS = Math.atan2(v2.x, v2.z), nickS = Math.asin(Math.max(-1, Math.min(1, v2.y / dm)));
+    // WARUM direkt Anlauf innerhalb des Sammelrings: sonst flögen nah gesetzte Gegner erst nach außen auf 1800 m zurück
+    const direkt = dm <= A.sammeln + A.sammelNah;
+    const tempo = TEMPO[art];
+    for (let k = 0; k < n; k++) {
+      const i = wahl[k], z = ziele[i], s = st[i];
+      const reihe = k >> 1, seite = (k === n - 1 && !(k & 1)) ? 0 : (k & 1 ? 1 : -1); // ein letzter Einzelner in die Mitte
+      const r = ab + reihe * SPAWN.reihe;
+      z.pos.x = S.x + ex * r + qx * seite * SPAWN.quer + (rnd() - 0.5) * SPAWN.streu;
+      z.pos.y = S.y + hh + (rnd() - 0.5) * SPAWN.streu;
+      z.pos.z = S.z + ez * r + qz * seite * SPAWN.quer + (rnd() - 0.5) * SPAWN.streu;
+      const dx = S.x - z.pos.x, dy = S.y - z.pos.y, dz = S.z - z.pos.z, d = L(dx, dy, dz) || 1;
+      z.vel.x = dx / d * tempo; z.vel.y = dy / d * tempo; z.vel.z = dz / d * tempo;
+      z.vorPos.x = z.pos.x; z.vorPos.y = z.pos.y; z.vorPos.z = z.pos.z;
+      artSlot[i] = art;
+      if (art) { z.art = 'panzer'; z.r = P.r; z.hpMax = P.hpMax; z.panzer = P.panzer; } else { z.art = 'boot'; z.r = A.r; z.hpMax = A.hpMax; z.panzer = 0; }
+      z.id = naechsteId++; z.hp = z.hpMax; z.aktiv = true; z.angriff = false;
+      // Sammelpunkt g = peil + (i & 1)·0,12 wie bei den Wellen — beide Partner mit der Peilung der Gruppenmitte
+      s.peil = peilS; s.nick = nickS;
+      s.tot = 0; s.t = 0; s.cd = 0; s.weave = rnd() * 2 * Math.PI; s.zielZ = (rnd() * 2 - 1) * A.rumpfZiel;
+      s.bereit = false; s.weich = 0; s.weichPause = 0;
+      if (direkt) { z.phase = 'anlauf'; statistik.laeufe++; } else z.phase = 'sammeln';
+    }
+    statistik.gespawnt += n;
+    return n;
+  }
+
+  /** Automatische Wellen an/aus. Aus: keine neue Welle, keine Neustarts, die Wellenpause steht (läuft beim Einschalten weiter). */
+  function setzeWellen(an) { welle.an = !!an; }
+
+  /** Alle Gegner (Wellen- und Spawn-Plätze) und ihre Geschosse weg; Abschusszähler bleiben. WARUM rest = 0: die laufende
+   *  Welle gilt als beendet — mit Wellen an kommt nach der normalen Pause die nächste (sauberer Neuanfang). */
+  function leeren() {
+    for (let i = 0; i < MAXS; i++) {
+      const z = ziele[i]; z.aktiv = false; z.angriff = false; z.hp = 0; z.phase = 'warten'; st[i].tot = 0;
+    }
+    welle.rest = 0;
+    geschosse.aktiv.fill(0); geschosse.anzahlAktiv = 0;
   }
 
   function ausweichen(i, px, py, pz) {
@@ -346,8 +433,9 @@ export function erstelleAngreifer({ startwert = 404, abstand = null } = {}) {
         if (z.aktiv && L(z.pos.x - q.x, z.pos.y - q.y, z.pos.z - q.z) < A.ausweich.nah) ausweichen(i, q.x, q.y, q.z);
       }
     }
-    // 2) Wellen: Neustart freier Plätze, Wellenende → Pause → nächste Welle
-    if (welle.pause > 0) {
+    // 2) Wellen: Neustart freier Plätze, Wellenende → Pause → nächste Welle. R28: nur mit Wellen an; die Spawn-Plätze
+    //    (≥ MAXW) liegen hinter welle.gleichzeitig und zählen nicht mit (Entscheidung im Dateikopf)
+    if (!welle.an) { /* Wellenuhr steht */ } else if (welle.pause > 0) {
       welle.pause -= dt;
       if (welle.pause <= 1e-9) starteWelle(schiffZ);
     } else {
@@ -367,5 +455,5 @@ export function erstelleAngreifer({ startwert = 404, abstand = null } = {}) {
   }
 
   zuruecksetzen();
-  return { ziele, geschosse, welle, statistik, schritt, zuruecksetzen };
+  return { ziele, geschosse, welle, statistik, schritt, zuruecksetzen, spawne, freiePlaetze, setzeWellen, leeren, spawnGrenzen };
 }
