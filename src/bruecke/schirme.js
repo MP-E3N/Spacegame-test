@@ -128,5 +128,5 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
     }
     return true; // Waffen-Lageschirm: nur Anzeige
   }
-  return { aktualisiere, zeiger, klick };
+  return { aktualisiere, zeiger, klick, fluglage };
 }

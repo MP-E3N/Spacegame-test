@@ -19,6 +19,7 @@ import { erstelleSchirme } from './schirme.js';
 import { erstelleTafeln } from './tafeln.js';
 import { erstelleZeiger } from './zeiger.js';
 import { erstelleAmbiente } from './ambiente.js';
+import { erstelleRegler } from './regler.js';
 import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
 import { RAUM } from '../grafik/bruecke/raum.js';
 import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
@@ -97,6 +98,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const schirme = erstelleSchirme({ raum, gefecht, zentrale, sende, meldung });
   const tafeln = erstelleTafeln({ raum, cic });
   const ambiente = erstelleAmbiente({ raum, effekte, zentrale, ton });
+  // R29: Drehregler unter der Fluglage am Navigator (Kurs, Nick, Roll → Autopilot)
+  const regler = erstelleRegler({ raum, gefecht, zentrale, sende, fluglage: schirme.fluglage, meldung, ton });
+  addEventListener('pointerup', () => { if (regler.zieht) regler.ende(); });
   // Tafel-Knöpfe klicken hörbar (auch die am Fadenkreuz nachgestellten Klicks)
   addEventListener('click', (e) => {
     if (!aktiv || !ton) return;
@@ -354,6 +358,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (!aktiv) return;
     e.preventDefault();
     if (modus !== 'posten' || !e.deltaY) return;
+    if (posten === 'navigator' && regler.hoverI >= 0) { regler.rad(regler.hoverI, e.deltaY, e.shiftKey); zeigeReglerSchild(regler.hoverI, zeiger.gefangen ? zeiger.x : e.clientX, zeiger.gefangen ? zeiger.y : e.clientY); return; }
     // Befund Prüfer R27 (Soll 1): über einer überlaufenden Tafel scrollt das Rad die Tafel
     const px = zeiger.gefangen ? zeiger.x : e.clientX, py = zeiger.gefangen ? zeiger.y : e.clientY;
     const tafel = document.elementFromPoint(px, py)?.closest?.('.cic-schirmtafel.bedienbar');
@@ -367,6 +372,14 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const sprungSchild = document.createElement('div'); sprungSchild.id = 'br-sprung'; document.body.append(sprungSchild);
   let sprung = null, zeigerAufTisch = false;
   const tischPunkt = new THREE.Vector3();
+  /** Schild am Fadenkreuz über einem Drehregler (R29). */
+  function zeigeReglerSchild(i, x, y) {
+    if (i < 0) return;
+    sprung = '__regler'; tafeln.markiere(null); zeiger.zeigeZiel(true);
+    sprungSchild.classList.add('an');
+    setzeHtml(sprungSchild, '⟲ ' + regler.text(i) + ' — Rad drehen (Umschalt ×10) · ziehen · Rechtsklick = zurück');
+    sprungSchild.style.transform = 'translate(' + Math.round(x + 16) + 'px,' + Math.round(y + 12) + 'px)';
+  }
   function setzeSprung(id, x = 0, y = 0) {
     if (id !== sprung) {
       sprung = id;
@@ -377,7 +390,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (id) sprungSchild.style.transform = 'translate(' + Math.round(x + 16) + 'px,' + Math.round(y + 12) + 'px)';
   }
   const strahl = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitP = new THREE.Vector3(), tischEbene = new THREE.Plane(new THREE.Vector3(0, 1, 0), -holoY);
-  const lageMeshes = [], lageVon = new Map(), lageTreffer = [];
+  const lageMeshes = [], lageVon = new Map(), lageTreffer = [], reglerTreffer = [];
   for (const id of POSTEN_IDS_ALLE()) { const m = raum.posten[id].lage; if (m) { lageMeshes.push(m); lageVon.set(m, id); } }
   function POSTEN_IDS_ALLE() { return Object.keys(raum.posten); }
   /** Huelle je Station (Setbauer R27); Ersatz: Kasten um den Schirm bis zum Boden. */
@@ -405,6 +418,12 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       const h = strahl.intersectObjects(lageMeshes, false, lageTreffer)[0];
       if (h && lageVon.get(h.object) === posten && h.uv) { best = h.distance; art = 'lage'; id = posten; was.u = h.uv.x; was.v = h.uv.y; }
     }
+    // R29: Drehregler am Navigator
+    if (posten === 'navigator' && regler.meshes.length) {
+      reglerTreffer.length = 0;
+      const h = strahl.intersectObjects(regler.meshes, true, reglerTreffer)[0];
+      if (h && h.distance < best) { let o = h.object, i = -1; while (o && (i = regler.index(o)) < 0) o = o.parent; if (i >= 0) { best = h.distance; art = 'regler'; id = posten; was.i = i; } }
+    }
     // Tisch: als Kapitän gehört er dem Lagetisch, sonst ist er ein Sprungziel
     let tTisch = Infinity;
     if (ray.intersectPlane(tischEbene, hitP) && Math.hypot(hitP.x - T.mitte.x, hitP.z - T.mitte.z) <= T.radius + 0.15) tTisch = hitP.distanceTo(ray.origin);
@@ -425,7 +444,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (!aktiv || modus !== 'posten') return false;
     if (posten === 'kapitaen' && lagetisch.navModus) { if (sprung) setzeSprung(null); return false; } // R28: Planen hat Vorrang
     if (umsehen && art === 'bewegung') { setzeSprung(null); return false; }
+    if (art === 'bewegung' && regler.zieht) { regler.ziehe(x); zeigeReglerSchild(regler.hoverI, x, y); return true; }
     const w = trifft(x, y);
+    if (art === 'bewegung' && w && w.art === 'regler') { regler.hover(w.i); zeigeReglerSchild(w.i, x, y); return true; }
+    if (art === 'bewegung') regler.hover(-1);
+    if (art === 'druck' && w && w.art === 'regler') { if (taste === 0) regler.start(w.i, x); else if (taste === 2) regler.zurueck(w.i); return true; }
     if (art === 'bewegung') {
       setzeSprung(w && w.art === 'station' ? w.id : null, x, y);
       if (w && w.art === 'lage') schirme.zeiger?.(w.id, w.u, w.v);
@@ -583,6 +606,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     lagetisch.setzeSchilder(modus === 'posten' && posten === 'kapitaen' && !umsehen && kapAnsicht !== 2);
     lagetisch.aktualisiere(dt);
     schirme.aktualisiere(dt, zeit);
+    regler.aktualisiere(dt);
 
     // Hinweise
     kandidat = modus === 'laufen' ? sucheKandidat() : null;
@@ -603,7 +627,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       h = (fang ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';
       if (posten === 'kapitaen' && kapAnsicht === 2) h += '<br><b>Q</b> zurück an den Tisch · Pult mit der Maus bedienen';
       else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen)') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Bereich · <b>K</b> Kurs/Nord oben · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
-      else h += ' · <b>Rad</b> Zoom · <b>G</b> ' + (nah ? 'Tafel + Lage-Schirm' : 'nah an die Tafel');
+      else h += ' · <b>Rad</b> Zoom · <b>G</b> ' + (nah ? 'Tafel + Lage-Schirm' : 'nah an die Tafel') + (posten === 'navigator' ? '<br><b>Drehregler</b> unter der Fluglage: Rad/ziehen = Soll-Kurs/Nick/Roll für den Autopiloten · <b>Rechtsklick</b> = zurück' : '');
     } else h = '';
     setzeHtml(hinweis, h);
   }
