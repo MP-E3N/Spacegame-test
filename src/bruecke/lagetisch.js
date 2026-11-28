@@ -25,6 +25,7 @@ const HELL = 1.6; // WARUM > 1: Holo-Linien sollen leicht im Bloom glimmen (Schw
 // WARUM gesättigt und ohne HELL (Spieltest R24, Muss): AgX entsättigt helle Farben — mit HELL 1,6 sah die Bahn weiß aus
 const ART_FARBE = [[0.08, 0.85, 0.2], [1.0, 0.6, 0.02], [1.0, 0.1, 0.04]];
 const TAKT = { route: 0.5, geist: 0.2 };
+const WP_TEXT = Array.from({ length: ROUTE_MAX }, (_, i) => 'WP' + (i + 1)); // fest — keine Zeichenkette je Bild (Kann R25)
 
 function linienMat(farbe, deck = 0.85) {
   return new THREE.LineBasicMaterial({ color: new THREE.Color(farbe).multiplyScalar(HELL), transparent: true, opacity: deck,
@@ -205,7 +206,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       return;
     }
     if (!t || Math.hypot(t.x, t.z) > R) { geist.sichtbar = false; leinwand.style.cursor = ''; return; }
-    if (kontaktAm(e) !== null) { geist.sichtbar = false; leinwand.style.cursor = 'pointer'; return; }
+    if (!e.ctrlKey && kontaktAm(e) !== null) { geist.sichtbar = false; leinwand.style.cursor = 'pointer'; return; }
     leinwand.style.cursor = '';
     geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.ausrichtung = null; geist.schmutzig = true;
   }
@@ -213,7 +214,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     if (!eingabe || e.button !== 0) return;
     // Spieltest R24 (Muss): nach „E“ steht der Zeiger still — ohne eigenen Zielstrahl ging der erste Klick verloren
     // R25: Klick auf einen Kontakt = Ziel-Priorität (Kapitän hat Befehlsgewalt über die Waffen)
-    if (!geist.zieht) { const id = kontaktAm(e); if (id !== null) { waehleKontakt(id); return; } }
+    if (!geist.zieht && !e.ctrlKey) { const id = kontaktAm(e); if (id !== null) { waehleKontakt(id); return; } } // Strg = immer Wegpunkt (Kann R25)
     if (!geist.zieht) {
       const t = aufEbene(e, 0);
       if (t && Math.hypot(t.x, t.z) <= R) { geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.schmutzig = true; }
@@ -388,7 +389,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       m4.compose(v3.set(x, y, zz), q0, eins); wpMesh.setMatrixAt(w++, m4);
       ow = stiel(ps, ow, x, y, zz);
       if (p.ausrichtung !== null && p.ausrichtung !== undefined) op = pfeil(pp, op, x, y, zz, p.ausrichtung);
-      if (schilderAn) stelle(wpSchilder[i], x, y, zz, 'WP' + (i + 1), undefined, bw, bh);
+      if (schilderAn) stelle(wpSchilder[i], x, y, zz, WP_TEXT[i], undefined, bw, bh);
     }
     for (let i = 0; i < ROUTE_MAX; i++) if (!schilderAn || !Rt || i < Rt.ziel || i >= Rt.anzahl) aus(wpSchilder[i]);
     wpMesh.count = w; wpMesh.instanceMatrix.needsUpdate = true;

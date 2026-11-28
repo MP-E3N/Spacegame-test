@@ -120,9 +120,15 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   function sucheKandidat() {
     let best = null, bestD = NAH.abstand;
     for (const id of POSTEN_IDS) {
-      const p = raum.posten[id], d = Math.hypot(p.stand.x - pos.x, p.stand.z - pos.z);
+      const p = raum.posten[id];
+      let d = Math.hypot(p.stand.x - pos.x, p.stand.z - pos.z), blickZiel = p.blick;
+      if (id === 'kapitaen') {
+        // Befund Prüfer R25 (Soll 1): am ganzen Bogen um den Tisch einsteigen, nicht nur am Heck (±36°)
+        const w = Math.atan2(-(pos.x - T.mitte.x), -(pos.z - T.mitte.z));
+        if (w >= RING.winkelMin && w <= RING.winkelMax) { d = Math.min(d, Math.abs(Math.hypot(pos.x - T.mitte.x, pos.z - T.mitte.z) - RING.radius)); blickZiel = T.mitte; }
+      }
       if (d > bestD) continue;
-      const w = blickWinkel(pos, p.blick, wTmp);
+      const w = blickWinkel(pos, blickZiel, wTmp);
       if (Math.abs(winkelDiff(w.gier, kopf.gier)) > NAH.winkel) continue;
       best = id; bestD = d;
     }
@@ -242,7 +248,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   /** R25 (Nutzer: „an der Captain-Station muss ich beim Navigieren auch den Schub einstellen“): W/S = Fahrtstufe ±1. */
   function fahrtStufe(d) {
     const N = zentrale.zustand.navigator, jetzt = N.fahrtAktiv ? N.stufe : 0;
-    const neu = Math.max(-1, Math.min(3, jetzt + d));
+    // Kann R25: S hält bei „Halt“ an — „Zurück“ nur über den Knopf (sonst fährt ein S zu viel rückwärts)
+    const neu = Math.max(jetzt < 0 ? -1 : 0, Math.min(3, jetzt + d));
+    if (N.fahrtAktiv && neu === jetzt) return;
     const r = sende({ station: 'navigator', art: 'fahrt', stufe: neu });
     if (r && r.ok === false) meldung('Fahrt abgewiesen: ' + r.grund); else meldung('Fahrt: ' + FAHRTSTUFEN[neu + 1].name.toUpperCase());
   }
@@ -328,6 +336,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       rn = Math.sin(t * 47) * 0.021 * ruck; rg = Math.sin(t * 59 + 1) * 0.015 * ruck; rr = Math.sin(t * 37 + 2) * 0.012 * ruck;
     }
     kamera.rotation.set(kopf.nick + versatz.nick + rn, kopf.gier + versatz.gier + rg, rr);
+    // Befund Prüfer R25 (Soll 2): project() nutzt matrixWorldInverse — sonst hängen die Schilder ein Bild nach (beim Stoß sichtbar)
+    kamera.updateMatrixWorld();
     effekte.aktualisiere(dt, kamera);
     lagetisch.setzeSchilder(modus === 'posten' && posten === 'kapitaen' && !umsehen);
     lagetisch.aktualisiere(dt);
@@ -358,7 +368,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     /** Treffer am Schiff (gefecht.js, je Bild): Stärke 0..1 → Kamera-Stoß, Licht-Störung (Raum), Funken + Rauch. */
     treffer(staerke) {
       if (!aktiv || !(staerke > 0)) return;
-      ruck = Math.min(1.3, ruck + staerke);
+      ruck = Math.min(1, ruck + staerke); // Kann R25: Deckel = Protokollgrenze 4 cm / 1,2°
       raum.stoerung?.(staerke);
       effekte.treffer(staerke);
     },
