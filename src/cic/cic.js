@@ -107,6 +107,10 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
       energieWaffen: 'ENERGIE → WAFFEN', energieAntrieb: 'ENERGIE → ANTRIEB', energieAusgleich: 'ENERGIE AUSGLEICH', kursHalten: 'RUDER FREI', volleFahrt: 'VOLLE FAHRT' }[code] ?? code;
     knopf(kurz, () => schicke({ station: 'kapitaen', art: 'anweisung', code }), schnell, 'klein').title = ANWEISUNGEN[code];
   }
+  // R25 (Nutzer: „an der Captain-Station beim Navigieren auch den Schub einstellen“) — auch per W/S am Tisch
+  const kapFahrt = el('div', 'cic-reihe', null, kap.inhalt); el('label', null, 'SCHUB', kapFahrt);
+  el_.kapFahrt = FAHRTSTUFEN.map((f) => knopf(f.name.toUpperCase(), () => schicke({ station: 'navigator', art: 'fahrt', stufe: f.stufe }), kapFahrt, 'klein'));
+  knopf('STOPP', () => schicke({ station: 'navigator', art: 'stopp' }), kapFahrt, 'klein rot');
 
   // =====================================================================================
   // LAGESCHIRM (Mitte)
@@ -328,6 +332,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     setze(el_.nav.antrieb, (Wk.nachbrennerFrei ? 'Nachbrenner frei' : 'Nachbrenner GESPERRT') + (Wk.drehFaktor < 0.99 ? ' · Ruder ' + Math.round(Wk.drehFaktor * 100) + ' %' : ''));
     klasse(el_.nav.antrieb, 'warn', !Wk.nachbrennerFrei);
     el_.fahrt.forEach((k, i) => klasse(k, 'an', N.fahrtAktiv && N.stufe === FAHRTSTUFEN[i].stufe));
+    el_.kapFahrt.forEach((k, i) => klasse(k, 'an', N.fahrtAktiv && N.stufe === FAHRTSTUFEN[i].stufe));
     el_.massstab.forEach((k, i) => klasse(k, 'an', schirm.massstab === MASSSTAEBE[i]));
 
     // ----- Crew/Mechanik -----

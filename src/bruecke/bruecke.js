@@ -6,7 +6,8 @@
 //          { get aktiv, umschalten(), aktualisiere(dt, zeit), zeichne(), get lenktSelbst, kamera, lagetisch, test }
 // BEDIENUNG: Laufen: W A S D (Umschalt = schneller), Maus = Kopf (Klick fängt den Zeiger, Esc gibt ihn frei),
 //        E am Pult = Posten übernehmen. Am Posten: Maus bedient Tafel/Tisch, Alt HALTEN = Kopf frei drehen (loslassen →
-//        Blick zurück), E oder Esc = aufstehen. Am Lagetisch: V = Draufsicht ↔ über den Tisch gebeugt. Navigator mit „Ruder von Hand“: Flugtasten steuern das Schiff (E = rollen,
+//        Blick zurück), E oder Esc = aufstehen, Rad = Zoom. Am Lagetisch (R25): A/D = um den Tisch gehen, W/S = Fahrtstufe,
+//        V = Draufsicht ↔ über den Tisch gebeugt. Laufen wackelt leicht; Treffer stoßen die Kamera (treffer(staerke)). Navigator mit „Ruder von Hand“: Flugtasten steuern das Schiff (E = rollen,
 //        darum dort nur Esc zum Aufstehen). Tab = zurück in die Außenansicht (gefecht.js).
 // REGEL: liest Sim-Zustand nur, Befehle nur über sende(). In der Brücke erreichen Tasten die Flugsteuerung (eingabe.js),
 //        die Flak-Tasten und das Menü-Esc NICHT (Lauscher in der Einfang-Phase) — außer am Navigator mit Ruder von Hand.
@@ -15,7 +16,8 @@ import * as THREE from 'three';
 import './bruecke.css';
 import { erstelleLagetisch } from './lagetisch.js';
 import { erstelleSchirme } from './schirme.js';
-import { STATIONEN } from '../netz/stationsbefehle.js';
+import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
+import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
 
 const AUGE = 1.7, RADIUS = 0.28;
 const TEMPO = { gehen: 2.2, laufen: 4.2, anlauf: 10 };
@@ -47,13 +49,23 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // Sitz je Posten = Augpunkt + Blickziel. Kapitän: über den Tisch gebeugt (≈ 27° von oben) und mit V eine Draufsicht
   // (≈ 60°, wie eine Lagekarte) — WARUM eigene Punkte: aufrecht am Pult sähe er die Holo-Ebene fast nur von der Kante.
   // Blick leicht nach Steuerbord (−X) versetzt: der Tisch rückt im Bild nach links, die Tafeln rechts verdecken ihn nicht (Spieltest R24).
-  const kapZ = raum.posten.kapitaen.stand.z;
-  const SITZ_KAP = [
-    { stand: new THREE.Vector3(0, 2.02, kapZ + 0.45), blick: new THREE.Vector3(T.mitte.x - 0.35, holoY, T.mitte.z + 0.15) },
-    { stand: new THREE.Vector3(0, 3.15, kapZ + 1.5), blick: new THREE.Vector3(T.mitte.x - 0.5, holoY, T.mitte.z + 0.1) },
-  ];
-  let kapAnsicht = 0;
-  const sitzFuer = (id) => (id === 'kapitaen' ? SITZ_KAP[kapAnsicht] : raum.posten[id]);
+  // R25 (Nutzer: „am Kapitänstisch mit A und D um den Tisch bewegen“): der Sitz hängt am Winkel kapWinkel auf dem Gehbogen
+  // (0 = Heckseite −Z, raum.kapitaenRing), beide Ansichten drehen mit.
+  const kapSt = raum.posten.kapitaen.stand;
+  const RING = raum.kapitaenRing ?? { mitte: new THREE.Vector3(T.mitte.x, 0, T.mitte.z), radius: Math.hypot(kapSt.x - T.mitte.x, kapSt.z - T.mitte.z), winkelMin: -1.75, winkelMax: 1.75 };
+  const ANSICHT = [{ ab: 0.45, auge: 2.02, seite: 0.35, vor: 0.15 }, { ab: 1.5, auge: 3.15, seite: 0.5, vor: 0.1 }];
+  let kapAnsicht = 0, kapWinkel = 0;
+  const sitzKap = { stand: new THREE.Vector3(), blick: new THREE.Vector3() };
+  function rechneSitzKap() {
+    const A = ANSICHT[kapAnsicht], ux = Math.sin(kapWinkel), uz = -Math.cos(kapWinkel), d = Math.max(0.4, RING.radius - A.ab);
+    // Bild-rechts bei Blick zur Tischmitte = (−cos a, 0, −sin a); „vor“ = über die Mitte hinaus
+    sitzKap.stand.set(T.mitte.x + ux * d, A.auge, T.mitte.z + uz * d);
+    sitzKap.blick.set(T.mitte.x - Math.cos(kapWinkel) * A.seite - ux * A.vor, holoY, T.mitte.z - Math.sin(kapWinkel) * A.seite - uz * A.vor);
+    return sitzKap;
+  }
+  const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : raum.posten[id]);
+  const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [] });
+  let fov = 70, ruck = 0, schrittPhase = 0;
   const schirme = erstelleSchirme({ raum, gefecht, zentrale });
   // WARUM vorab übersetzen: sonst ruckelt das erste Betreten (eigene Szene = eigene Shader-Programme, Regel 5)
   try { bild.renderer.compile(raum.szene, kamera); } catch { /* ältere three-Versionen: übersetzt beim ersten Bild */ }
@@ -97,6 +109,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const nx = pos.x + vel.x * dt, nz = pos.z + vel.y * dt;
     if (frei(nx, pos.z)) pos.x = nx; else vel.x = 0;
     if (frei(pos.x, nz)) pos.z = nz; else vel.y = 0;
+    // Schrittphase (R25, Nutzer: „beim Laufen ein leichtes Kamerawackeln“): 1,8 Schritte/s beim Gehen
+    schrittPhase += Math.hypot(vel.x, vel.y) / TEMPO.gehen * 1.8 * Math.PI * dt;
   }
   const POSTEN_IDS = Object.keys(raum.posten), wTmp = { gier: 0, nick: 0 }; // fest — Befund Prüfer R24 (Soll 6)
   function sucheKandidat() {
@@ -128,6 +142,10 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // sonst gäbe die Auto-Wiederholung eines gehaltenen W am Navigator (Ruder von Hand) ungewollt Schub
   const gesperrt = new Set();
   function uebernehme(id) {
+    if (id === 'kapitaen') {
+      // am Tisch dort einsteigen, wo man steht (nächster Winkel auf dem Gehbogen)
+      kapWinkel = Math.max(RING.winkelMin, Math.min(RING.winkelMax, Math.atan2(pos.x - T.mitte.x, -(pos.z - T.mitte.z))));
+    }
     const p = sitzFuer(id);
     for (const c of tasten) gesperrt.add(c);
     tasten.clear(); vel.set(0, 0);
@@ -142,7 +160,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   }
   function wechsleAnsicht() {
     kapAnsicht = 1 - kapAnsicht;
-    const p = SITZ_KAP[kapAnsicht];
+    const p = rechneSitzKap();
     lagetisch.setzeEingabe(false);
     gleite(p.stand, p.blick, () => {
       modus = 'posten'; pos.copy(p.stand);
@@ -155,7 +173,10 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const id = posten;
     // zurück auf den Boden vor dem Pult (der Kapitäns-Sitz liegt über dem Tisch)
     const st = raum.posten[id].stand;
-    if (frei(st.x, st.z)) { pos.x = st.x; pos.z = st.z; }
+    const rx = T.mitte.x + Math.sin(kapWinkel) * RING.radius, rz = T.mitte.z - Math.cos(kapWinkel) * RING.radius;
+    if (id === 'kapitaen' && frei(rx, rz)) { pos.x = rx; pos.z = rz; }
+    else if (frei(st.x, st.z)) { pos.x = st.x; pos.z = st.z; }
+    fov = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
     cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false;
     kopf.gier = basis.gier + versatz.gier; kopf.nick = Math.max(-0.5, Math.min(0.5, basis.nick + versatz.nick));
     versatz.gier = versatz.nick = 0;
@@ -200,7 +221,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       if (e.code === 'KeyE' && kandidat) uebernehme(kandidat);
     } else if (modus === 'posten') {
       if (e.code === 'KeyE') stehAuf();
-      else if (e.code === 'KeyV' && posten === 'kapitaen') wechsleAnsicht();
+      else if (posten === 'kapitaen' && e.code === 'KeyV') wechsleAnsicht();
+      else if (posten === 'kapitaen' && (e.code === 'KeyA' || e.code === 'KeyD')) tasten.add(e.code);
+      else if (posten === 'kapitaen' && (e.code === 'KeyW' || e.code === 'KeyS')) fahrtStufe(e.code === 'KeyW' ? 1 : -1);
       else lagetisch.beiTaste(e);
     }
   }
@@ -211,6 +234,20 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     tasten.clear(); gesperrt.clear(); umsehen = false; zieht = false;
     if (modus === 'posten') lagetisch.setzeEingabe(posten === 'kapitaen');
   });
+
+  /** R25 (Nutzer: „an der Captain-Station muss ich beim Navigieren auch den Schub einstellen“): W/S = Fahrtstufe ±1. */
+  function fahrtStufe(d) {
+    const N = zentrale.zustand.navigator, jetzt = N.fahrtAktiv ? N.stufe : 0;
+    const neu = Math.max(-1, Math.min(3, jetzt + d));
+    const r = sende({ station: 'navigator', art: 'fahrt', stufe: neu });
+    if (r && r.ok === false) meldung('Fahrt abgewiesen: ' + r.grund); else meldung('Fahrt: ' + FAHRTSTUFEN[neu + 1].name.toUpperCase());
+  }
+  // Rad am Posten = Kamera-Zoom (Bildwinkel) — R25 (Nutzer: „per Scrollen auch etwas zoomen“)
+  leinwand.addEventListener('wheel', (e) => {
+    if (!aktiv || modus !== 'posten') return;
+    fov = Math.max(28, Math.min(75, fov * (e.deltaY > 0 ? 1.08 : 1 / 1.08)));
+    kamera.fov = fov; kamera.updateProjectionMatrix();
+  }, { passive: true });
 
   // ---------- Maus ----------
   leinwand.addEventListener('pointerdown', (e) => {
@@ -263,9 +300,32 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       const k = Math.min(1, KOPF.zurueck * dt);
       versatz.gier -= versatz.gier * k; versatz.nick -= versatz.nick * k;
     }
+    // Kapitän: A/D = um den Tisch gehen (Sitz rechnet mit dem Winkel, beide Ansichten)
+    if (modus === 'posten' && posten === 'kapitaen') {
+      const dw = (tasten.has('KeyA') ? 1 : 0) - (tasten.has('KeyD') ? 1 : 0);
+      if (dw) kapWinkel = Math.max(RING.winkelMin, Math.min(RING.winkelMax, kapWinkel + dw * 0.9 * dt));
+      const p = rechneSitzKap();
+      pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick;
+    }
     kamera.position.copy(pos);
-    if (modus === 'laufen') kamera.position.y = AUGE;
-    kamera.rotation.set(kopf.nick + versatz.nick, kopf.gier + versatz.gier, 0);
+    if (modus === 'laufen') {
+      const v = Math.min(1.6, Math.hypot(vel.x, vel.y) / TEMPO.gehen);
+      kamera.position.y = AUGE + Math.sin(schrittPhase * 2) * 0.012 * v;
+      kamera.position.x += Math.cos(kopf.gier) * Math.sin(schrittPhase) * 0.006 * v;
+      kamera.position.z -= Math.sin(kopf.gier) * Math.sin(schrittPhase) * 0.006 * v;
+    }
+    // Treffer-Stoß (R25: „bei Treffern den Raum wackeln lassen … wie stark“): ≤ 4 cm / 1,2°, klingt in ≈ 0,6 s ab
+    ruck *= Math.exp(-5 * dt);
+    let rn = 0, rg = 0, rr = 0;
+    if (ruck > 0.002) {
+      const t = zeit;
+      kamera.position.x += (Math.sin(t * 41) + Math.sin(t * 67)) * 0.02 * ruck;
+      kamera.position.y += (Math.sin(t * 53) + Math.sin(t * 29)) * 0.02 * ruck;
+      rn = Math.sin(t * 47) * 0.021 * ruck; rg = Math.sin(t * 59 + 1) * 0.015 * ruck; rr = Math.sin(t * 37 + 2) * 0.012 * ruck;
+    }
+    kamera.rotation.set(kopf.nick + versatz.nick + rn, kopf.gier + versatz.gier + rg, rr);
+    effekte.aktualisiere(dt, kamera);
+    lagetisch.setzeSchilder(modus === 'posten' && posten === 'kapitaen' && !umsehen);
     lagetisch.aktualisiere(dt);
     schirme.aktualisiere(dt, zeit);
 
@@ -282,14 +342,22 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     else if (modus === 'posten') {
       const auf = selbstJetzt ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
       h = '<b>Alt halten</b> = Kopf drehen · ' + auf + ' · <b>Tab</b> Außenansicht';
-      if (posten === 'kapitaen') h += '<br><b>Klick</b> Ziel · <b>Strg</b> anhängen · <b>Umschalt</b> Höhe · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen · <b>Rad</b> Maßstab · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
+      if (posten === 'kapitaen') h += '<br><b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick</b> Ziel · <b>Strg</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Klick auf Kontakt</b> Priorität · <b>Rechtsklick</b> löschen · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Maßstab · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
+      else h += ' · <b>Rad</b> Zoom';
     } else h = '';
     setzeHtml(hinweis, h);
   }
   function zeichne() { bild.zeichnen(raum.szene, kamera); }
 
   return {
-    get aktiv() { return aktiv; }, umschalten, aktualisiere, zeichne, kamera, lagetisch,
+    get aktiv() { return aktiv; }, umschalten, aktualisiere, zeichne, kamera, lagetisch, effekte,
+    /** Treffer am Schiff (gefecht.js, je Bild): Stärke 0..1 → Kamera-Stoß, Licht-Störung (Raum), Funken + Rauch. */
+    treffer(staerke) {
+      if (!aktiv || !(staerke > 0)) return;
+      ruck = Math.min(1.3, ruck + staerke);
+      raum.stoerung?.(staerke);
+      effekte.treffer(staerke);
+    },
     get lenktSelbst() { return aktiv && lenktSelbst(); },
     get modus() { return modus; }, get posten() { return posten; },
     // Testhilfen (verdecktes Pane, Konsole)

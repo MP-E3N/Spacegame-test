@@ -3,11 +3,14 @@
 //        Raster-Ebene in Schiffshöhe mit Entfernungsringen, eigenes Schiff in der Mitte, Kontakte mit Höhenstielen zur
 //        Ebene, Kapitäns-Route (Wegpunkte mit Stiel + Ausrichtungspfeil) und die laufend nachgerechnete Bahn
 //        (grün fliegbar · gelb gedrosselt · rot nicht erreicht). Geste zum Setzen (Protokoll R24):
-//          Maus bewegen = Geist auf der Ebene · Umschalt halten + Maus hoch/runter = Höhe ·
-//          linke Taste drücken = Ort fest, ziehen = Endausrichtung, loslassen = gesetzt (Klick = neue Route,
-//          Strg + Klick = anhängen) · Rechtsklick auf einen Wegpunkt = löschen · Entf = letzten löschen · Rad = Maßstab.
+//          Maus bewegen = Geist auf der Ebene · linke Taste drücken = Ort fest, ziehen = Endausrichtung, loslassen =
+//          gesetzt (Klick = neue Route, Strg + Klick = anhängen) · Rechtsklick auf einen Wegpunkt = löschen · Entf =
+//          letzten löschen · + / − = Maßstab. R25 (Nutzer): Navigation „erst nur 2D“ — Wegpunkte liegen auf Schiffshöhe
+//          (keine Höhengeste mehr); Klick auf einen Kontakt = Ziel-Priorität für die Waffen; Kontakte und Wegpunkte
+//          tragen scharfe Schilder (Kennung, Typ, Leben %, Abstand).
 // LIEFERT: erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, leinwand, kamera, meldung? }) →
-//          { gruppe, aktualisiere(dt), setzeEingabe(an), get massstab, get geist, bedienen: { ... Testhilfen } }
+//          { gruppe, aktualisiere(dt), setzeEingabe(an), setzeSchilder(an), beiTaste(e), massstabSchritt(d), get massstab,
+//            get geist, setzeTest(...), waehleKontakt(id) }
 //          tisch = raum.lagetisch { mitte (Vector3, Raum), radius (m), hoehe (m) }
 // REGEL: Tisch WELTFEST ausgerichtet (Welt +Z = Bugseite des Tisches, Welt +X = Raum +X), Mitte = eigenes Schiff, Ebene =
 //        Höhe des Schiffs (Entscheidung E3). Liest Sim-Zustand nur; jede Änderung geht als Befehl über sende().
@@ -72,6 +75,29 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   const feinde = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.028), feindMat, ziele.length);
   feinde.frustumCulled = false; feinde.count = 0; gruppe.add(feinde);
   const feindStiele = segmente(ziele.length * 3, linienMat(0xff7a3a, 0.55)); gruppe.add(feindStiele);
+
+  // Ziel-Priorität: roter Ring um den vorgegebenen Kontakt
+  const prioRing = new THREE.LineLoop(kreis, linienMat(0xff3a2a, 1)); prioRing.visible = false; gruppe.add(prioRing);
+
+  // ---------- Schilder (R25, Nutzer: „die Kontakte am Tisch sollen beschriftet sein … Leben in Prozent“) ----------
+  // WARUM DOM statt Textur: scharf in jeder Größe, keine Draw-Calls; Lage je Bild aus der Projektion (nur transform).
+  const schildWurzel = document.createElement('div'); schildWurzel.id = 'holo-schilder'; document.body.append(schildWurzel);
+  const schild = (cls) => { const d = document.createElement('div'); d.className = 'holo-schild ' + cls; d.style.display = 'none'; schildWurzel.append(d); return { d, t: '', an: false, x: -1, y: -1 }; };
+  const feindSchilder = ziele.map(() => schild('feind')), wpSchilder = Array.from({ length: ROUTE_MAX }, () => schild('wp'));
+  let schilderAn = false, schildUhr = 0;
+  const pr = new THREE.Vector3();
+  function stelle(sch, x, y, z, text, cls, breite, hoehe) {
+    pr.set(x, y, z).add(tisch.mitte).project(kamera);
+    const sicht = pr.z < 1 && Math.abs(pr.x) < 1.1 && Math.abs(pr.y) < 1.1;
+    if (sch.an !== sicht) { sch.d.style.display = sicht ? '' : 'none'; sch.an = sicht; }
+    if (!sicht) return;
+    const px = Math.round((pr.x + 1) / 2 * breite), py = Math.round((1 - pr.y) / 2 * hoehe);
+    if (px !== sch.x || py !== sch.y) { sch.d.style.transform = 'translate(' + (px + 9) + 'px,' + (py - 8) + 'px)'; sch.x = px; sch.y = py; }
+    if (text !== null && sch.t !== text) { sch.d.textContent = text; sch.t = text; }
+    if (cls !== undefined && sch.cls !== cls) { sch.d.classList.toggle('prio', cls === 'prio'); sch.cls = cls; }
+  }
+  const aus = (sch) => { if (sch.an) { sch.d.style.display = 'none'; sch.an = false; } };
+  function setzeSchilder(an) { schilderAn = !!an; if (!schilderAn) { feindSchilder.forEach(aus); wpSchilder.forEach(aus); } }
 
   // ---------- Route + Geist ----------
   const wpMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.032), flaechenMat(0xffb040, 0.95), ROUTE_MAX);
@@ -142,7 +168,8 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   }
   function geistPunkt() {
     const z = sz();
-    return { x: z.pos.x + geist.x / s, y: z.pos.y + geist.y / s, z: z.pos.z + geist.z / s, ausrichtung: geist.ausrichtung };
+    // R25 (Nutzer: „Navigation erstmal nur auf 2D beschränken“): Wegpunkt immer auf der Höhe des Schiffs
+    return { x: z.pos.x + geist.x / s, y: z.pos.y, z: z.pos.z + geist.z / s, ausrichtung: geist.ausrichtung };
   }
   function vorschlag() {
     const liste = geist.anhaengen ? restRoute() : [];
@@ -160,12 +187,6 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   function beiBewegung(e) {
     if (!eingabe) return;
     if (!geist.zieht) geist.anhaengen = e.ctrlKey; // Kann R24: Strg vor der Maustaste loslassen macht kein „neu“ daraus
-    if (e.shiftKey && !geist.zieht && geist.sichtbar) {
-      // Höhe: Maus hoch = höher (Stiel wächst), Ort bleibt
-      geist.y = Math.max(-H, Math.min(H, geist.y - e.movementY * 0.003));
-      geist.schmutzig = true;
-      return;
-    }
     const t = aufEbene(e, geist.zieht ? geist.y : 0);
     if (geist.zieht) {
       if (t) {
@@ -181,7 +202,9 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   function beiDruck(e) {
     if (!eingabe || e.button !== 0) return;
     // Spieltest R24 (Muss): nach „E“ steht der Zeiger still — ohne eigenen Zielstrahl ging der erste Klick verloren
-    if (!geist.zieht && !e.shiftKey) {
+    // R25: Klick auf einen Kontakt = Ziel-Priorität (Kapitän hat Befehlsgewalt über die Waffen)
+    if (!geist.zieht) { const id = kontaktAm(e); if (id !== null) { waehleKontakt(id); return; } }
+    if (!geist.zieht) {
       const t = aufEbene(e, 0);
       if (t && Math.hypot(t.x, t.z) <= R) { geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.schmutzig = true; }
     }
@@ -203,6 +226,29 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     geist.ausrichtung = null; geist.sichtbar = false;
   }
   const proj = new THREE.Vector3();
+  /** Kontakt unter der Maus (≤ 16 px) oder null. */
+  function kontaktAm(e) {
+    const r = leinwand.getBoundingClientRect(), z = sz(), rs = zentrale.wirkung.sensorReichweite;
+    let best = null, bestD = 16 * 16;
+    for (const g of ziele) {
+      if (!g.aktiv) continue;
+      const dx = g.pos.x - z.pos.x, dzw = g.pos.z - z.pos.z;
+      if (Math.hypot(dx, g.pos.y - z.pos.y, dzw) > rs || (dx * dx + dzw * dzw) * s * s > R * R) continue;
+      proj.set(dx * s, hy(g.pos.y), dzw * s).add(tisch.mitte).project(kamera);
+      if (proj.z > 1) continue;
+      const px = (proj.x + 1) / 2 * r.width + r.left, py = (1 - proj.y) / 2 * r.height + r.top;
+      const d = (px - e.clientX) ** 2 + (py - e.clientY) ** 2;
+      if (d < bestD) { bestD = d; best = g.id; }
+    }
+    return best;
+  }
+  function waehleKontakt(id) {
+    const W = zentrale.zustand.waffen, neu = W.zielVorgabe === id ? null : id;
+    const r = sende({ station: 'waffen', art: 'zielVorgabe', zielId: neu });
+    if (r && r.ok === false) meldung('Ziel abgewiesen: ' + r.grund);
+    else meldung(neu === null ? 'Ziel-Priorität aufgehoben' : 'Ziel-Priorität: Kontakt ' + String(id).padStart(2, '0') + ' — Türme richten sich darauf');
+    geist.sichtbar = false;
+  }
   function wegpunktAm(e) {
     const Rt = zentrale.zustand.route; if (!Rt) return -1;
     const r = leinwand.getBoundingClientRect();
@@ -228,9 +274,9 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     const i = wegpunktAm(e);
     if (i >= 0) loesche(i);
   }
-  function beiRad(e) {
-    if (!eingabe) return;
-    massstabNr = Math.max(0, Math.min(MASSSTAEBE.length - 1, massstabNr + Math.sign(e.deltaY)));
+  // R25: das Rad zoomt die Kamera (bruecke.js); der Maßstab liegt auf + / −
+  function massstabSchritt(d) {
+    massstabNr = Math.max(0, Math.min(MASSSTAEBE.length - 1, massstabNr + d));
     s = R / MASSSTAEBE[massstabNr]; geist.sichtbar = false;
     meldung('Lagetisch: Maßstab ' + (MASSSTAEBE[massstabNr] / 1000).toFixed(1) + ' km');
   }
@@ -238,6 +284,8 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     if (!eingabe) return false;
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') umschalt = e.type === 'keydown';
     if (e.type !== 'keydown') return false;
+    if (e.key === '+' || e.code === 'NumpadAdd') { massstabSchritt(-1); return true; }
+    if (e.key === '-' || e.code === 'NumpadSubtract') { massstabSchritt(1); return true; }
     if (e.code === 'Delete' || e.code === 'Backspace') {
       const Rt = zentrale.zustand.route;
       if (Rt && Rt.anzahl > Rt.ziel) loesche(Rt.anzahl - 1);
@@ -249,7 +297,6 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   leinwand.addEventListener('pointerdown', beiDruck);
   addEventListener('pointerup', beiLoslassen);
   leinwand.addEventListener('contextmenu', beiKontext);
-  leinwand.addEventListener('wheel', beiRad, { passive: true });
 
   function setzeEingabe(an) {
     eingabe = !!an;
@@ -297,18 +344,29 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       p[0] = 0; p[1] = 0; p[2] = 0; p[3] = z.vel.x * k; p[4] = Math.max(-H, Math.min(H, z.vel.y * k)); p[5] = z.vel.z * k;
       fahrtLinie.geometry.attributes.position.needsUpdate = true; fahrtLinie.geometry.setDrawRange(0, 2); }
     // Kontakte (nur in Sensorreichweite und auf dem Tisch)
-    const rs = zentrale.wirkung.sensorReichweite;
+    const rs = zentrale.wirkung.sensorReichweite, vorgabe = zentrale.zustand.waffen.zielVorgabe;
     let n = 0, o = 0;
     const sp = feindStiele.geometry.attributes.position.array;
-    for (const g of ziele) {
-      if (!g.aktiv) continue;
+    const neuText = schilderAn && (schildUhr += dt) >= 0.2;
+    if (neuText) schildUhr = 0;
+    const bw = leinwand.clientWidth || innerWidth, bh = leinwand.clientHeight || innerHeight;
+    prioRing.visible = false;
+    for (let i = 0; i < ziele.length; i++) {
+      const g = ziele[i];
       const dx = g.pos.x - z.pos.x, dy = g.pos.y - z.pos.y, dzw = g.pos.z - z.pos.z;
-      if (Math.hypot(dx, dy, dzw) > rs) continue;
-      const x = dx * s, zz = dzw * s;
-      if (x * x + zz * zz > R * R) continue;
+      const d = Math.hypot(dx, dy, dzw), x = dx * s, zz = dzw * s;
+      if (!g.aktiv || d > rs || x * x + zz * zz > R * R) { aus(feindSchilder[i]); continue; }
       const y = hy(g.pos.y);
       m4.compose(v3.set(x, y, zz), q0, eins); feinde.setMatrixAt(n++, m4);
       o = stiel(sp, o, x, y, zz, 0.018);
+      const prio = g.id === vorgabe;
+      if (prio) { prioRing.visible = true; prioRing.position.set(x, y, zz); prioRing.scale.setScalar(0.055 + 0.01 * Math.sin(performance.now() / 160)); }
+      if (schilderAn) {
+        const panzer = g.art === 'panzer' || (g.panzer ?? 0) >= 0.5;
+        const text = neuText || !feindSchilder[i].t ? String(g.id).padStart(2, '0') + ' ' + (panzer ? 'PANZERBOOT' : 'KANONENBOOT') + ' · ' +
+          Math.round(Math.max(0, g.hp) / (g.hpMax || 1) * 100) + ' % · ' + (d / 1000).toFixed(1) + ' km' + (prio ? ' · PRIORITÄT' : '') : null;
+        stelle(feindSchilder[i], x, y, zz, text, prio ? 'prio' : '', bw, bh);
+      }
     }
     feinde.count = n; feinde.instanceMatrix.needsUpdate = true;
     feindStiele.geometry.attributes.position.needsUpdate = true; feindStiele.geometry.setDrawRange(0, o / 3);
@@ -320,7 +378,9 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       m4.compose(v3.set(x, y, zz), q0, eins); wpMesh.setMatrixAt(w++, m4);
       ow = stiel(ps, ow, x, y, zz);
       if (p.ausrichtung !== null && p.ausrichtung !== undefined) op = pfeil(pp, op, x, y, zz, p.ausrichtung);
+      if (schilderAn) stelle(wpSchilder[i], x, y, zz, 'WP' + (i + 1), undefined, bw, bh);
     }
+    for (let i = 0; i < ROUTE_MAX; i++) if (!schilderAn || !Rt || i < Rt.ziel || i >= Rt.anzahl) aus(wpSchilder[i]);
     wpMesh.count = w; wpMesh.instanceMatrix.needsUpdate = true;
     wpStiele.geometry.attributes.position.needsUpdate = true; wpStiele.geometry.setDrawRange(0, ow / 3);
     wpPfeile.geometry.attributes.position.needsUpdate = true; wpPfeile.geometry.setDrawRange(0, op / 3);
@@ -352,7 +412,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   }
 
   return {
-    gruppe, aktualisiere, setzeEingabe, beiTaste,
+    gruppe, aktualisiere, setzeEingabe, setzeSchilder, beiTaste, massstabSchritt, waehleKontakt,
     get massstab() { return MASSSTAEBE[massstabNr]; },
     get geist() { return geist; },
     get umschalt() { return umschalt; },

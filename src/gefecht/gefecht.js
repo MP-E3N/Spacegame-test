@@ -175,7 +175,7 @@ function frame(jetzt) {
   rest += dt; zeit += dt;
   while (rest >= SCHRITT) { simSchritt(befehl); rest -= SCHRITT; }
   if (schadenImBild > 0) { zeigeMeldung('KOLLISION — Rumpf −' + Math.max(1, Math.round(schadenImBild / welt.werte.hpMax * 100)) + ' %'); schadenImBild = 0; }
-  if (trefferImBild > 0) { document.body.classList.add('treffer'); setTimeout(() => document.body.classList.remove('treffer'), 120); trefferImBild = 0; }
+  if (trefferImBild > 0) { bruecke.treffer(Math.min(1, trefferImBild / 45)); /* R25: 3 Autokanonen-Treffer = voller Stoß */ document.body.classList.add('treffer'); setTimeout(() => document.body.classList.remove('treffer'), 120); trefferImBild = 0; }
   if (sim.z.zerstoert && !wrackGemeldet) { zeigeMeldung(SCHIFFSNAME + ' ZERSTÖRT — N = Neustart'); wrackGemeldet = true; }
   darstellen(dt, rest / SCHRITT);
   if (drinnen) {
