@@ -3,11 +3,27 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 23 gepusht**, Runde 24–26 nur lokal, 2026-11-28).
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (14 Dateien, ~60 s).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 26 gepusht**, 2026-11-28).
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (17 Dateien, ~60 s).
 
-## Runde 26 (2026-11-28, Schnellrunde) — hier einsteigen
-Protokoll `.claude/team/protokolle/2026-11-28-runde26.md`. **Lokal committet, nicht gepusht.**
+## HIER STEHEN GEBLIEBEN (2026-11-28, nach Runde 26)
+- **Thema seit R23:** die Gefechtszentrale wird zur **begehbaren Brücke** (Gefecht → **Tab**). R24 Brücke + Lagetisch mit
+  Wegpunkten (Deadlock-Bedienung, fortlaufend) · R25 Stationen nah am Tisch, großer Schirm, schlichte Pulte, Schilder,
+  Ziel-Priorität, Schub am Tisch, A/D um den Tisch, Treffer-Wackeln/Flackern/Funken/Rauch, **neue Rolle Setbauer** ·
+  R26 Tafeln klickbar AUF den Pult-Schirmen, Navigationsmodus **R**, Menü-Rücksprung abgesichert.
+- **Nutzer testet gerade R26 selbst** und schickt danach wie immer eine nummerierte Liste. Kein Schritt beauftragt.
+- **Offene Fragen an den Nutzer:** (1) Springt es in der Brücke noch ins Menü? Kam die Rückfrage „Seite verlassen?“, was
+  wurde kurz davor gedrückt? (Ursache nicht nachgestellt.) (2) Wackeln/Flackern zu viel oder gut? (3) Tafeln auf den Pulten
+  gut lesbar (Kamera rahmt den Schirm, Rad = Zoom)?
+- **Bekannte offene Punkte (Kann):** überlappende Kontakt-Schilder auffächern, Rauch sichtbarer, Kapitänspult zeigt alle
+  Schnellbefehle (auf dem Pult-Schirm statt „BEFEHLE ▸“), Laufen/Umsehen/Wackeln nur per Code + Standbild geprüft.
+- **Ideen danach (nicht beauftragt):** Koop übers Netz (Befehle sind schon Daten, `src/netz/stationsbefehle.js`), Spielziel im
+  Gefecht (Sieg/Niederlage, Punkte), Kanonenboot-Modell statt Drohnen-Platzhalter, weitere Innenräume (Setbauer).
+- **Arbeitsweise:** Team-Routine je Runde, außer der Nutzer sagt „kurz/ohne Meeting/Schnellfix“ (dann allein wie R26).
+  UI immer mit echter Maus an JEDER Station prüfen (R26-Lehre). Push nur auf Wunsch.
+
+## Runde 26 (2026-11-28, Schnellrunde)
+Protokoll `.claude/team/protokolle/2026-11-28-runde26.md`. **Gepusht 2026-11-28.**
 1. **Rücksprung ins Menü:** im Code nicht nachstellbar (3 min Brücke ohne Fehler); alle Browser-Wege abgesichert (Esc beim
    Zeigerfang, Maus-Seitentasten, Alt+←, Wischgeste) + Rückfrage „Seite verlassen?“ in der Brücke + Fehler als Meldung
    (`sessionStorage['schwarmfront.letzterFehler']`). **Nutzer fragen, ob es wieder passiert und ob die Rückfrage kam.**
