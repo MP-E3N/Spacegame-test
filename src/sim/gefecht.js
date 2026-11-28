@@ -157,6 +157,9 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     Object.assign(steuerMix, steuerBefehl);
     if (w.steuer?.lenkt) { steuerMix.gieren = w.steuer.gieren; steuerMix.nicken = w.steuer.nicken; steuerMix.rollen = w.steuer.rollen; }
     if (w.steuer?.faehrt) { steuerMix.hebel = w.steuer.hebel; if (w.steuer.stopp) steuerMix.stopp = true; }
+    // R24 (Wunsch Flugsystem): die Kapitäns-Route braucht den Trägheitsdämpfer — ohne ihn baut nichts die Seitendrift
+    // ab, und das Schiff käme nie am Wegpunkt zum Stehen (gemessen: 330 m daneben, 53 m/s). Ohne Route: steuer null → bitgleich.
+    if (w.steuer?.daempfer && !schiff.z.daempfer) steuerMix.daempferUmschalten = true;
     if (!w.nachbrennerFrei) steuerMix.nachbrenner = false;
     if (w.drehFaktor < 1) { steuerMix.gieren = (steuerMix.gieren ?? 0) * w.drehFaktor; steuerMix.nicken = (steuerMix.nicken ?? 0) * w.drehFaktor; steuerMix.rollen = (steuerMix.rollen ?? 0) * w.drehFaktor; }
     if (schiff.z.hebel > w.hebelMax) schiff.z.hebel = w.hebelMax;
