@@ -46,10 +46,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const lagetisch = erstelleLagetisch({ szene: raum.szene, tisch, gefecht, zentrale, sende, leinwand, kamera, meldung });
   // Sitz je Posten = Augpunkt + Blickziel. Kapitän: über den Tisch gebeugt (≈ 27° von oben) und mit V eine Draufsicht
   // (≈ 60°, wie eine Lagekarte) — WARUM eigene Punkte: aufrecht am Pult sähe er die Holo-Ebene fast nur von der Kante.
+  // Blick leicht nach Steuerbord (−X) versetzt: der Tisch rückt im Bild nach links, die Tafeln rechts verdecken ihn nicht (Spieltest R24).
   const kapZ = raum.posten.kapitaen.stand.z;
   const SITZ_KAP = [
-    { stand: new THREE.Vector3(0, 2.02, kapZ + 0.45), blick: new THREE.Vector3(T.mitte.x, holoY, T.mitte.z + 0.15) },
-    { stand: new THREE.Vector3(0, 3.15, kapZ + 1.5), blick: new THREE.Vector3(T.mitte.x, holoY, T.mitte.z + 0.1) },
+    { stand: new THREE.Vector3(0, 2.02, kapZ + 0.45), blick: new THREE.Vector3(T.mitte.x - 0.35, holoY, T.mitte.z + 0.15) },
+    { stand: new THREE.Vector3(0, 3.15, kapZ + 1.5), blick: new THREE.Vector3(T.mitte.x - 0.5, holoY, T.mitte.z + 0.1) },
   ];
   let kapAnsicht = 0;
   const sitzFuer = (id) => (id === 'kapitaen' ? SITZ_KAP[kapAnsicht] : raum.posten[id]);
@@ -65,7 +66,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const setzeHtml = (e, t) => { if (e._t !== t) { e.innerHTML = t; e._t = t; } };
 
   // ---------- Zustand ----------
-  let aktiv = false, modus = 'laufen', posten = null, umsehen = false, alarmAlt = '';
+  let aktiv = false, modus = 'laufen', posten = null, umsehen = false, alarmAlt = '', hinweisFuer = '';
   const pos = new THREE.Vector3().copy(raum.eingang.pos); pos.y = AUGE;
   const kopf = blickWinkel(raum.eingang.pos, raum.eingang.blick, { gier: 0, nick: 0 });
   kopf.nick = Math.max(-0.4, Math.min(0.4, kopf.nick));
@@ -73,7 +74,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const basis = { gier: 0, nick: 0 };                // Blick aufs Pult
   const glt = { t: 1, von: new THREE.Vector3(), nach: new THREE.Vector3(), vonG: 0, vonN: 0, nachG: 0, nachN: 0, danach: null };
   const vel = new THREE.Vector2(), tasten = new Set();
-  let kandidat = null;
+  let kandidat = null, zieht = false;
 
   // ---------- Bewegung mit Kollision (2D-Kästen) ----------
   const B = raum.begehbar;
@@ -97,12 +98,13 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (frei(nx, pos.z)) pos.x = nx; else vel.x = 0;
     if (frei(pos.x, nz)) pos.z = nz; else vel.y = 0;
   }
+  const POSTEN_IDS = Object.keys(raum.posten), wTmp = { gier: 0, nick: 0 }; // fest — Befund Prüfer R24 (Soll 6)
   function sucheKandidat() {
     let best = null, bestD = NAH.abstand;
-    for (const id of Object.keys(raum.posten)) {
+    for (const id of POSTEN_IDS) {
       const p = raum.posten[id], d = Math.hypot(p.stand.x - pos.x, p.stand.z - pos.z);
       if (d > bestD) continue;
-      const w = blickWinkel(pos, p.blick, { gier: 0, nick: 0 });
+      const w = blickWinkel(pos, p.blick, wTmp);
       if (Math.abs(winkelDiff(w.gier, kopf.gier)) > NAH.winkel) continue;
       best = id; bestD = d;
     }
@@ -122,8 +124,12 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     glt.nachG = glt.vonG + winkelDiff(w.gier, glt.vonG); glt.nachN = w.nick;
     glt.danach = danach; modus = 'gleiten';
   }
+  // Befund Prüfer R24 (Soll 3): beim Übernehmen gehaltene Tasten erst nach neuem Drücken als Flugtaste durchlassen —
+  // sonst gäbe die Auto-Wiederholung eines gehaltenen W am Navigator (Ruder von Hand) ungewollt Schub
+  const gesperrt = new Set();
   function uebernehme(id) {
     const p = sitzFuer(id);
+    for (const c of tasten) gesperrt.add(c);
     tasten.clear(); vel.set(0, 0);
     if (document.pointerLockElement) document.exitPointerLock();
     gleite(p.stand, p.blick, () => {
@@ -159,7 +165,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   }
 
   // ---------- Tasten (Einfang-Phase, siehe REGEL) ----------
-  const istFeld = (t) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
+  // Nur Textfelder (Befund Prüfer R24, Soll 2: ein fokussierter Energie-Schieber schluckte sonst E/Esc)
+  const TEXT = new Set(['text', 'search', 'number']);
+  const istFeld = (t) => (t instanceof HTMLInputElement && TEXT.has(t.type)) || t instanceof HTMLTextAreaElement;
   function taste(e) {
     if (!aktiv || e.code === 'Tab') return;
     const runter = e.type === 'keydown';
@@ -174,7 +182,10 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       e.stopImmediatePropagation(); return;
     }
     const selbst = lenktSelbst();
-    if (!runter) { tasten.delete(e.code); lagetisch.beiTaste(e); return; } // keyup immer durch (eingabe.js braucht es)
+    if (!runter) { tasten.delete(e.code); gesperrt.delete(e.code); lagetisch.beiTaste(e); return; } // keyup immer durch (eingabe.js braucht es)
+    if (gesperrt.has(e.code)) { if (!e.repeat) gesperrt.delete(e.code); else { e.stopImmediatePropagation(); return; } }
+    // Schieber/Knöpfe der Tafeln nicht fokussiert lassen — sonst bedient die Leertaste/Pfeile sie statt des Spiels
+    if (document.activeElement instanceof HTMLInputElement && !istFeld(document.activeElement)) document.activeElement.blur();
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopImmediatePropagation();
       if (modus === 'posten') stehAuf(); else if (document.pointerLockElement) document.exitPointerLock();
@@ -195,10 +206,13 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   }
   addEventListener('keydown', taste, true);
   addEventListener('keyup', taste, true);
-  addEventListener('blur', () => { tasten.clear(); umsehen = false; });
+  // Befund Prüfer R24 (Soll 1): nach Alt+Tab kommt das Alt-Keyup nie an → hier ALLES zurückstellen, was Alt abschaltet
+  addEventListener('blur', () => {
+    tasten.clear(); gesperrt.clear(); umsehen = false; zieht = false;
+    if (modus === 'posten') lagetisch.setzeEingabe(posten === 'kapitaen');
+  });
 
   // ---------- Maus ----------
-  let zieht = false;
   leinwand.addEventListener('pointerdown', (e) => {
     if (!aktiv || modus !== 'laufen' || e.button !== 0) return;
     // Zeiger fangen (Maus = Kopf); WARUM zusätzlich Ziehen: im verdeckten Fenster / bei Automatisierung gibt es keinen Fang
@@ -259,13 +273,16 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     kandidat = modus === 'laufen' ? sucheKandidat() : null;
     setzeHtml(ziel, kandidat ? '<b>E</b> ' + STATIONEN[kandidat].toUpperCase() + ' übernehmen' : '');
     kreuz.classList.toggle('an', modus === 'laufen');
-    const fang = document.pointerLockElement === leinwand;
+    const fang = document.pointerLockElement === leinwand, selbstJetzt = lenktSelbst();
+    const schluessel = modus + '|' + posten + '|' + fang + '|' + kapAnsicht + '|' + selbstJetzt;
+    if (schluessel === hinweisFuer) return;
+    hinweisFuer = schluessel;
     let h;
     if (modus === 'laufen') h = '<b>W A S D</b> laufen · <b>Umschalt</b> schneller · ' + (fang ? '<b>Maus</b> umsehen · <b>Esc</b> Zeiger frei' : '<b>Klick</b> = mit der Maus umsehen') + ' · <b>E</b> am Pult übernehmen · <b>Tab</b> Außenansicht';
     else if (modus === 'posten') {
-      const auf = lenktSelbst() ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
+      const auf = selbstJetzt ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
       h = '<b>Alt halten</b> = Kopf drehen · ' + auf + ' · <b>Tab</b> Außenansicht';
-      if (posten === 'kapitaen') h += '<br><b>V</b> ' + (kapAnsicht ? 'über den Tisch gebeugt' : 'Draufsicht') + ' · <b>Klick</b> Ziel · <b>Strg+Klick</b> Wegpunkt anhängen · <b>Umschalt</b>+Maus Höhe · <b>ziehen</b> Endausrichtung · <b>Rechtsklick</b> Wegpunkt löschen · <b>Entf</b> letzten löschen · <b>Rad</b> Maßstab';
+      if (posten === 'kapitaen') h += '<br><b>Klick</b> Ziel · <b>Strg</b> anhängen · <b>Umschalt</b> Höhe · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen · <b>Rad</b> Maßstab · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
     } else h = '';
     setzeHtml(hinweis, h);
   }

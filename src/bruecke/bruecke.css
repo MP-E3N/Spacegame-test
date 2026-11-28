@@ -13,4 +13,6 @@ body.in-bruecke #br-ziel { display: block; position: fixed; left: 50%; top: 58%;
 body.in-bruecke #br-ziel b { color: #ffc870; border: 1px solid #ffc870; padding: 0 6px; margin-right: 6px; }
 body.in-bruecke #br-kreuz.an { display: block; position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
   border-radius: 50%; background: rgba(200, 255, 210, 0.7); z-index: 55; pointer-events: none; }
-body.in-bruecke #meldung { z-index: 56; }
+/* Spieltest R24 (Soll): Meldungen vor dem dunklen Raum lesbar machen */
+body.in-bruecke #meldung { z-index: 56; background: rgba(6, 8, 9, 0.82); border: 1px solid #3a4144; padding: 3px 12px; }
+body.in-bruecke #meldung:empty { display: none; }

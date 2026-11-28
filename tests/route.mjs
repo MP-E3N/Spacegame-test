@@ -124,8 +124,8 @@ for (const typ of ['bollwerk', 'ambos']) {
     `erreicht ${reihenfolge}, min. Abstand ${r.minAbst.map((d) => d.toFixed(0)).join('/')} m, drossel ${r.drosselMin.map((d) => d.toFixed(2)).join('/')}, halten ${r.halten.toFixed(1)} s, über ${r.ueber.toFixed(1)} m`,
     reihenfolge === '0,1' && r.drosselMin[0] < 1 && r.drosselMin[1] < 1 && r.halten > 0 && r.minAbst[0] < 150 && r.minAbst[1] < 150);
   if (typ === 'bollwerk') info('Ansagen: ' + ansagen);
-  if (typ === 'bollwerk') zeile('(3) Ansagen „Wegpunkt 1/2 erreicht“, „Ziel erreicht — halte Position“', '3 in Reihenfolge', ansagen,
-    ansagen === 'Wegpunkt 1 erreicht | Wegpunkt 2 erreicht | Ziel erreicht — halte Position');
+  if (typ === 'bollwerk') zeile('(3) Ansagen „Wegpunkt 1/2 erreicht“, „Ziel erreicht — halte Position“', 'Bestätigung + 3 in Reihenfolge', ansagen,
+    ansagen === 'Route übernommen: 3 Wegpunkte | Wegpunkt 1 erreicht | Wegpunkt 2 erreicht | Ziel erreicht — halte Position');
 }
 
 // ---------------- 4) Höhe ----------------

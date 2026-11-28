@@ -158,7 +158,8 @@ function frame(jetzt) {
   // Spieler und Autopilot ums Ruder, und das Schiff „hört nicht“. R24: gilt auch für die Kapitäns-Route.
   const nav = zentrale.zustand.navigator, rt = zentrale.zustand.route;
   const autopilot = nav.kursAktiv || (rt && rt.folgt && rt.anzahl > 0);
-  if ((!drinnen || selbst) && ((autopilot && (befehl.gieren || befehl.nicken || befehl.rollen)) || ((nav.fahrtAktiv || autopilot) && befehl.hebel))) {
+  // Befund Prüfer R24 (Soll 4): auch seitlich/hoch/Nachbrenner zählen als Hand am Ruder (sonst überschießt die Route)
+  if ((!drinnen || selbst) && ((autopilot && (befehl.gieren || befehl.nicken || befehl.rollen || befehl.quer || befehl.hoch || befehl.nachbrenner)) || ((nav.fahrtAktiv || autopilot) && befehl.hebel))) {
     zentrale.befehl({ station: 'navigator', art: 'kursAus' });
     zeigeMeldung(rt?.anzahl ? 'Route angehalten — Ruder von Hand (Navigator-Posten: ROUTE FOLGEN)' : 'Navigator aus — Ruder und Fahrt von Hand');
   }
@@ -182,7 +183,7 @@ function frame(jetzt) {
     bruecke.aktualisiere(dt, zeit);
     bruecke.zeichne();
   } else {
-    kamera.update(dt, lagePos, lageRot, drinnen ? null : e);
+    kamera.update(dt, lagePos, lageRot, e);
     staub.aktualisiere(bild.camera.position, sim.z.vel);
     bild.zeichnen();
   }

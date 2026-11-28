@@ -222,6 +222,8 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
         // WARUM Halbe auch bei Halt/Zurück: eine neue Route ist ein Marschbefehl des Kapitäns — mit Höchstfahrt 0 stünde das
         // Schiff still, und allein spielend fände man den Grund nicht. Der Navigator kann danach jede Stufe stellen.
         if (R.folgt) { N.kursAktiv = false; if (!N.fahrtAktiv || N.stufe <= 0) { N.stufe = 2; N.fahrtAktiv = true; } }
+        // Spieltest R24 (Soll): Rückmeldung im Bordbuch — der Navigator bestätigt die Route des Kapitäns (Koop-Gefühl)
+        ansage('navigator', R.anzahl ? 'Route übernommen: ' + R.anzahl + (R.anzahl === 1 ? ' Wegpunkt' : ' Wegpunkte') : 'Route gelöscht');
         break;
       }
       case 'navigator.stopp': N.stufe = 0; N.fahrtAktiv = true; stoppOffen = true; break;

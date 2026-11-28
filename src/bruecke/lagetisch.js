@@ -19,7 +19,8 @@ import { erstelleVorhersage } from '../sim/route.js';
 
 const RINGE = [500, 1000, 2000, 3000];
 const HELL = 1.6; // WARUM > 1: Holo-Linien sollen leicht im Bloom glimmen (Schwelle 1,1), nicht weiß ausbrennen
-const ART_FARBE = [[0.3, 1.0, 0.45], [1.0, 0.75, 0.2], [1.0, 0.22, 0.12]];
+// WARUM gesättigt und ohne HELL (Spieltest R24, Muss): AgX entsättigt helle Farben — mit HELL 1,6 sah die Bahn weiß aus
+const ART_FARBE = [[0.08, 0.85, 0.2], [1.0, 0.6, 0.02], [1.0, 0.1, 0.04]];
 const TAKT = { route: 0.5, geist: 0.2 };
 
 function linienMat(farbe, deck = 0.85) {
@@ -81,17 +82,23 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   const geistStiel = segmente(4, linienMat(0xffe08a, 0.8)); gruppe.add(geistStiel);
   const geistPfeil = segmente(3, linienMat(0xffffff, 0.9)); gruppe.add(geistPfeil);
 
-  function bahnLinie(deck) {
+  // Bahn als flaches Leuchtband (Spieltest R24: die 1-px-Linie war zu dünn, um grün/gelb/rot zu erkennen).
+  // Je Bahnpunkt zwei Ecken quer zur Flugrichtung; Index-Streifen einmal vorab gebaut.
+  function bahnLinie(deck, breite) {
     const v = erstelleVorhersage(), n = v.art.length + 1;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+    const idx = new Uint16Array((n - 1) * 6);
+    for (let k = 0; k < n - 1; k++) idx.set([2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2], k * 6);
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.setDrawRange(0, 0);
-    const l = new THREE.Line(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: deck, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const l = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: deck, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide }));
     l.frustumCulled = false; gruppe.add(l);
-    return { linie: l, v, uhr: 0, gueltig: false };
+    return { linie: l, v, uhr: 0, gueltig: false, punkte: new Float32Array(n * 3), farben: new Float32Array(n * 3), breite };
   }
-  const bahn = bahnLinie(0.95), geistBahn = bahnLinie(0.6);
+  const bahn = bahnLinie(0.95, 0.016), geistBahn = bahnLinie(0.5, 0.01);
 
   // ---------- Umrechnung Welt ↔ Holo ----------
   const sz = () => gefecht.schiff.z;
@@ -152,7 +159,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
 
   function beiBewegung(e) {
     if (!eingabe) return;
-    geist.anhaengen = e.ctrlKey;
+    if (!geist.zieht) geist.anhaengen = e.ctrlKey; // Kann R24: Strg vor der Maustaste loslassen macht kein „neu“ daraus
     if (e.shiftKey && !geist.zieht && geist.sichtbar) {
       // Höhe: Maus hoch = höher (Stiel wächst), Ort bleibt
       geist.y = Math.max(-H, Math.min(H, geist.y - e.movementY * 0.003));
@@ -172,7 +179,13 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.ausrichtung = null; geist.schmutzig = true;
   }
   function beiDruck(e) {
-    if (!eingabe || e.button !== 0 || !geist.sichtbar) return;
+    if (!eingabe || e.button !== 0) return;
+    // Spieltest R24 (Muss): nach „E“ steht der Zeiger still — ohne eigenen Zielstrahl ging der erste Klick verloren
+    if (!geist.zieht && !e.shiftKey) {
+      const t = aufEbene(e, 0);
+      if (t && Math.hypot(t.x, t.z) <= R) { geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.schmutzig = true; }
+    }
+    if (!geist.sichtbar) return;
     geist.zieht = true; geist.anhaengen = e.ctrlKey; geist.ausrichtung = null;
     leinwand.setPointerCapture?.(e.pointerId);
   }
@@ -186,7 +199,8 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     schicke(liste, (geist.anhaengen ? 'Wegpunkt ' + liste.length + ' angehängt' : 'Neues Ziel') + ' · ' + (d / 1000).toFixed(2) + ' km' +
       (Math.abs(p.y - sz().pos.y) > 20 ? ' · ' + (p.y > sz().pos.y ? '+' : '−') + Math.round(Math.abs(p.y - sz().pos.y)) + ' m' : '') +
       (p.ausrichtung !== null ? ' · Ausrichtung ' + String(Math.round(((p.ausrichtung * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, '0') + '°' : ''));
-    geist.ausrichtung = null;
+    // WARUM ausblenden: sonst läge die Geist-Bahn genau auf der neuen Route (doppelt additiv = weiß); die nächste Mausbewegung zeigt ihn wieder
+    geist.ausrichtung = null; geist.sichtbar = false;
   }
   const proj = new THREE.Vector3();
   function wegpunktAm(e) {
@@ -244,10 +258,10 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
 
   // ---------- Bahn zeichnen ----------
   function fuelleBahn(b, an) {
-    const g = b.linie.geometry, p = g.attributes.position.array, c = g.attributes.color.array, v = b.v;
+    const g = b.linie.geometry, p = b.punkte, c = b.farben, v = b.v;
     if (!an || !b.gueltig || v.n === 0) { g.setDrawRange(0, 0); return; }
     // erster Punkt = Schiff (die Vorhersage beginnt beim zuletzt gesehenen Zustand — WARUM: keine Lücke an der Spitze)
-    p[0] = 0; p[1] = 0; p[2] = 0; { const f = ART_FARBE[v.art[0]] ?? ART_FARBE[0]; c[0] = f[0] * HELL; c[1] = f[1] * HELL; c[2] = f[2] * HELL; }
+    p[0] = 0; p[1] = 0; p[2] = 0; { const f = ART_FARBE[v.art[0]] ?? ART_FARBE[0]; c[0] = f[0]; c[1] = f[1]; c[2] = f[2]; }
     let m = 1;
     for (let i = 0; i < v.n; i++) {
       const wx = v.pos[i * 3], wy = v.pos[i * 3 + 1], wz = v.pos[i * 3 + 2];
@@ -255,17 +269,28 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       if (x * x + z * z > R * R * 1.02) break; // Bahn endet am Tischrand
       p[m * 3] = x; p[m * 3 + 1] = hy(wy); p[m * 3 + 2] = z;
       const f = ART_FARBE[v.art[i]] ?? ART_FARBE[0];
-      c[m * 3] = f[0] * HELL; c[m * 3 + 1] = f[1] * HELL; c[m * 3 + 2] = f[2] * HELL;
+      c[m * 3] = f[0]; c[m * 3 + 1] = f[1]; c[m * 3 + 2] = f[2];
       m++;
     }
+    // Band: Ecken quer zur Richtung (vorheriger → nächster Punkt) in der Waagerechten
+    const P = g.attributes.position.array, C = g.attributes.color.array, w = b.breite / 2;
+    for (let k = 0; k < m; k++) {
+      const a = Math.max(0, k - 1), e = Math.min(m - 1, k + 1);
+      let dx = p[e * 3] - p[a * 3], dz = p[e * 3 + 2] - p[a * 3 + 2];
+      const l = Math.sqrt(dx * dx + dz * dz) || 1; dx /= l; dz /= l;
+      const x = p[k * 3], y = p[k * 3 + 1], z = p[k * 3 + 2];
+      P[k * 6] = x - dz * w; P[k * 6 + 1] = y; P[k * 6 + 2] = z + dx * w;
+      P[k * 6 + 3] = x + dz * w; P[k * 6 + 4] = y; P[k * 6 + 5] = z - dx * w;
+      C[k * 6] = C[k * 6 + 3] = c[k * 3]; C[k * 6 + 1] = C[k * 6 + 4] = c[k * 3 + 1]; C[k * 6 + 2] = C[k * 6 + 5] = c[k * 3 + 2];
+    }
     g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true;
-    g.setDrawRange(0, m);
+    g.setDrawRange(0, Math.max(0, m - 1) * 6);
   }
 
   function aktualisiere(dt) {
     const z = sz(), Rt = zentrale.zustand.route;
     // Ringe
-    RINGE.forEach((m, i) => { ringe[i].visible = m * s <= R * 1.001; ringe[i].scale.setScalar(m * s); });
+    for (let i = 0; i < RINGE.length; i++) { ringe[i].visible = RINGE[i] * s <= R * 1.001; ringe[i].scale.setScalar(RINGE[i] * s); }
     // Schiff
     schiffMesh.quaternion.copy(z.rot);
     { const p = fahrtLinie.geometry.attributes.position.array, k = s * 8; // 8 s Fahrt voraus
@@ -312,10 +337,12 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       geistPfeil.geometry.attributes.position.needsUpdate = true;
     } else { geistStiel.geometry.setDrawRange(0, 0); geistPfeil.geometry.setDrawRange(0, 0); }
     // Vorhersagen
-    const routeAn = !!Rt && Rt.anzahl > Rt.ziel;
-    if (routeAn && (bahn.uhr += dt) >= TAKT.route) { bahn.uhr = 0; zentrale.vorhersage(bahn.v); bahn.gueltig = true; }
+    // Befund Prüfer R24 (Soll 5): angehaltene Route (Ruder von Hand) zeigt keine Bahn — das Schiff folgt ihr ja nicht
+    const routeAn = !!Rt && Rt.folgt && Rt.anzahl > Rt.ziel;
+    let routeGerechnet = false;
+    if (routeAn && (bahn.uhr += dt) >= TAKT.route) { bahn.uhr = 0; zentrale.vorhersage(bahn.v); bahn.gueltig = true; routeGerechnet = true; }
     if (!routeAn) bahn.gueltig = false;
-    if (zeigeGeist && geist.schmutzig && (geistBahn.uhr += dt) >= TAKT.geist) {
+    if (zeigeGeist && geist.schmutzig && (geistBahn.uhr += dt) >= TAKT.geist && !routeGerechnet) { // nie beide in einem Bild (Spitze ~5 ms)
       geistBahn.uhr = 0; geist.schmutzig = false;
       const liste = vorschlag();
       if (liste) { zentrale.vorhersage(geistBahn.v, liste); geistBahn.gueltig = true; } else geistBahn.gueltig = false;
