@@ -1,12 +1,16 @@
 // ZWECK: Bildschirme an den Pulten der Brücke (R24) — damit der Raum lebt, auch wenn niemand am Posten sitzt:
 //        Übersichtsschirm = 2D-Lageschirm der CIC (lageschirm.js) als Textur; Pult-Schirme mit Röhren-Kennzahlen
 //        (Navigator: Fahrt/Bug/Route · Waffen: kleiner Lageschirm · Crew & Mechanik: Schadensbalken · Kapitän: Bordbuch).
-// LIEFERT: erstelleSchirme({ raum, gefecht, zentrale }) → { aktualisiere(dt, zeit) }
+//        R27: Lage-Schirme neben den Hauptschirmen — Waffen: eigener Lageschirm (Kontakte, Priorität des Kapitäns),
+//        Technik: Schadenstafel (schadensbild.js, Schiffbauer). Klicks kommen als UV vom Fadenkreuz (bruecke.js).
+// LIEFERT: erstelleSchirme({ raum, gefecht, zentrale, sende?, meldung? }) → { aktualisiere(dt, zeit), zeiger(id, u, v),
+//          klick(id, u, v, taste, mods, { truppNr }) → true wenn behandelt }
 // REGEL: liest nur. Feste Leinwände, Zeichnen ≤ 5 Hz (Übersicht 10 Hz) und nur, solange die Brücke gezeigt wird.
 import * as THREE from 'three';
 import { erstelleLageschirm } from '../cic/lageschirm.js';
 import { FAHRTSTUFEN, STATIONEN } from '../netz/stationsbefehle.js';
 import { zuWelt } from '../sim/ki/schiffsrahmen.js';
+import { erstelleSchadensbild } from './schadensbild.js';
 
 const GRUEN = '#8affa8', MATT = '#4f9a66', BERN = '#e0a040', ROT = '#ff5a3a';
 const VOR = { x: 0, y: 0, z: 1 };
@@ -22,7 +26,7 @@ function textur(mesh, breite, hoehe) {
 const grad3 = (rad) => String(Math.round(((rad * 180 / Math.PI) % 360 + 360) % 360) % 360).padStart(3, '0');
 const uhrzeit = (takt) => { const s = Math.floor(takt / 60); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 
-export function erstelleSchirme({ raum, gefecht, zentrale }) {
+export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, meldung = () => {} }) {
   const Zs = zentrale.zustand, P = raum.posten;
   const ueber = raum.uebersicht ? textur(raum.uebersicht, 1024, 576) : null;
   const ueberSchirm = ueber ? erstelleLageschirm({ canvas: ueber.canvas, gefecht, zentrale, feste: { breite: 1024, hoehe: 576 } }) : null;
@@ -33,7 +37,13 @@ export function erstelleSchirme({ raum, gefecht, zentrale }) {
   if (wafSchirm) wafSchirm.massstab = 2200;
   const tech = P.technik?.schirm ? textur(P.technik.schirm, 512, 320) : null;
   const kap = P.kapitaen?.schirm ? textur(P.kapitaen.schirm, 512, 320) : null;
-  let uhrU = 0, uhrP = 0;
+  // R27: Lage-Schirme
+  const wafLage = P.waffen?.lage ? textur(P.waffen.lage, 768, 576) : null;
+  const wafLageSchirm = wafLage ? erstelleLageschirm({ canvas: wafLage.canvas, gefecht, zentrale, feste: { breite: 768, hoehe: 576 } }) : null;
+  if (wafLageSchirm) wafLageSchirm.massstab = 3000;
+  const tecLage = P.technik?.lage ? textur(P.technik.lage, 896, 448) : null;
+  const schaden = tecLage ? erstelleSchadensbild({ canvas: tecLage.canvas, gefecht, zentrale }) : null;
+  let uhrU = 0, uhrP = 0, uhrL = 0;
   const bug = { x: 0, y: 0, z: 0 }, buch = [];
 
   function kopf(ctx, b, h, titel) {
@@ -86,7 +96,12 @@ export function erstelleSchirme({ raum, gefecht, zentrale }) {
   }
 
   function aktualisiere(dt, zeit) {
-    ueberSchirm?.spurTakt(dt); wafSchirm?.spurTakt(dt);
+    ueberSchirm?.spurTakt(dt); wafSchirm?.spurTakt(dt); wafLageSchirm?.spurTakt(dt);
+    if ((uhrL += dt) >= 1 / 12) {
+      uhrL = 0;
+      if (wafLageSchirm) { wafLageSchirm.zeichne(zeit); wafLage.tex.needsUpdate = true; }
+      if (schaden) { schaden.zeichne(zeit); tecLage.tex.needsUpdate = true; }
+    }
     if (ueberSchirm && (uhrU += dt) >= 0.1) { uhrU = 0; ueberSchirm.zeichne(zeit); ueber.tex.needsUpdate = true; }
     if ((uhrP += dt) >= 0.2) {
       uhrP = 0;
@@ -96,5 +111,17 @@ export function erstelleSchirme({ raum, gefecht, zentrale }) {
       if (kap) zeichneKapitaen();
     }
   }
-  return { aktualisiere };
+  function zeiger() { /* Hover auf den Lage-Schirmen: derzeit ohne eigene Anzeige */ }
+  /** Klick auf einen Lage-Schirm (UV, v = 1 oben). Technik: Bereich anklicken = gewählten Trupp dorthin schicken. */
+  function klick(id, u, v, taste, mods, { truppNr = 1 } = {}) {
+    if (id === 'technik' && schaden && taste === 0) {
+      const bereich = schaden.bereichAm(u, v);
+      if (!bereich) return true;
+      const r = sende({ station: 'technik', art: 'trupp', nr: truppNr, bereich });
+      meldung(r && r.ok === false ? 'Trupp abgewiesen: ' + r.grund : 'Trupp ' + truppNr + ' → ' + (Zs.bereiche.find((b) => b.id === bereich)?.name ?? bereich));
+      return true;
+    }
+    return true; // Waffen-Lageschirm: nur Anzeige
+  }
+  return { aktualisiere, zeiger, klick };
 }
