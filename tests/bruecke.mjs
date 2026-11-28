@@ -19,6 +19,9 @@
 //   R28 (Schnittstelle G): beide Varianten (A „Hufeisen“, B „Gefechtsstand“) laufen durch ALLE Prüfungen; dazu
 //      gleiche Schlüssel in beiden, navigator.lage (≈ 2,2:1, ≥ 1,0 m), B-Hängeschirme mit Übersichts-Material,
 //      Augpunkte hinter den Pulten, von denen etwas verdeckt sein MUSS.
+//   R29 (Schnittstelle N): 13) navigator.regler gier/nick/roll — je unter seinem Fluglage-Drittel, Ø 7–9 cm, in huelle
+//      und schirmfeld, vom Stand und aus der Rahmen-Ansicht frei und im Bild, setze() dreht im Uhrzeigersinn ohne
+//      neue Objekte.
 //   Jede Gegenprobe füttert die Prüfung mit absichtlich falschen Daten und MUSS anschlagen.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“ je Variante; Exit-Code 1 bei FEHLER.
 //   `node tests/bruecke.mjs` = Vergleich + beide Varianten (je ein Kindprozess) · `node tests/bruecke.mjs b` = nur B ·
@@ -566,6 +569,102 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
   const kisteB = new THREE.Box3().setFromCenterAndSize(auge.gebeugt.clone().lerp(mW, 0.5), new THREE.Vector3(0.5, 0.5, 0.5));
   const vorher = boxZu(auge.gebeugt, mW, B.posten.waffen.huelle), mitKiste = boxZu(auge.gebeugt, mW, B.posten.waffen.huelle, [...B.verdecker, kisteB]);
   zeile('Gegenprobe: Kiste zwischen Kapitän und Waffen-Lageschirm', 'vorher frei, mit Kiste zu', `${vorher ? 'zu' : 'frei'} → ${mitKiste ? 'zu' : 'frei'}`, !vorher && mitKiste);
+}
+
+// ---------------- 13) Drehregler unter der Fluglage (R29, Schnittstelle N) ----------------
+{
+  const P = B.posten.navigator, R = P.regler, S = P.lage, f = P.schirmfeld, g = S.geometry.parameters;
+  const fehl = [];
+  if (!Array.isArray(R) || R.map((r) => r?.name).join() !== 'gier,nick,roll') fehl.push('regler ≠ [gier, nick, roll]');
+  const reg = Array.isArray(R) ? R.filter((r) => r?.mesh?.isMesh && typeof r.setze === 'function') : [];
+  if (reg.length !== 3) fehl.push(reg.length + '/3 mit mesh + setze');
+  for (const r of reg) if (r.mesh.parent !== B.szene || !r.mesh.visible) fehl.push(r.name + ' nicht sichtbar in der Szene');
+  // Lage in Lageschirm-Koordinaten (x = Bildbreite, y = Bildhöhe, z = Normale): je Knopf unter „seinem“ Drittel
+  const inv = new THREE.Matrix4();
+  /** → { x, y, z } der Knopfmitte relativ zum Schirm s (Mitte 0, Einheiten m) */
+  const lokal = (r, s) => { inv.copy(s.matrixWorld).invert(); return r.mesh.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv); };
+  const unterDrittel = (r, k, s) => {
+    const q = lokal(r, s), w = s.geometry.parameters.width, h = s.geometry.parameters.height, xk = -w / 2 + (k + 0.5) * w / 3;
+    return { q, ok: Math.abs(q.x - xk) <= w / 3 * 0.1 && q.y < -h / 2 - 0.03 && q.y > -h / 2 - 0.25 };
+  };
+  const lagen = reg.map((r, k) => unterDrittel(r, k, S));
+  lagen.forEach(({ ok }, k) => { if (!ok) fehl.push(reg[k].name + ' nicht unter Drittel ' + (k + 1)); });
+  // Größe (Durchmesser quer zur Achse)
+  const bb = reg[0]?.mesh.geometry.boundingBox ?? new THREE.Box3();
+  const dm = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+  if (!(dm >= 0.07 && dm <= 0.09)) fehl.push('Ø ' + dm.toFixed(3));
+  // Hülle + Schirmfeld enthalten die Knöpfe
+  for (const r of reg) if (!P.huelle.containsBox(new THREE.Box3().setFromObject(r.mesh))) fehl.push(r.name + ' nicht in der huelle');
+  const fr = new THREE.Vector3(1, 0, 0).transformDirection(S.matrixWorld), fo = new THREE.Vector3().crossVectors(f.normal, fr).normalize();
+  for (const r of reg) {
+    const d = r.mesh.getWorldPosition(new THREE.Vector3()).sub(f.mitte);
+    if (Math.abs(d.dot(fr)) > f.breite / 2 || Math.abs(d.dot(fo)) + r.radius > f.hoehe / 2) fehl.push(r.name + ' außerhalb schirmfeld');
+  }
+  zeile('R29 N: Drehregler gier/nick/roll (Mesh + setze), je unter seinem Fluglage-Drittel, Ø 7–9 cm, in huelle + schirmfeld', 'alle 3',
+    fehl.length ? fehl.join('; ') : lagen.map(({ q }, k) => `${reg[k].name} x ${q.x.toFixed(3)} y ${q.y.toFixed(3)}`).join(' · ') + ` · Ø ${(dm * 100).toFixed(1)} cm`, !fehl.length);
+  const gegen = reg.length === 3 && unterDrittel(reg[0], 0, B.posten.technik.lage).ok;
+  zeile('Gegenprobe: Gier-Regler unter dem Technik-Lageschirm', 'nein', gegen ? 'ja' : 'nein', !gegen);
+
+  // Sicht: Griffmarke (Spitze) + Knopfmitte vom Stand und aus der Rahmen-Ansicht (wie tafeln.rahmen, 70°, 16:9) frei
+  // und im Bild; Bildgröße in px bei 1080 Zeilen
+  const tv = Math.tan(35 * Math.PI / 180), th = tv * 16 / 9;
+  const dR = Math.max((f.breite / 2 / 0.88) / th, (f.hoehe / 2 / 0.86) / tv);
+  const rahmenAuge = f.mitte.clone().addScaledVector(f.normal, dR);
+  const kam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 50);
+  /** Spitze der Griffmarke (Knopf lokal: Achse +Y, Marke Richtung −Z, Deckel ~4 cm hoch) in Welt. */
+  const marke = (r) => new THREE.Vector3(0, 0.041, -0.03).applyMatrix4(r.mesh.matrixWorld);
+  const sText = [], sFehl = [];
+  for (const [an, a, ziel] of [['Stand', P.stand, f.mitte], ['Rahmen', rahmenAuge, f.mitte]]) {
+    kam.position.copy(a); kam.lookAt(ziel); kam.updateMatrixWorld(); kam.updateProjectionMatrix();
+    const je = reg.map((r) => {
+      const m = r.mesh.getWorldPosition(new THREE.Vector3()).addScaledVector(r.normal, 0.02), sp = marke(r);
+      const frei = [m, sp].every((p) => sichtAuf(a, p, r.mesh) === 'frei');
+      const n = m.clone().project(kam), drin = Math.abs(n.x) <= 0.98 && Math.abs(n.y) <= 0.98;
+      const rechts = new THREE.Vector3(1, 0, 0).transformDirection(kam.matrixWorld);
+      const px = (m.clone().addScaledVector(rechts, r.radius).project(kam).x - m.clone().addScaledVector(rechts, -r.radius).project(kam).x) / 2 * 1920;
+      if (!frei || !drin) sFehl.push(an + ' ' + r.name + (frei ? ' raus' : ' verdeckt: ' + sichtAuf(a, sp, r.mesh)));
+      return `${r.name} ${px.toFixed(0)} px`;
+    });
+    sText.push(`${an}: ${je.join(' / ')}`);
+  }
+  zeile('R29 N: Regler vom Navigator frei sichtbar und im Bild (Stand · Rahmen-Ansicht; Ø in px bei 1920×1080)', 'alle 3 × 2',
+    sFehl.length ? sFehl.join('; ') : sText.join(' · ') + ` · Rahmen-Auge d ${dR.toFixed(2)} m`, !sFehl.length);
+  // Gegenprobe Sicht: Kiste zwischen Rahmen-Auge und Nick-Regler
+  if (reg.length === 3) {
+    const mN = reg[1].mesh.getWorldPosition(new THREE.Vector3());
+    const kisteR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2)); kisteR.name = 'Gegenprobe';
+    kisteR.position.copy(rahmenAuge).lerp(mN, 0.5); kisteR.updateMatrixWorld(); ziele.push(kisteR);
+    const v = sichtAuf(rahmenAuge, mN, reg[1].mesh); ziele.pop();
+    zeile('Gegenprobe: Kiste vor dem Nick-Regler', 'verdeckt', v, v !== 'frei');
+  }
+
+  // setze(w): dreht um die eigene Achse (Marke wandert im Uhrzeigersinn), Mitte bleibt, keine neuen Objekte, 0 = zurück
+  const dFehl = [], dText = [];
+  const inSchirm = (p) => { inv.copy(S.matrixWorld).invert(); return p.clone().applyMatrix4(inv); };
+  let objekte = 0; B.szene.traverse(() => objekte++);
+  for (const r of reg) {
+    const m0 = r.mesh.getWorldPosition(new THREE.Vector3()), p0 = marke(r);
+    const q0 = inSchirm(p0);
+    r.setze(Math.PI / 2);
+    const p1 = marke(r), m1 = r.mesh.getWorldPosition(new THREE.Vector3());
+    const q1 = inSchirm(p1);
+    r.setze(0);
+    const p2 = marke(r);
+    // Uhrzeigersinn vom Bediener: Marke oben (y groß) → rechts (x groß)
+    const ok = m0.distanceTo(m1) < 1e-6 && q1.x - q0.x > 0.02 && q0.y - q1.y > 0.02 && p2.distanceTo(p0) < 1e-6 && Math.abs(r.winkel) < 1e-9;
+    dText.push(`${r.name} Marke Δx ${((q1.x - q0.x) * 1000).toFixed(0)} mm Δy ${((q1.y - q0.y) * 1000).toFixed(0)} mm`);
+    if (!ok) dFehl.push(r.name);
+  }
+  let objekte2 = 0; B.szene.traverse(() => objekte2++);
+  if (objekte2 !== objekte) dFehl.push('Objekte ' + objekte + ' → ' + objekte2);
+  zeile('R29 N: setze(π/2) dreht die Marke von oben nach rechts (Uhrzeigersinn), Mitte fest, setze(0) zurück, keine neuen Objekte', 'alle 3',
+    dFehl.length ? dFehl.join('; ') : dText.join(' · '), !dFehl.length);
+  // Gegenprobe: falsche Drehrichtung (setze(−π/2)) MUSS die Uhrzeigersinn-Prüfung verfehlen
+  if (reg.length) {
+    const r = reg[0], a = inSchirm(marke(r)); r.setze(-Math.PI / 2); const b = inSchirm(marke(r)); r.setze(0);
+    const faelschlich = b.x - a.x > 0.02;
+    zeile('Gegenprobe: setze(−π/2) gilt nicht als Uhrzeigersinn', 'erkannt', faelschlich ? 'NICHT erkannt' : 'erkannt (Δx ' + ((b.x - a.x) * 1000).toFixed(0) + ' mm)', !faelschlich);
+  }
 }
 
 // ---------------- 12) Variante B: Hängeschirme, Galerie (R28) ----------------

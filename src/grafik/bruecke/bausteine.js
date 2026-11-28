@@ -3,7 +3,8 @@
 //        Lichtsteuerung (Alarm, Treffer-Störung, Flackern, Stromausfall) und die Rückgabe-Schnittstelle.
 // LIEFERT: werkstatt() → W (Sammler + Fabriken) · baueHufeisen(W, { tz, funken }) · baueLagetisch(W, { tz }) ·
 //          baueUebersicht(W, { tz, rFront, decke, strebeZ, funken }) · baueAmbiente({ … }) · schnittstelle({ … }) ·
-//          Konstanten TISCH · RING · HUFEISEN · ALARM · ALARMSTUFEN · STOER · GRUPPEN · AMBIENTE · Helfer M, mal, streu
+//          Konstanten TISCH · RING · HUFEISEN · ALARM · ALARMSTUFEN · STOER · GRUPPEN · AMBIENTE · KNOPF (R29) ·
+//          Helfer M, mal, streu
 // REGEL: Raum-Achsen wie Schiff lokal: +Z = Bug, +X = Backbord, +Y oben, Boden y = 0, Augenhöhe 1,7 m.
 //        Variante A (raum.js) und B (raum_b.js) bauen NUR die Hülle (Wände, Decke, Möbel, Lichtorte) selbst; alles,
 //        was die Projektleitung liest (Posten, Tisch, Ring, Schirme, Lichtsteuerung), kommt von hier → gleiche
@@ -47,6 +48,39 @@ export const AMBIENTE = {
   notlicht: { himmel: [0.75, 0.07, 0.04], boden: [0.2, 0.02, 0.015], I: 0.45 },
 };
 const AUGE = 1.7;
+/** R29 Drehregler (Navigator, unter den drei Feldern der Fluglage): Knopf r/h (m), Rippen, Skalenring (Striche alle
+ *  10°, lang alle 30°) auf einer Reglerleiste vor der Schirmfeld-Unterkante. leucht = Leuchtstärke der Griffmarke
+ *  (unter der Bloom-Schwelle 1,1). s = Lage der Knopfmitte in der Schirmebene ab der Feld-Unterkante (y 0,99). */
+export const KNOPF = { r: 0.04, h: 0.035, rippen: 20, ring: [0.047, 0.053, 0.058], striche: 36, leucht: 0.7,
+  leiste: { oben: 0.078, unten: -0.072, tiefe: 0.09 }, s: 0.003, fuss: { r: 0.045, h: 0.006 } };
+const _qd = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
+
+/** Knopf-Geometrie (lokal: Achse +Y, Boden y = 0, Marke Richtung −Z): gerippter Mantel (flach schattiert), Deckel,
+ *  helle Marke auf dem Deckel und den Mantel hinunter. UV 0,25 = Körper, 0,75 = Marke (Karte T.knopf). */
+function knopfGeometrie() {
+  const { r, h, rippen } = KNOPF, rInnen = r * 0.9;
+  const teile = [];
+  const uvAuf = (g, u) => { const a = g.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, u, 0.5); return g; };
+  // Mantel: 2·rippen Segmente, jede zweite Kante eingezogen → Rippen; θ = π liegt bei −Z (Marke)
+  const mantel = new THREE.CylinderGeometry(r, r, h, rippen * 2, 1, true).translate(0, h / 2, 0);
+  const p = mantel.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const k = i % (rippen * 2 + 1);
+    if (k % 2) { p.setX(i, p.getX(i) * rInnen / r); p.setZ(i, p.getZ(i) * rInnen / r); }
+  }
+  teile.push(uvAuf(mantel, 0.25));
+  // Deckel mit leichter Fase
+  teile.push(uvAuf(new THREE.CylinderGeometry(r * 0.82, rInnen, 0.004, rippen * 2, 1, true).translate(0, h + 0.002, 0), 0.25));
+  teile.push(uvAuf(new THREE.CircleGeometry(r * 0.82, rippen * 2).rotateX(-Math.PI / 2).translate(0, h + 0.004, 0), 0.25));
+  // Griffmarke: Strich auf dem Deckel von der Mitte zum Rand + Strich den Mantel hinunter (über der Rippe bei −Z)
+  teile.push(uvAuf(new THREE.BoxGeometry(0.008, 0.002, r * 0.66).translate(0, h + 0.005, -r * 0.47), 0.75));
+  teile.push(uvAuf(new THREE.BoxGeometry(0.008, h * 0.85, 0.003).translate(0, h * 0.55, -r - 0.0005), 0.75));
+  const flach = teile.map((g) => { const n = g.index ? g.toNonIndexed() : g; if (n !== g) g.dispose(); n.computeVertexNormals(); return n; });
+  const g = mergeGeometries(flach, false);
+  for (const x of flach) x.dispose();
+  g.computeBoundingSphere(); g.computeBoundingBox();
+  return g;
+}
 
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s1 = new THREE.Vector3(1, 1, 1);
 /** Matrix aus Ort + Drehung (Reihenfolge YXZ: erst lokal kippen um X, dann gieren um Y). */
@@ -121,7 +155,13 @@ export function werkstatt() {
     lampe2: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     lampe3: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     deko: new THREE.MeshBasicMaterial({ map: T.deko, color: 0xffffff }),
+    knopf: null, // R29: Drehregler (eigene Meshes, drehbar) — unten mit eigener 2×1-Karte
   };
+  // R29 Drehregler: 2×1-Karte [Körper dunkel | Griffmarke hell], dieselbe als Leuchtkarte → nur die Marke leuchtet
+  // (WARUM: Marke im gedämpften Gefechtslicht und im Stromausfall lesbar — Leuchtfarbe, ein Draw-Call je Knopf)
+  T.knopf = new THREE.DataTexture(new Uint8Array([34, 35, 37, 255, 255, 246, 220, 255]), 2, 1);
+  T.knopf.magFilter = T.knopf.minFilter = THREE.NearestFilter; T.knopf.colorSpace = THREE.SRGBColorSpace; T.knopf.needsUpdate = true;
+  MAT.knopf = std({ map: T.knopf, emissiveMap: T.knopf, emissive: 0xffffff, emissiveIntensity: KNOPF.leucht, roughness: 0.42, metalness: 0.55 });
   const WELT_UV = { wand: KACHEL.wand, spanten: KACHEL.wand, boden: KACHEL.boden, pult: KACHEL.wand, warn: KACHEL.warn };
 
   // ---------- Sammler: Teile je Material ----------
@@ -276,14 +316,56 @@ export function werkstatt() {
     const d = 0.04 + w * Math.cos(PLATTE_A), y = 0.84 + w * Math.sin(PLATTE_A);
     return mal(basis, M(x, y + Math.cos(PLATTE_A) * vor, -d + Math.sin(PLATTE_A) * vor, PLATTE_A));
   };
+  // ---------- R29 Drehregler ----------
+  const knopfGeo = knopfGeometrie();
+  /**
+   * Reglerleiste (Panzerblech, steht KNOPF.leiste.tiefe vor der Schirmebene und taucht unten in die Bedienplatte) unter
+   * dem Lageschirm (Mitte x = xl, Breite lb) mit je Drittel einem Drehknopf + Fuß + Skalenring. Knöpfe = eigene Meshes
+   * (Material MAT.knopf, eine Geometrie) → in die Szene hängt sie der Raum. → [{ name, mesh, setze(w), winkel, mitte,
+   * normal, radius }]
+   * WARUM vor die Schirmebene statt auf die Bedienplatte: Knopfachse = Schirmnormale → in der Rahmen-Ansicht sieht man
+   * den Knopf von vorn (Marke unverzerrt), und die Leiste bleibt unter der Sichtlinie vom Stand auf den Lageschirm.
+   */
+  const reglerLeiste = (basis, xl, lb, namen) => {
+    const L = KNOPF.leiste, cB = Math.cos(FELD_B), yS = (s) => 0.99 + s * cB;
+    kasten('rahmen', lb + 0.06, L.oben - L.unten, L.tiefe, feldM(basis, xl, yS((L.oben + L.unten) / 2), L.tiefe / 2));
+    const dritt = lb / 3, [r0, r1, r2] = KNOPF.ring, F = KNOPF.fuss;
+    return namen.map((name, k) => {
+      const x = xl + (k - (namen.length - 1) / 2) * dritt;
+      const vorn = (vor) => feldM(basis, x, yS(KNOPF.s), L.tiefe + vor);   // Leisten-Front, lokal z = Schirmnormale
+      zylinder('kabel', F.r, F.h, mal(vorn(F.h / 2), M(0, 0, 0, Math.PI / 2)), 32);
+      for (let i = 0; i < KNOPF.striche; i++) {
+        const a = i * 2 * Math.PI / KNOPF.striche, lang = i % 3 === 0, ra = lang ? r2 : r1, rm = (r0 + ra) / 2;
+        kasten(i === 0 ? 'griffGelb' : 'metall', lang ? 0.0035 : 0.0022, ra - r0, 0.0016, mal(vorn(0.0008), M(Math.sin(a) * rm, Math.cos(a) * rm, 0, 0, 0, -a)));
+      }
+      const mesh = new THREE.Mesh(knopfGeo, MAT.knopf);
+      mesh.name = 'regler:' + name;
+      mal(vorn(F.h), M(0, 0, 0, Math.PI / 2)).decompose(mesh.position, mesh.quaternion, mesh.scale);
+      mesh.updateMatrix();
+      const q0 = mesh.quaternion.clone(), normal = V(0, 0, 1).transformDirection(vorn(0));
+      let winkel = 0;
+      zahl.kleinteile++;
+      return {
+        name, mesh, mitte: mesh.position.clone(), normal, radius: KNOPF.r,
+        /** Knopf auf w (rad) drehen: 0 = Marke oben, + = im Uhrzeigersinn (vom Bediener gesehen). Keine neuen Objekte. */
+        setze(w) {
+          winkel = +w || 0;
+          mesh.quaternion.copy(q0).multiply(_qd.setFromAxisAngle(_Y, -winkel));
+          mesh.updateMatrix(); mesh.updateMatrixWorld();
+        },
+        get winkel() { return winkel; },
+      };
+    });
+  };
   const SPALT = 0.1; // m zwischen Haupt- und Lageschirm (je 3 cm Rahmen + 4 cm Feld dazwischen)
   /**
    * Kampfstation an der Vorderkanten-Mitte von basis (lokal: +z = Bedienseite, x = Breite, Bediener-rechts = +x).
    * haupt: { farbe, b, h } · neben: { art: 'deko', viertel, seite } (Deko-Nebenschirm) · lage: { b, h, seite, karte }
    * (eigener Lageschirm, R27: neben dem Hauptschirm, gleiche Mitte/Neigung; beide zusammen mittig im Feld) ·
-   * bedien(platteM-Fabrik) setzt Elemente.
+   * bedien(platteM-Fabrik) setzt Elemente. · regler: ['gier', …] (R29) = je Drittel des Lageschirms ein großer Drehknopf
+   * auf einer Reglerleiste direkt unter dem Lageschirm; das Schirmfeld reicht dann bis zur Leisten-Unterkante.
    */
-  const station = (basis, { haupt, neben, lage, bedien, lampen }) => {
+  const station = (basis, { haupt, neben, lage, bedien, lampen, regler: reglerNamen }) => {
     const B = HUFEISEN.breite;
     profilKoerper('pult', KAMPF_PROFIL, B, basis);
     for (const s of [1, -1]) profilKoerper('rahmen', WANGE_PROFIL, 0.07, mal(basis, M(s * (B / 2 + 0.035), 0, 0)));
@@ -302,13 +384,15 @@ export function werkstatt() {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(b, h), schirmMat(haupt.farbe));
     feldM(basis, xh, yc, 0.032).decompose(mesh.position, mesh.quaternion, mesh.scale);
     // Lageschirm: eigenes Mesh + eigenes Material (map setzt die Projektleitung), gleiche Mitte und Neigung
-    let lageMesh = null;
+    let lageMesh = null, regler = null;
+    const xl = lage ? lage.seite * (gesamt / 2 - lage.b / 2) : 0;
     if (lage) {
-      const xl = lage.seite * (gesamt / 2 - lage.b / 2);
       kasten('rahmen', lage.b + 0.06, lage.h + 0.06, 0.04, feldM(basis, xl, yc, 0.01));
       lageMesh = new THREE.Mesh(new THREE.PlaneGeometry(lage.b, lage.h), new THREE.MeshBasicMaterial({ map: lage.karte, color: 0xffffff }));
       feldM(basis, xl, yc, 0.032).decompose(lageMesh.position, lageMesh.quaternion, lageMesh.scale);
     }
+    // R29 Drehregler unter den Feld-Dritteln des Lageschirms (Nutzer: „unter jeden Bildschirm einen Drehregler“)
+    if (lage && reglerNamen?.length) regler = reglerLeiste(basis, xl, lage.b, reglerNamen);
     // Nebenschirm (Deko)
     if (neben) {
       const nb = neben.b ?? 0.4, nh = neben.h ?? 0.3, x = neben.seite * (b / 2 + 0.09 + nb / 2), y = yc + 0.04;
@@ -320,10 +404,15 @@ export function werkstatt() {
     kaesten(basis, -B / 2 - 0.07, B / 2 + 0.07, -PULT_T - 0.02, 0.02, 6);
     // Hülle: Boden bis Haube, Wangen eingeschlossen (Schirme liegen innen — unten zur Sicherheit dazugenommen)
     const huelle = weltBox(basis, -B / 2 - 0.07, B / 2 + 0.07, 0, 1.86, -PULT_T - 0.02, 0.02);
-    const feldH = Math.max(h, lage ? lage.h : 0) + 0.06;
+    let feldH = Math.max(h, lage ? lage.h : 0) + 0.06, feldY = yc;
+    if (regler) {
+      // Schirmfeld nach unten bis zur Leisten-Unterkante verlängern (Lage in der Schirmebene ab y 0,99 gemessen)
+      const cB = Math.cos(FELD_B), oben = (yc - 0.99) / cB + feldH / 2, unten = KNOPF.leiste.unten;
+      feldH = oben - unten; feldY = 0.99 + (oben + unten) / 2 * cB;
+    }
     return {
       mesh, lage: lageMesh, huelle, mitte: mesh.position.clone(), stand: new THREE.Vector3(0, AUGE, 0.6).applyMatrix4(basis),
-      schirmfeld: schirmfeld(feldM(basis, 0, yc, 0.032), gesamt + 0.06, feldH),
+      schirmfeld: schirmfeld(feldM(basis, 0, feldY, 0.032), gesamt + 0.06, feldH), regler,
     };
   };
 
@@ -370,7 +459,9 @@ export function baueHufeisen(W, { tz, funken }) {
   const nav = station(hufeisenM(180, tz), {
     haupt: { farbe: 'gruen', b: 0.9, h: 0.56 }, lage: { b: 1.06, h: 0.48, seite: -1, karte: T.schirmGruen },
     lampen: ['gruen', 'gruen', 'bernstein', 'gruen', 'weiss'],
-    bedien: (p) => { steuerhorn(p(0, 0.19)); hebel(p(0.66, 0.2)); drehknopf(p(-0.6, 0.2)); drehknopf(p(-0.82, 0.2)); },
+    // R29: die zwei kleinen Drehknöpfe unter der Fluglage entfallen — dort stehen jetzt die drei großen Regler
+    regler: ['gier', 'nick', 'roll'],
+    bedien: (p) => { steuerhorn(p(0, 0.19)); hebel(p(0.66, 0.2)); },
   });
   // R27: Waffen mit Feuerleit-Lageschirm 4:3 rechts, Technik mit Schadensbild 11:6 (≈ 1,83:1, Schiff längs) links —
   // je gleich hoch wie der Hauptschirm (WARUM: eine Bildhöhe, eine Neigung → ruhiges Schirmfeld, ein Bildausschnitt)
@@ -661,7 +752,7 @@ export function schnittstelle(t) {
   const schirme = { navigator: nav.mesh, waffen: waf.mesh, technik: tec.mesh, kapitaen: kap.kapSchirm };
   const lage = { navigator: nav.lage, waffen: waf.lage, technik: tec.lage };
   const posten = {
-    navigator: { stand: nav.stand, blick: nav.schirmfeld.mitte.clone(), schirm: nav.mesh, lage: nav.lage, huelle: nav.huelle, schirmfeld: nav.schirmfeld },
+    navigator: { stand: nav.stand, blick: nav.schirmfeld.mitte.clone(), schirm: nav.mesh, lage: nav.lage, huelle: nav.huelle, schirmfeld: nav.schirmfeld, regler: nav.regler },
     waffen: { stand: waf.stand, blick: waf.schirmfeld.mitte.clone(), schirm: waf.mesh, lage: waf.lage, huelle: waf.huelle, schirmfeld: waf.schirmfeld },
     technik: { stand: tec.stand, blick: tec.schirmfeld.mitte.clone(), schirm: tec.mesh, lage: tec.lage, huelle: tec.huelle, schirmfeld: tec.schirmfeld },
     kapitaen: { stand: kapStand, blick: new THREE.Vector3(0, TISCH.platte, tz), schirm: kap.kapSchirm, huelle: kap.huelle, schirmfeld: kap.feld },
