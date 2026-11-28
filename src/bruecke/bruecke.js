@@ -560,7 +560,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       const auf = selbstJetzt ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
       h = (fang ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';
       if (posten === 'kapitaen' && kapAnsicht === 2) h += '<br><b>Q</b> zurück an den Tisch · Pult mit der Maus bedienen';
-      else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen)') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Maßstab · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
+      else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen)') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Bereich · <b>K</b> Kurs/Nord oben · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
       else h += ' · <b>Rad</b> Zoom';
     } else h = '';
     setzeHtml(hinweis, h);

@@ -55,3 +55,16 @@ body.in-bruecke #br-sprung.an { display: block; }
 /* Tafeln fremder Posten: nur anzeigen, nicht bedienbar */
 #tafel-ebene > .cic-schirmtafel { pointer-events: none; }
 #tafel-ebene > .cic-schirmtafel.bedienbar { pointer-events: auto; }
+/* R28: Tafel „LAGETISCH“ rechts unten am Kapitänstisch (Kurs, KURS OBEN / NORD OBEN, Bereichsregler) */
+#tisch-tafel { position: fixed; right: 12px; bottom: 10px; z-index: 57; width: 250px; padding: 6px 10px 8px;
+  font: 12px/1.5 Consolas, 'Courier New', monospace; color: #c89850; background: rgba(6, 8, 9, 0.82); border: 1px solid #3a4144;
+  pointer-events: auto; user-select: none; }
+body:not(.in-bruecke) #tisch-tafel { display: none !important; }
+#tisch-tafel .t { color: #ffc870; letter-spacing: 0.12em; font-weight: normal; }
+#tisch-tafel .z { display: flex; justify-content: space-between; align-items: center; margin-top: 3px; }
+#tisch-tafel .z b { color: #8affa8; font-weight: normal; font-size: 14px; }
+#tisch-tafel .z.k { gap: 4px; }
+#tisch-tafel .cic-knopf { flex: 1; font: 11px Consolas, monospace; color: #c9a46a; background: #15181a; border: 1px solid #3a4144; padding: 3px 4px; cursor: pointer; }
+#tisch-tafel .cic-knopf.an { color: #1a1206; background: linear-gradient(#ffcf7a, #d79536); border-color: #ffd890; }
+#tisch-tafel .cic-knopf.zeiger-ueber { border-color: #ffc870; }
+#tisch-tafel .regler { width: 100%; margin-top: 4px; accent-color: #e0a040; }

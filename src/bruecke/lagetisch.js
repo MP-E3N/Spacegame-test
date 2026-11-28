@@ -8,19 +8,30 @@
 //          letzten löschen · + / − = Maßstab. R25 (Nutzer): Navigation „erst nur 2D“ — Wegpunkte liegen auf Schiffshöhe
 //          (keine Höhengeste mehr); Klick auf einen Kontakt = Ziel-Priorität für die Waffen; Kontakte und Wegpunkte
 //          tragen scharfe Schilder (Kennung, Typ, Leben %, Abstand).
+//        R28 (Nutzer: „der Kapitänstisch soll sich auch mit dem Schiff drehen und Gradzahlen haben; die Entfernung will ich
+//          einstellen — die max. Entfernung ist nicht weit genug, bitte Regler“): KURS OBEN (Bug zeigt zur Bugseite des Tisches,
+//          die Welt dreht) ↔ NORD OBEN (Taste K / Knopf), Gradring 000–355° am Tischrand (dreht mit der Welt), Bereich stufenlos
+//          0,5–30 km per Regler (Tafel „LAGETISCH“ rechts unten) oder + / −, Ringe in runden Abständen.
 // LIEFERT: erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, leinwand, kamera, meldung? }) →
 //          { gruppe, aktualisiere(dt), setzeEingabe(an), setzeSchilder(an), beiTaste(e), massstabSchritt(d), get massstab,
 //            get geist, setzeTest(...), waehleKontakt(id) }
 //          tisch = raum.lagetisch { mitte (Vector3, Raum), radius (m), hoehe (m) }
-// REGEL: Tisch WELTFEST ausgerichtet (Welt +Z = Bugseite des Tisches, Welt +X = Raum +X), Mitte = eigenes Schiff, Ebene =
+// REGEL: gruppe ist WELTPARALLEL (lokal = Welt-Versatz × s); NORD OBEN: gruppe ungedreht (Welt +Z = Bugseite des Tisches),
+//        KURS OBEN: gruppe.rotation.y = −Kurswinkel. Umrechnung Bild ↔ Holo NUR über gruppe.localToWorld/worldToLocal. Mitte = eigenes Schiff, Ebene =
 //        Höhe des Schiffs (Entscheidung E3). Liest Sim-Zustand nur; jede Änderung geht als Befehl über sende().
 //        Leistung: feste Puffer, keine neuen Objekte je Bild; Vorhersage ≤ 2 Hz (Route) bzw. ≤ 5 Hz (Geist).
 import * as THREE from 'three';
-import { MASSSTAEBE } from '../cic/lageschirm.js';
 import { ROUTE_MAX } from '../netz/stationsbefehle.js';
 import { erstelleVorhersage } from '../sim/route.js';
 
-const RINGE = [500, 1000, 2000, 3000];
+const RINGE_MAX = 6;
+const BEREICH = { min: 500, max: 30000, start: 3500 }; // m Tischradius (R28: Regler, vorher 1,2 / 2,2 / 3,5 km)
+/** Runde Ringabstände (1-2-2,5-5 × 10^n), so dass 3–5 Ringe auf den Tisch passen. */
+function ringSchritt(bereich) {
+  const roh = bereich / 4, e = Math.pow(10, Math.floor(Math.log10(roh)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * e >= roh) return m * e;
+  return 10 * e;
+}
 const HELL = 1.6; // WARUM > 1: Holo-Linien sollen leicht im Bloom glimmen (Schwelle 1,1), nicht weiß ausbrennen
 // WARUM gesättigt und ohne HELL (Spieltest R24, Muss): AgX entsättigt helle Farben — mit HELL 1,6 sah die Bahn weiß aus
 const ART_FARBE = [[0.08, 0.85, 0.2], [1.0, 0.6, 0.02], [1.0, 0.1, 0.04]];
@@ -48,13 +59,39 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   const gruppe = new THREE.Group();
   gruppe.position.copy(tisch.mitte);
   szene.add(gruppe);
-  let massstabNr = 1, s = R / MASSSTAEBE[massstabNr];
+  let bereich = BEREICH.start, s = R / bereich, kursOben = true, drehung = 0;
   let eingabe = false;
 
   // ---------- Raster ----------
   const kreis = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => { const a = i / 96 * Math.PI * 2; return new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); }));
   const ringMat = linienMat(0x2f9a58, 0.55);
-  const ringe = RINGE.map(() => { const l = new THREE.LineLoop(kreis, ringMat); gruppe.add(l); return l; });
+  const ringe = Array.from({ length: RINGE_MAX }, () => { const l = new THREE.LineLoop(kreis, ringMat); gruppe.add(l); return l; });
+  // Gradring (R28): Leinwand-Textur auf einer flachen Scheibe um den Tisch, 000 = Welt +Z (Bugseite bei NORD OBEN), Uhrzeigersinn
+  const gradRing = (() => {
+    const N = 1024, c = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (!c) return null;
+    c.width = c.height = N;
+    const g = c.getContext('2d'), m = N / 2, aussen = m - 4, innen = aussen * (R / (R * 1.16));
+    g.strokeStyle = 'rgba(110,255,160,0.9)'; g.fillStyle = 'rgba(140,255,180,0.95)';
+    g.lineWidth = 3; g.beginPath(); g.arc(m, m, innen, 0, Math.PI * 2); g.stroke();
+    g.font = 'bold 46px Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let gr = 0; gr < 360; gr += 5) {
+      const p = gr * Math.PI / 180, dx = -Math.sin(p), dy = Math.cos(p); // Leinwand: rechts = Welt +X, unten = Welt +Z
+      const l = gr % 30 === 0 ? 30 : gr % 10 === 0 ? 18 : 9;
+      g.lineWidth = gr % 30 === 0 ? 4 : 2;
+      g.beginPath(); g.moveTo(m + dx * innen, m + dy * innen); g.lineTo(m + dx * (innen + l), m + dy * (innen + l)); g.stroke();
+      if (gr % 30 === 0) {
+        const rt = innen + 58;
+        g.save(); g.translate(m + dx * rt, m + dy * rt); g.rotate(p + Math.PI); // Schrift-Oberkante zeigt nach außen
+        g.fillText(String(gr).padStart(3, '0'), 0, 0); g.restore();
+      }
+    }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * R * 1.16, 2 * R * 1.16).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.5, 1.5, 1.5), transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+    mesh.position.y = -0.004; gruppe.add(mesh);
+    return mesh;
+  })();
   const randMat = linienMat(0x5ae088, 0.9);
   const rand = new THREE.LineLoop(kreis, randMat); rand.scale.setScalar(R); gruppe.add(rand);
   // R26 (Nutzer: „der Navi-Modus als Kapitän soll getoggelt werden — ich will nicht aus Versehen die Route neu planen“):
@@ -106,7 +143,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   let schilderAn = false, schildUhr = 0;
   const pr = new THREE.Vector3();
   function stelle(sch, x, y, z, text, cls, breite, hoehe) {
-    pr.set(x, y, z).add(tisch.mitte).project(kamera);
+    gruppe.localToWorld(pr.set(x, y, z)).project(kamera);
     const sicht = pr.z < 1 && Math.abs(pr.x) < 1.1 && Math.abs(pr.y) < 1.1;
     if (sch.an !== sicht) { sch.d.style.display = sicht ? '' : 'none'; sch.an = sicht; }
     if (!sicht) return;
@@ -116,7 +153,28 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     if (cls !== undefined && sch.cls !== cls) { sch.d.classList.toggle('prio', cls === 'prio'); sch.cls = cls; }
   }
   const aus = (sch) => { if (sch.an) { sch.d.style.display = 'none'; sch.an = false; } };
-  function setzeSchilder(an) { schilderAn = !!an; if (!schilderAn) { feindSchilder.forEach(aus); wpSchilder.forEach(aus); } }
+  function setzeSchilder(an) {
+    an = !!an;
+    if (an !== schilderAn && tafel) tafel.style.display = an ? '' : 'none';
+    schilderAn = an; if (!schilderAn) { feindSchilder.forEach(aus); wpSchilder.forEach(aus); }
+  }
+  // R28: Tafel rechts unten am Tisch — Kurs, KURS OBEN / NORD OBEN, Bereichsregler (log. 0,5–30 km)
+  let tafel = null, regler = null, kursText = null, bereichText = null, knopfKurs = null, knopfNord = null;
+  if (typeof document !== 'undefined') {
+    tafel = document.createElement('div'); tafel.id = 'tisch-tafel'; tafel.style.display = 'none';
+    tafel.innerHTML = '<b class="t">LAGETISCH</b><div class="z"><span>KURS</span><b class="kurs">000°</b></div>' +
+      '<div class="z k"><button type="button" class="cic-knopf kurs-oben">KURS OBEN (K)</button><button type="button" class="cic-knopf nord-oben">NORD OBEN</button></div>' +
+      '<div class="z"><span>BEREICH</span><b class="bereich">3,5 km</b></div><input type="range" min="0" max="1000" step="1" class="regler">';
+    document.body.append(tafel);
+    regler = tafel.querySelector('.regler'); kursText = tafel.querySelector('.kurs'); bereichText = tafel.querySelector('.bereich');
+    knopfKurs = tafel.querySelector('.kurs-oben'); knopfNord = tafel.querySelector('.nord-oben');
+    knopfKurs.addEventListener('click', () => { if (!kursOben) setzeKursOben(true); });
+    knopfNord.addEventListener('click', () => { if (kursOben) setzeKursOben(false); });
+    regler.addEventListener('input', () => setzeBereich(BEREICH.min * Math.pow(BEREICH.max / BEREICH.min, +regler.value / 1000)));
+    // Startwert direkt (setzeBereich fasst geist an, das hier noch nicht angelegt ist)
+    regler.value = String(Math.round(Math.log(bereich / BEREICH.min) / Math.log(BEREICH.max / BEREICH.min) * 1000));
+  }
+  let tafelUhr = 0;
 
   // ---------- Route + Geist ----------
   const wpMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.032), flaechenMat(0xffb040, 0.95), ROUTE_MAX);
@@ -175,7 +233,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     strahl.setFromCamera(maus, kamera);
     ebene.constant = -(tisch.mitte.y + hoehe);
     if (!strahl.ray.intersectPlane(ebene, treffer)) return null;
-    treffer.sub(tisch.mitte);
+    gruppe.worldToLocal(treffer); // R28: Holo-Koordinaten (gedreht bei KURS OBEN)
     return treffer;
   }
   /** Rest der aktuellen Route (ab dem angeflogenen Punkt) als Befehlspunkte. */
@@ -257,7 +315,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       if (!g.aktiv) continue;
       const dx = g.pos.x - z.pos.x, dzw = g.pos.z - z.pos.z;
       if (Math.hypot(dx, g.pos.y - z.pos.y, dzw) > rs || (dx * dx + dzw * dzw) * s * s > R * R) continue;
-      proj.set(dx * s, hy(g.pos.y), dzw * s).add(tisch.mitte).project(kamera);
+      gruppe.localToWorld(proj.set(dx * s, hy(g.pos.y), dzw * s)).project(kamera);
       if (proj.z > 1) continue;
       const px = (proj.x + 1) / 2 * r.width + r.left, py = (1 - proj.y) / 2 * r.height + r.top;
       const d = (px - e.clientX) ** 2 + (py - e.clientY) ** 2;
@@ -278,7 +336,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     let best = -1, bestD = 22 * 22;
     for (let i = Rt.ziel; i < Rt.anzahl; i++) {
       const p = Rt.punkte[i];
-      proj.set(hx(p.x), hy(p.y), hz(p.z)).add(tisch.mitte).project(kamera);
+      gruppe.localToWorld(proj.set(hx(p.x), hy(p.y), hz(p.z))).project(kamera);
       const px = (proj.x + 1) / 2 * r.width + r.left, py = (1 - proj.y) / 2 * r.height + r.top;
       const d = (px - e.clientX) ** 2 + (py - e.clientY) ** 2;
       if (d < bestD) { bestD = d; best = i; }
@@ -299,10 +357,16 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     if (i >= 0) loesche(i);
   }
   // R25: das Rad zoomt die Kamera (bruecke.js); der Maßstab liegt auf + / −
-  function massstabSchritt(d) {
-    massstabNr = Math.max(0, Math.min(MASSSTAEBE.length - 1, massstabNr + d));
-    s = R / MASSSTAEBE[massstabNr]; geist.sichtbar = false;
-    meldung('Lagetisch: Maßstab ' + (MASSSTAEBE[massstabNr] / 1000).toFixed(1) + ' km');
+  function setzeBereich(m, melden = false) {
+    bereich = Math.max(BEREICH.min, Math.min(BEREICH.max, m));
+    s = R / bereich; geist.sichtbar = false;
+    if (regler && document.activeElement !== regler) regler.value = String(Math.round(Math.log(bereich / BEREICH.min) / Math.log(BEREICH.max / BEREICH.min) * 1000));
+    if (melden) meldung('Lagetisch: Bereich ' + (bereich / 1000).toFixed(1) + ' km');
+  }
+  function massstabSchritt(d) { setzeBereich(bereich * Math.pow(1.4, d), true); }
+  function setzeKursOben(an = !kursOben) {
+    kursOben = !!an; geist.sichtbar = false;
+    meldung('Lagetisch: ' + (kursOben ? 'KURS OBEN — Bug zeigt nach vorn, die Welt dreht' : 'NORD OBEN — 000° zeigt nach vorn'));
   }
   function beiTaste(e) {
     if (!eingabe) return false;
@@ -310,6 +374,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     if (e.type !== 'keydown') return false;
     if (e.key === '+' || e.code === 'NumpadAdd') { massstabSchritt(-1); return true; }
     if (e.key === '-' || e.code === 'NumpadSubtract') { massstabSchritt(1); return true; }
+    if (e.code === 'KeyK') { setzeKursOben(); return true; }
     if (navModus && (e.code === 'Delete' || e.code === 'Backspace')) {
       const Rt = zentrale.zustand.route;
       if (Rt && Rt.anzahl > Rt.ziel) loesche(Rt.anzahl - 1);
@@ -358,10 +423,25 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     g.setDrawRange(0, Math.max(0, m - 1) * 6);
   }
 
+  const bugW = new THREE.Vector3();
   function aktualisiere(dt) {
     const z = sz(), Rt = zentrale.zustand.route;
-    // Ringe
-    for (let i = 0; i < RINGE.length; i++) { ringe[i].visible = RINGE[i] * s <= R * 1.001; ringe[i].scale.setScalar(RINGE[i] * s); }
+    // R28: Kurs des Schiffs (0 = Welt +Z, Uhrzeigersinn) und Drehung der Holo-Welt
+    bugW.set(0, 0, 1).applyQuaternion(z.rot);
+    const kurs = Math.atan2(-bugW.x, bugW.z);
+    drehung = kursOben && Math.hypot(bugW.x, bugW.z) > 0.05 ? -Math.atan2(bugW.x, bugW.z) : 0;
+    gruppe.rotation.y = drehung; gruppe.updateMatrixWorld(true);
+    // Ringe in runden Abständen
+    const schritt = ringSchritt(bereich);
+    for (let i = 0; i < RINGE_MAX; i++) { const rr = (i + 1) * schritt; ringe[i].visible = rr <= bereich * 1.001; ringe[i].scale.setScalar(rr * s); }
+    if (tafel && schilderAn && (tafelUhr += dt) >= 0.15) {
+      tafelUhr = 0;
+      const kt = String(Math.round(((kurs * 180 / Math.PI) % 360 + 360) % 360) % 360).padStart(3, '0') + '°';
+      if (kursText._t !== kt) { kursText.textContent = kt; kursText._t = kt; }
+      const bt = (bereich / 1000).toFixed(1).replace('.', ',') + ' km · Ring ' + (schritt >= 1000 ? (schritt / 1000).toString().replace('.', ',') + ' km' : schritt + ' m');
+      if (bereichText._t !== bt) { bereichText.textContent = bt; bereichText._t = bt; }
+      knopfKurs.classList.toggle('an', kursOben); knopfNord.classList.toggle('an', !kursOben);
+    }
     // Schiff
     schiffMesh.quaternion.copy(z.rot);
     { const p = fahrtLinie.geometry.attributes.position.array, k = s * 8; // 8 s Fahrt voraus
@@ -436,9 +516,10 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   }
 
   return {
-    gruppe, aktualisiere, setzeEingabe, setzeSchilder, beiTaste, massstabSchritt, waehleKontakt, setzeNavModus,
+    gruppe, aktualisiere, setzeEingabe, setzeSchilder, beiTaste, massstabSchritt, waehleKontakt, setzeNavModus, setzeBereich, setzeKursOben,
+    get kursOben() { return kursOben; }, get bereich() { return bereich; }, get tafel() { return tafel; },
     get navModus() { return navModus; },
-    get massstab() { return MASSSTAEBE[massstabNr]; },
+    get massstab() { return bereich; },
     get geist() { return geist; },
     get umschalt() { return umschalt; },
     /** Testhilfe: Ziel in Holo-Metern setzen wie mit der Maus (x, z, y, ausrichtung rad | null, anhaengen). */
