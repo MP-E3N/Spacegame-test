@@ -34,6 +34,9 @@ const unendlich = (o) => (typeof o === 'number' ? !Number.isFinite(o) : o && typ
 const hash = (s) => { let a = 0x811c9dc5, b = 0x2545f491; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = (Math.imul(b ^ c, 2246822519) + i) >>> 0; } return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0'); };
 
 // ---------- 1) Alte Formen bitgleich ----------
+// R27 (Flugsystem): kurvenNeigung ist ein NEUES Flugwert-Feld (fester Wert, nicht aus der Form gerechnet) — gehört nicht
+// zum alten Abdruck; alle alten Felder bleiben geprüft.
+const ohneNeu = (w) => { const { kurvenNeigung, ...alt } = w; return alt; };
 /** Alles, was eine Form nach außen ergibt (ohne neue Felder) — als Text. */
 function abdruck(roh) {
   const f = normalisiere(roh);
@@ -41,7 +44,7 @@ function abdruck(roh) {
     f, profile: f.koerper.map((k) => k.spanten.map((s) => profilPunkte(s))),
     huellen: koerperListe(f).map(({ k, lage }) => huelle(k, lage)), vol: f.koerper.map((k) => volumen(k)),
     mw: (({ masse, schwerpunkt, traegheit, formMasse, laenge }) => ({ masse, schwerpunkt, traegheit, formMasse, laenge }))(massenwerte(f, BAUTEILE)),
-    fw: flugwerte(f, BAUTEILE).werte, pr: pruefe(f).map((m) => m.code), ps: pruefeSchiff(f, true).meldungen.map((m) => m.code + ':' + (m.bauteil ?? '')),
+    fw: ohneNeu(flugwerte(f, BAUTEILE).werte), pr: pruefe(f).map((m) => m.code), ps: pruefeSchiff(f, true).meldungen.map((m) => m.code + ':' + (m.bauteil ?? '')),
     kugeln: formKugeln(f),
   });
 }

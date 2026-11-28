@@ -69,7 +69,10 @@ const LAEUFE = [['sperrfeuer', 'gerade', 3600], ['zielfeuer', 'manoever', 3600],
 // Gatling am Schiff (Kadenz bis 36/s, Schaden × 0,2), Hauptbatterie (Großgranate/Panzergranate), größere Vorräte
 // (Protokoll R23 E2) — dazu die KI-Steuerung der schweren Türme. KI-Stand allein: 7d64829d6fa78af5 / 777852570e9ea0ff /
 // 640de22d3dbea2d5. Zweimal gemessen, gleich.
-const ANKER = ['75110c4c026c15eb', '04a83ebb2d636a87', '1ecd876cf82e7a15'];
+// R27 (Flugsystem, Kurvenneigung): Lauf 2 (Manöver, gieren ±0,5) neu gemessen — WARUM: das Schiff rollt jetzt in die
+// Kurve (neue Physik, Schnittstelle A). Mit kurvenNeigung = 0 in allen WERTE ergibt er weiter genau 04a83ebb2d636a87
+// (Gegenprobe gemessen R27); die Geradeaus-Läufe 1 und 3 sind unverändert. Zweimal gemessen, gleich.
+const ANKER = ['75110c4c026c15eb', 'f51c03b6bca530cb', '1ecd876cf82e7a15'];
 if (process.env.MESSEN) {
   console.log(JSON.stringify(LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T).fp)));
   process.exit(0);

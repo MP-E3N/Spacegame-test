@@ -15,7 +15,8 @@
 // FÜHRUNG (je Schritt):
 //   - Richtung: auf den angeflogenen Punkt, Steigwinkel auf ROUTE.steigMax gekappt (steilere Punkte → flacherer Anflug,
 //     das Schiff schraubt sich hin; Fangradius gilt in 3D). Regler = derselbe P-D wie der Navigator-Autopilot, Rolle
-//     waagerecht. WARUM auf den Punkt statt auf eine Linie: die Linie „springt“ nicht, wenn der Kapitän die Route ändert.
+//     waagerecht (R27: greift die Kurvenneigung des Schiffs, sendet die Route rollen = 0 und das Schiff neigt sich in die
+//     Kurve). WARUM auf den Punkt statt auf eine Linie: die Linie „springt“ nicht, wenn der Kapitän die Route ändert.
 //   - Sollfahrt = min(Fahrtstufe, Bremskurve zum nächsten Eckpunkt, Kurvengrenze):
 //       Bremskurve: Weg (v²−v₁²)/(2a) + (v−v₁)·τ ≤ Rest (a = bremsAnteil·aRueck, τ = Trägheit von Hebel + Dämpfer)
 //       Ecken: v_ecke = ω·k·L / tan(φ/2) (Bogen tangential an beide Schenkel, Tangentenlänge L = Fangradius),
@@ -35,7 +36,7 @@
 //   erreicht (alles nach dem letzten erreichten Punkt). ankunft[i] = s bis Punkt i, sonst NaN. Kollisionen ignoriert.
 // REGEL: kein DOM, kein Math.random; keine neuen Objekte in fuehre() und in der Vorhersage-Schleife; die Vorhersage
 //        ändert nichts außer ihrem eigenen Vorrat und `aus` (deterministisch: gleiche Eingabe → gleiche Bahn).
-import { erstelleSchiffSim, kopiereZustand } from './schiff.js';
+import { erstelleSchiffSim, kopiereZustand, neigungsGewicht } from './schiff.js';
 import { zuSchiff, zuWelt } from './ki/schiffsrahmen.js';
 import { SCHIFF } from './werte.js';
 import { ROUTE_MAX, VORHER_MAX, HOEHE_MAX } from '../netz/stationsbefehle.js';
@@ -131,15 +132,27 @@ function lenke(z, W, f, s) {
   const d = zuSchiff(z, tD, tL);
   const lq = l2(d.x, d.y), ld = Math.sqrt(lq * lq + d.z * d.z) || 1;
   ERG.sin = lq / ld; ERG.cos = d.z / ld;
-  const fG = Math.atan2(d.x, d.z);                  // > 0: Ziel links → gieren +
-  const fN = Math.atan2(d.y, l2(d.x, d.z)); // > 0: Ziel oben → nicken +
   const u = zuSchiff(z, OBEN, tU);
   const fR = Math.atan2(u.x, u.y);
   const M = W.drehMax ?? DREH_STD, B = W.drehBeschl ?? BESCHL_STD, dr = z.dreh ?? tU;
+  // R27: solange die Kurvenneigung des Schiffs greift, übernimmt sie die Rolle (neigt in Kurven, sonst waagerecht) —
+  // WARUM rollen = 0: jeder Rollbefehl schaltet sie ab; der Waagerecht-Regler hier würde die Neigung wegregeln
+  const neigt = neigungsGewicht(z, W) > 0;
+  // Peilung und Drehraten dann im WAAGERECHTEN Rahmen (Schiffsrahmen um die Neigung zurückgerollt) — WARUM: im geneigten
+  // Rahmen erscheint ein waagerechtes Ziel seitlich „oben“; die Route nickte dann hoch (gemessen R27: Nase +3,9°,
+  // Neigung 10,4° statt ≤ 10°). Ohne Neigung (c = 1, sn = 0) wie bisher.
+  let dx = d.x, dy = d.y, rx = dr.x, ry = dr.y;
+  if (neigt) {
+    const lu = l2(u.x, u.y), c = u.y / lu, sn = -u.x / lu;
+    dx = d.x * c + d.y * sn; dy = d.y * c - d.x * sn;
+    rx = dr.x * c + dr.y * sn; ry = dr.y * c - dr.x * sn;
+  }
+  const fG = Math.atan2(dx, d.z);            // > 0: Ziel links → gieren +
+  const fN = Math.atan2(dy, l2(dx, d.z));    // > 0: Ziel oben → nicken +
   // WARUM M·f: gefecht.js multipliziert das Ruder mit drehFaktor — so ergibt sich trotzdem die gewollte Rate
-  s.gieren = achse(fG, dr.y, M.gieren * f, B.gieren);
-  s.nicken = achse(fN, -dr.x, M.nicken * f, B.nicken);
-  s.rollen = achse(-fR, dr.z, M.rollen * f, B.rollen);
+  s.gieren = achse(fG, ry, M.gieren * f, B.gieren);
+  s.nicken = achse(fN, -rx, M.nicken * f, B.nicken);
+  s.rollen = neigt ? 0 : achse(-fR, dr.z, M.rollen * f, B.rollen);
   s.lenkt = true;
   ERG.rolle = fR;
   return ERG;
@@ -265,7 +278,8 @@ export function erstelleVorhersager() {
     if (q.punkte) { setzeRoute(r, q.punkte); r.folgt = true; } else kopiereRoute(r, q.route);
     if (r.anzahl === 0 || r.phase === 'leer') return aus;
     const W = q.werte ?? SCHIFF;
-    if (!sim) sim = erstelleSchiffSim(W); else if (sim.werte !== W) sim.setzeWerte(W);
+    // R27: Rechen-Kopie ohne z.neigung (spart Rechenzeit, Flug gleich)
+    if (!sim) sim = erstelleSchiffSim(W, { anzeige: false }); else if (sim.werte !== W) sim.setzeWerte(W);
     kopiereZustand(sim.z, q.z);
     vorgabe.stufeHebel = q.stufeHebel; vorgabe.hebelMax = q.hebelMax ?? 1; vorgabe.drehFaktor = q.drehFaktor ?? 1;
     const f = vorgabe.drehFaktor, dt = ROUTE.dt, je = Math.round(ROUTE.abtastung / dt);
