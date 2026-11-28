@@ -33,6 +33,8 @@
 import { pruefeBefehl, BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, TRUPPS } from '../netz/stationsbefehle.js';
 import { zuSchiff } from './ki/schiffsrahmen.js';
 import { SCHIFF } from './werte.js';
+import { neigungsGewicht } from './schiff.js';
+const NULL3 = Object.freeze({ x: 0, y: 0, z: 0 });
 import { erstelleRoute, setzeRoute, fuehre, erstelleVorhersager, PHASEN } from './route.js';
 
 const SEITEN = ['waffenOben', 'waffenUnten']; // fest (keine neuen Objekte im Schritt, Prüfer R23)
@@ -323,17 +325,22 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       // Weltkurs → Richtung: peilung = atan2(−dx, dz) (Uhrzeigersinn auf dem Lageschirm, Festlegung stationsbefehle.js)
       tmpD.x = -Math.sin(N.peilung) * ch; tmpD.y = Math.sin(N.hoehe); tmpD.z = Math.cos(N.peilung) * ch;
       const d = zuSchiff(z, tmpD, tmpL);
-      const fG = Math.atan2(d.x, d.z);                    // > 0: Ziel links (+X) → gieren +
-      const fN = Math.atan2(d.y, Math.hypot(d.x, d.z));   // > 0: Ziel oben → nicken + (Nase hoch)
       const u = zuSchiff(z, OBEN, tmpD);
       const fR = Math.atan2(u.x, u.y);                    // > 0: Schiff nach rechts gerollt → links zurückrollen
+      // R27 (Flugsystem): mit Kurvenneigung Peilung und Drehraten im zurückgerollten (waagerechten) Rahmen rechnen und die
+      // Rolle der Neigungshilfe in schiff.js überlassen — sonst nickt das Schiff in der Kurve (gemessen +3,9° an der Route)
+      const neigt = neigungsGewicht(z, werte) >= 0.999, /* nur volle Hilfe — im Übergang (steiler Bug) regelt der Autopilot selbst */ dr0 = z.dreh ?? NULL3;
+      let dx = d.x, dy = d.y, rx = dr0.x, ry = dr0.y;
+      if (neigt) { const lu = Math.hypot(u.x, u.y) || 1, c = u.y / lu, sn = -u.x / lu;
+        dx = d.x * c + d.y * sn; dy = d.y * c - d.x * sn; rx = dr0.x * c + dr0.y * sn; ry = dr0.y * c - dr0.x * sn; }
+      const fG = Math.atan2(dx, d.z);                     // > 0: Ziel links (+X) → gieren +
+      const fN = Math.atan2(dy, Math.hypot(dx, d.z));     // > 0: Ziel oben → nicken + (Nase hoch)
       const M = werte?.drehMax ?? { nicken: 0.2, gieren: 0.18, rollen: 0.4 };
       const B = werte?.drehBeschl ?? { nicken: 0.18, gieren: 0.16, rollen: 0.6 };
-      const dr = z.dreh ?? tmpD;
       // Vorzeichen schiff.js: dreh.y > 0 = Nase links; nicken +1 → dreh.x negativ; dreh.z > 0 = Rolle rechts
-      steuer.gieren = achse(fG, dr.y, M.gieren, B.gieren);
-      steuer.nicken = achse(fN, -dr.x, M.nicken, B.nicken);
-      steuer.rollen = achse(-fR, dr.z, M.rollen, B.rollen);
+      steuer.gieren = achse(fG, ry, M.gieren, B.gieren);
+      steuer.nicken = achse(fN, -rx, M.nicken, B.nicken);
+      steuer.rollen = neigt ? 0 : achse(-fR, dr0.z, M.rollen, B.rollen);
     }
     if (N.fahrtAktiv) {
       const soll = Math.min(FAHRTSTUFEN[N.stufe + 1].hebel, wirkung.hebelMax);

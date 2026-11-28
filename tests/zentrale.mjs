@@ -205,11 +205,11 @@ function fahre(werteTyp, peilungGrad, hoeheGrad, mitFahrt, startRot = null) {
   let schlechtest = 0, alle = true; const txt = [];
   for (const [typ, p, h, f, rot] of faelle) {
     const r = fahre(typ, p, h, f, rot);
-    const ok = r.drin >= 0 && r.drin < 30 && r.maxNach <= 3 && r.maxRoll <= 8 && r.endRoll <= 0.5;
+    const ok = r.drin >= 0 && r.drin < 30 && r.maxNach <= 3 && r.maxRoll <= 11 &&  /* R27: Kurvenneigung bis 10° gewollt (vorher ≤ 8°) */ r.endRoll <= 0.5;
     alle &&= ok; schlechtest = Math.max(schlechtest, r.drin < 0 ? 99 : r.drin);
     txt.push(`${typ[0]}${p}/${h}${rot ? 's' : ''}: ${r.drin < 0 ? '—' : r.drin.toFixed(1) + 's'} (nach ≤${r.maxNach.toFixed(2)}°, Rolle ≤${r.maxRoll.toFixed(1)}°, Ende ${r.endRoll.toFixed(2)}°)`);
   }
-  zeile('Autopilot ±3° in < 30 s und hält (7 Kurse; Rolle danach ≤ 8°, Ende ≤ 0,5°)', '< 30 s', 'langsamster ' + schlechtest.toFixed(1) + ' s', alle);
+  zeile('Autopilot ±3° in < 30 s und hält (7 Kurse; Rolle danach ≤ 11° (Kurvenneigung), Ende ≤ 0,5°)', '< 30 s', 'langsamster ' + schlechtest.toFixed(1) + ' s', alle);
   for (const t of txt) zeilen.push({ groesse: '  ' + t, ziel: '', wert: '', ok: '' });
   const r = fahre('bollwerk', 0, 0, true);
   zeile('Fahrtstufe Halbe → Hebel', '0,66', r.hebel.toFixed(3), Math.abs(r.hebel - 0.66) < 0.01);
