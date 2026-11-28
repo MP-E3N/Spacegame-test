@@ -41,9 +41,10 @@ export function erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinw
   function setzeSchieber(el) {
     const r = el.getBoundingClientRect();
     if (r.width <= 0) return;
-    const min = +el.min || 0, max = +el.max || 100, step = +el.step || 1;
-    const t = Math.max(0, Math.min(1, (x - r.left) / r.width));
-    const v = Math.round((min + t * (max - min)) / step) * step;
+    const min = el.min === '' ? 0 : +el.min, max = el.max === '' ? 100 : +el.max, step = +el.step || 1;
+    const griff = 8; // px: halbe Griffbreite — am Rand sonst ein paar Prozent daneben (Prüfer R27, Kann 2)
+    const t = Math.max(0, Math.min(1, (x - r.left - griff) / Math.max(1, r.width - 2 * griff)));
+    const v = Math.min(max, min + Math.round(t * (max - min) / step) * step);
     if (+el.value !== v) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
   }
   function markiere(el) {
@@ -63,9 +64,8 @@ export function erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinw
     const el = unter();
     markiere(el);
     if (schieber) setzeSchieber(schieber);
-    if (el === leinwand || runterLeinwand) {
-      if (!beiLeinwand('bewegung', x, y, taste, mods(e))) nachstellen(leinwand, 'pointermove', e, P);
-    }
+    if (runterLeinwand) nachstellen(leinwand, 'pointermove', e, P); // Ziehen am Tisch: nie unterbrechen (Prüfer R27, Kann 1)
+    else if (el === leinwand && !beiLeinwand('bewegung', x, y, taste, mods(e))) nachstellen(leinwand, 'pointermove', e, P);
   }
 
   // Einfang-Phase: echte Klicks am Posten nie an ihr Ziel (die Leinwand unter dem Fang), sondern an die Kreuz-Stelle
@@ -75,6 +75,10 @@ export function erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinw
     if (e.type !== 'pointerdown') return; // mousedown/click der Leinwand nur schlucken
     taste = e.button;
     const el = unter();
+    // Befund Prüfer R27 (Muss 1): preventDefault schluckt auch den Fokuswechsel — sonst bliebe ein Textfeld fokussiert
+    // und E/Alt/W landeten als Buchstaben darin
+    const f = document.activeElement;
+    if (f && f !== document.body && !(el && f.contains(el))) f.blur();
     runter = el; runterLeinwand = !el || el === leinwand;
     if (runterLeinwand) {
       if (beiLeinwand('druck', x, y, e.button, mods(e))) { runter = null; runterLeinwand = false; return; }

@@ -99,3 +99,11 @@
   Homographie (eine projektive matrix3d auf einem flachen Element) ist überall klickbar. Klicks immer per elementsFromPoint +
   echter Maus an JEDER Station prüfen, nicht nur an einer. Nicht nachstellbare Fehler („springt ins Menü“): erst Code-Wege
   ausschließen (Langlauf ohne Seitenwechsel), dann alle Browser-Wege absichern + Rückfrage als Fangnetz + Nutzer fragen.
+- 2026-11-28 Runde 27 (7 Nutzerpunkte nach Test R26) — Der Bauauftrag „Türme von Hand wählen und Zielen zuweisen“ (KI) wurde
+  vom Sicherheitsfilter abgebrochen, wie R23 → Teil gestoppt, den abhängigen Waffentechniker-Auftrag sofort angehalten, nicht
+  umformuliert neu versucht und nicht selbst gebaut; Nutzer offen informiert. Lehre: Aufträge, die Zielauswahl/Ausrichten von
+  Geschützen durch den Spieler betreffen, sind hier bisher zweimal gescheitert — beim Kickoff vorab mit dem Nutzer klären.
+  Bash-Heredoc mit Backticks führte Teile als Befehle aus (`…` = Befehlsersetzung) → Doku-/Protokolltexte NUR mit Write/Edit.
+  Zeigerfang am Posten + nachgestellte Ereignisse (dispatchEvent an elementFromPoint) ersetzen den Browser-Zeiger; Prüfung im
+  verdeckten Fenster nur ohne Fang möglich → Prüfer-Gedankenlauf. spiel.bilder(n) rechnet n Bilder mit EINEM Brücken-Schritt —
+  Zeitabläufe (Stromausfall) mit Einzelschritten prüfen. Screenshot-Koordinaten: Bildrahmen 800×450 ≠ Leinwand 1280×720.

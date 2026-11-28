@@ -58,3 +58,7 @@
   per Raycaster (je mit Gegenprobe). 20 Draw-Calls, 5 Lichter. Lehre: Stand/Blick/Schirm aus denselben Matrizen wie die
   Geometrie ableiten; Hängendes gegen Kopfhöhe rechnen. Nachtrag PL: Tischglas roughness 0,12 spiegelte die Tischleuchte als
   weißen Fleck über das Holo → 0,85 (glänzende Flächen unter Punktlichtern im Bild prüfen lassen).
+- 2026-11-28 Runde 27 (Schadenstafel) — Umriss einmal rastern (teile → Höhenfeld → Kugeln), Alpha-Maske mit Umriss/Kante/
+  Schattierung; je Bild Bandfarbe per „destination-in“ in EINEM Schritt. Bänder spaltenweise aus zentrale.ordneZu → deckungsgleich
+  mit der Sim (68/68). Silberlanze: Antriebsband ohne Material auf der Mittellinie — Tests nie nur auf x = 0 prüfen. Ohne Browser:
+  Maske als PNG ausgeben und ansehen. Im Browser (Projektleitung): Tafel auf Anhieb gut lesbar.

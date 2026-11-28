@@ -26,3 +26,10 @@
   Route verlangt den Dämpfer. Messung: 1,9 ms (120 s), 2,2 ms (8-Punkte-Zickzack), Vorhersage = echter Flug auf 0,000 m,
   Überschießen ≤ 0,7 m, Ecken-Drossel 0,38 (Bollwerk). Lehre: Vorhersage = dieselbe Führung + eigene Sim-Kopie + dieselbe
   Mischung; Kreisen verhindert v ≤ ω·d/(2·sin θ); Zeitmessungen im vollen Testlauf als „bester Block“ werten.
+- 2026-11-28 Runde 27 (Kurvenneigung) — Route rollte nicht / nickte mit Neigung hoch / Nase sank im Handflug: Waagerecht-
+  Regler der Autopiloten regeln die Rolle weg, Peilfehler im geneigten Rahmen erscheinen „oben“, Gieren um die schräge Hochachse
+  senkt die Nase. Änderung: Autopiloten senden rollen = 0 solange neigungsGewicht > 0 und rechnen im zurückgerollten Rahmen;
+  Nick-Kopplung mit Vorhalt; Regler aperiodisch (kr = 4·kp). Messung 3,7/8,4/9,7° nach 1/2/3 s, max 10,004°, < 1° nach 2,1–2,4 s.
+  Lehre: neue Lageregelung gegen JEDEN Autopiloten prüfen, der dieselbe Achse regelt; Bitgleichheit über den Schalter belegen
+  (Wert 0 = alter Anker); Getter auf heißen Zustandsobjekten vermeiden. (Projektleitung: Kurs-Autopilot nur bei VOLLER Hilfe
+  ≥ 0,999 neigen lassen — im Übergang bei steilem Bug rollte er sonst 18°.)

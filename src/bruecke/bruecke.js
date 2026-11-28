@@ -204,6 +204,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (modus === 'gleiten') return;
     if (modus === 'posten') {
       if (id === posten) return;
+      if (tafeln.wurzel.contains(document.activeElement)) document.activeElement.blur();
       cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false;
       tafeln.zeige(null); if (lagetisch.navModus) schalteNav(false);
       if (kapAnsicht === 2) kapAnsicht = 0;
@@ -229,6 +230,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   function stehAuf() {
     if (modus !== 'posten') return;
     const id = posten;
+    if (tafeln.wurzel.contains(document.activeElement)) document.activeElement.blur(); // Prüfer R27 (Muss 1)
     // zurück auf den Boden vor dem Pult (der Kapitäns-Sitz liegt über dem Tisch)
     const st = raum.posten[id].stand;
     const rx = T.mitte.x - Math.sin(kapWinkel) * RING.radius, rz = T.mitte.z - Math.cos(kapWinkel) * RING.radius;
@@ -313,6 +315,10 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (!aktiv) return;
     e.preventDefault();
     if (modus !== 'posten' || !e.deltaY) return;
+    // Befund Prüfer R27 (Soll 1): über einer überlaufenden Tafel scrollt das Rad die Tafel
+    const px = zeiger.gefangen ? zeiger.x : e.clientX, py = zeiger.gefangen ? zeiger.y : e.clientY;
+    const tafel = document.elementFromPoint(px, py)?.closest?.('.cic-schirmtafel.bedienbar');
+    if (tafel && tafel.scrollHeight > tafel.clientHeight + 2) { tafel.scrollTop += e.deltaY; return; }
     fov = Math.max(28, Math.min(75, fov * (e.deltaY > 0 ? 1.08 : 1 / 1.08)));
     kamera.fov = fov; kamera.updateProjectionMatrix();
   }, { passive: false, capture: true });
@@ -331,7 +337,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (id) sprungSchild.style.transform = 'translate(' + Math.round(x + 16) + 'px,' + Math.round(y + 12) + 'px)';
   }
   const strahl = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitP = new THREE.Vector3(), tischEbene = new THREE.Plane(new THREE.Vector3(0, 1, 0), -holoY);
-  const lageMeshes = [], lageVon = new Map();
+  const lageMeshes = [], lageVon = new Map(), lageTreffer = [];
   for (const id of POSTEN_IDS_ALLE()) { const m = raum.posten[id].lage; if (m) { lageMeshes.push(m); lageVon.set(m, id); } }
   function POSTEN_IDS_ALLE() { return Object.keys(raum.posten); }
   /** Huelle je Station (Setbauer R27); Ersatz: Kasten um den Schirm bis zum Boden. */
@@ -355,7 +361,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     let best = Infinity, art = null, id = null;
     // eigener Lage-Schirm (UV)
     if (lageMeshes.length) {
-      const h = strahl.intersectObjects(lageMeshes, false)[0];
+      lageTreffer.length = 0;
+      const h = strahl.intersectObjects(lageMeshes, false, lageTreffer)[0];
       if (h && lageVon.get(h.object) === posten && h.uv) { best = h.distance; art = 'lage'; id = posten; was.u = h.uv.x; was.v = h.uv.y; }
     }
     // Tisch: als Kapitän gehört er dem Lagetisch, sonst ist er ein Sprungziel
@@ -411,11 +418,13 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     zeiger.fange();
   });
   // Esc gibt den Fang im Browser frei (die Taste kommt oft gar nicht an) — am Posten gilt das als „aufstehen“
-  let eigenesLoesen = false;
+  let eigenesLoesen = false, zuletztBlur = -1e9;
+  addEventListener('blur', () => { zuletztBlur = performance.now(); });
   document.addEventListener('pointerlockchange', () => {
     document.body.classList.toggle('zeiger-fang', document.pointerLockElement === leinwand);
     if (document.pointerLockElement || eigenesLoesen) { eigenesLoesen = false; return; }
-    if (aktiv && modus === 'posten' && document.hasFocus()) stehAuf();
+    // Befund Prüfer R27 (Soll 2): blur und pointerlockchange kommen je nach Browser in beliebiger Reihenfolge → ein Bild warten
+    requestAnimationFrame(() => { if (aktiv && modus === 'posten' && document.hasFocus() && performance.now() - zuletztBlur > 300 && !document.pointerLockElement) stehAuf(); });
   });
   let laufSprung = null;
   addEventListener('pointerup', () => { zieht = false; });

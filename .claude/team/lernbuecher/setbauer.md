@@ -11,3 +11,8 @@
   dem Navigator (Decke 4,8 m), je Station Haupt- + Nebenschirm + 4–5 große Elemente. Messung: 24 Draw-Calls, 39 Kleinteile,
   Ring alle 5° frei, Wege vom Ring ≤ 0,97 m, Übersicht 5/5 Punkte frei von 3 Augpunkten, 41° Bildbreite. Lehre: Wegvorgaben
   vor dem Bauen gegen die Geometrie rechnen; Hängendes gegen die OBERKANTE des Schirms prüfen; Abstände in Suchen als Float64.
+- 2026-11-28 Runde 27 (Lageschirme Waffen/Technik, Hüllen/Verdecker, Ambiente-Bausteine) — Zwei Schirme nebeneinander passen
+  ins Feld nur mit Technik-Haupt 0,80 statt 0,96; Lage 0,80×0,60 (4:3) bzw. 1,10×0,60 (1,83:1), schirmfeld für den Bildausschnitt;
+  5 Leuchtgruppen mit eigenen Materialien statt neuer Lichter, Notlicht = umgefärbtes Halbkugel-Licht; Schirm-Dimmen merkt die
+  Grundfarbe beim Beginn und stellt sie exakt zurück. 28 Draw-Calls (24), 5 Lichter. Lehre: jede Sichtprüfung braucht Augpunkte,
+  von denen etwas verdeckt SEIN MUSS; geteilte Materialien vor dem Dimmen sichern, nicht auf 1,0 zurücksetzen.
