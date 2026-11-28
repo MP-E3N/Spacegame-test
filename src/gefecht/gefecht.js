@@ -21,7 +21,7 @@ import { formId } from '../sim/form/form.js';
 import { erstelleFormSchiff } from '../grafik/form/schiff.js';
 import { BEISPIEL_SCHIFFE } from '../sim/form/beispiele.js';
 import { erstelleCic } from '../cic/cic.js';
-import { erstelleBruecke } from '../grafik/bruecke/raum.js';
+import { erstelleBruecke, BRUECKEN_VARIANTEN } from '../grafik/bruecke/raum.js';
 import { erstelleBrueckenAnsicht } from '../bruecke/bruecke.js';
 import { erstelleKonsole } from './konsole.js';
 import { erstelleTon } from '../ton/ton.js';
@@ -81,9 +81,30 @@ addEventListener('keydown', (e) => {
   if (e.code !== 'KeyM' || e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   ton.stumm(!ton.istStumm); zeigeMeldung('Ton ' + (ton.istStumm ? 'AUS (M)' : 'AN (M)'));
 }, true);
-const raum = erstelleBruecke({ renderer: bild.renderer });
+// R28 (Nutzer: „erstelle eine andere Variante, gib mir eine Möglichkeit durchzuwechseln“): Wahl gemerkt, F8/Knopf wechselt
+// und lädt die Seite neu (WARUM neu laden: Raum, Lichter und Shader hängen an vielen Stellen — ein sauberer Neuaufbau ist sicherer)
+const VARIANTE_SCHLUESSEL = 'schwarmfront.brueckeVariante';
+let brueckeVariante = 'a';
+try { brueckeVariante = localStorage.getItem(VARIANTE_SCHLUESSEL) || 'a'; } catch { /* ohne Speicher: A */ }
+if (!BRUECKEN_VARIANTEN.some((v) => v.id === brueckeVariante)) brueckeVariante = 'a';
+const raum = erstelleBruecke({ renderer: bild.renderer, variante: brueckeVariante });
 const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung, ton });
 addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
+function naechsteVariante() {
+  const i = BRUECKEN_VARIANTEN.findIndex((v) => v.id === brueckeVariante), n = BRUECKEN_VARIANTEN[(i + 1) % BRUECKEN_VARIANTEN.length];
+  try { localStorage.setItem(VARIANTE_SCHLUESSEL, n.id); if (bruecke.aktiv) sessionStorage.setItem('schwarmfront.inBruecke', '1'); } catch { /* egal */ }
+  window.__ohneRueckfrage = true; // die „Seite verlassen?“-Rückfrage der Brücke gilt hier nicht
+  zeigeMeldung('CIC-Variante: ' + n.name + ' — lädt neu …');
+  setTimeout(() => location.reload(), 150);
+}
+addEventListener('keydown', (e) => { if (e.code === 'F8' && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); naechsteVariante(); } }, true);
+{
+  const k = document.createElement('button'); k.id = 'variante-knopf'; k.type = 'button';
+  k.textContent = 'CIC: ' + (BRUECKEN_VARIANTEN.find((v) => v.id === brueckeVariante)?.name ?? brueckeVariante) + ' ▸ (F8)';
+  k.title = 'Nächste Raum-Variante der Gefechtszentrale (Seite lädt neu)';
+  k.addEventListener('click', naechsteVariante); document.body.append(k);
+}
+try { if (sessionStorage.getItem('schwarmfront.inBruecke')) { sessionStorage.removeItem('schwarmfront.inBruecke'); setTimeout(() => { if (!bruecke.aktiv) bruecke.umschalten(); }, 0); } } catch { /* egal */ }
 const waffen = () => zentrale.zustand.waffen;
 // R28 (Nutzer: „eine Konsole im HUD, damit ich ganz gezielt Gegner spawnen kann“) — Taste ^ oder Knopf
 let konsoleNeustart = false;

@@ -87,10 +87,10 @@ export function erstelleTafeln({ raum, cic }) {
 
   const ziel = { stand: new THREE.Vector3(), blick: new THREE.Vector3() };
   /** Augpunkt + Blickziel, damit der Schirm (mit Lage-Schirm) des Postens das Bild füllt. */
-  function rahmen(id, kamera) {
+  function rahmen(id, kamera, nurTafel = false) {
     const t = tafeln[id];
     if (!t) return null;
-    const R = t.rahmen;
+    const R = nurTafel ? { mitte: t.mitte, w: t.w, h: t.h } : t.rahmen;
     const tv = Math.tan(THREE.MathUtils.degToRad(kamera.fov) / 2), th = tv * kamera.aspect;
     const d = Math.max((R.w / 2 / FUELLEN.breite) / th, (R.h / 2 / FUELLEN.hoehe) / tv);
     ziel.stand.copy(R.mitte).addScaledVector(t.normal, d);

@@ -81,8 +81,16 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     return sitzKap;
   }
   // R26: Stationen = über das Pult gebeugt, so dass der Schirm mit der Tafel das Bild füllt (tafeln.rahmen)
-  const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : (tafeln.rahmen(id, kamera) ?? raum.posten[id]));
-  const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [], grenze: { ...raum.begehbar.grenze, decke: RAUM.decke } });
+  let nah = false;
+  const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : (tafeln.rahmen(id, kamera, nah) ?? raum.posten[id]));
+  /** G am Posten: nah an die Bedientafel ↔ Tafel + Lage-Schirm zusammen. */
+  function schalteNah() {
+    nah = !nah;
+    const p = sitzFuer(posten);
+    gleite(p.stand, p.blick, () => { modus = 'posten'; pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0; tafeln.zeige(tafelFuer()); });
+    meldung(nah ? 'Nah an der Tafel (G = zurück)' : 'Tafel + Lage-Schirm (G = nah)');
+  }
+  const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [], grenze: { ...raum.begehbar.grenze, decke: raum.decke ?? RAUM.decke } });
   const bildhoehe = () => effekte.bildhoehe?.(bild.renderer.domElement.height || innerHeight);
   addEventListener('resize', bildhoehe); bildhoehe();
   let fov = 70, ruck = 0, schrittPhase = 0;
@@ -310,6 +318,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       if (e.code === 'KeyE' && kandidat) uebernehme(kandidat);
     } else if (modus === 'posten') {
       if (e.code === 'KeyE') stehAuf();
+      else if (posten !== 'kapitaen' && e.code === 'KeyG') schalteNah();
       else if (posten === 'kapitaen' && e.code === 'KeyV') wechsleAnsicht();
       else if (posten === 'kapitaen' && e.code === 'KeyQ') wechsleAnsicht(kapAnsicht === 2 ? 0 : 2);
       else if (posten === 'kapitaen' && e.code === 'KeyR') schalteNav();
@@ -481,7 +490,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (!aktiv) return;
     if ((e.altKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) || e.key === 'BrowserBack' || e.key === 'BrowserForward') e.preventDefault();
   }, true);
-  addEventListener('beforeunload', (e) => { if (aktiv) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('beforeunload', (e) => { if (aktiv && !window.__ohneRueckfrage) { e.preventDefault(); e.returnValue = ''; } });
   // Fehler-Protokoll: Laufzeitfehler sichtbar melden (statt still einzufrieren) und für die Fehlersuche merken
   addEventListener('error', (e) => {
     const text = (e.message || 'Fehler') + (e.filename ? ' · ' + e.filename.split('/').pop() + ':' + e.lineno : '');
@@ -573,7 +582,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     setzeHtml(ziel, kandidat ? '<b>E</b> ' + STATIONEN[kandidat].toUpperCase() + ' übernehmen' : laufSprung ? '<b>Klick</b> ' + (laufSprung === 'kapitaen' ? 'KAPITÄN · LAGETISCH' : STATIONEN[laufSprung].toUpperCase()) + ' übernehmen' : '');
     kreuz.classList.toggle('an', modus === 'laufen');
     const fang = document.pointerLockElement === leinwand, selbstJetzt = lenktSelbst();
-    const schluessel = modus + '|' + posten + '|' + fang + '|' + kapAnsicht + '|' + selbstJetzt + '|' + lagetisch.navModus;
+    const schluessel = modus + '|' + posten + '|' + fang + '|' + kapAnsicht + '|' + selbstJetzt + '|' + lagetisch.navModus + '|' + nah;
     if (schluessel === hinweisFuer) return;
     hinweisFuer = schluessel;
     let h;
@@ -583,7 +592,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       h = (fang ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';
       if (posten === 'kapitaen' && kapAnsicht === 2) h += '<br><b>Q</b> zurück an den Tisch · Pult mit der Maus bedienen';
       else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen)') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Bereich · <b>K</b> Kurs/Nord oben · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
-      else h += ' · <b>Rad</b> Zoom';
+      else h += ' · <b>Rad</b> Zoom · <b>G</b> ' + (nah ? 'Tafel + Lage-Schirm' : 'nah an die Tafel');
     } else h = '';
     setzeHtml(hinweis, h);
   }
