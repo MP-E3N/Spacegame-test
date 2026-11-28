@@ -11,6 +11,7 @@ import { erstelleLageschirm } from '../cic/lageschirm.js';
 import { FAHRTSTUFEN, STATIONEN } from '../netz/stationsbefehle.js';
 import { zuWelt } from '../sim/ki/schiffsrahmen.js';
 import { erstelleSchadensbild } from './schadensbild.js';
+import { erstelleFluglage } from './fluglage.js';
 
 const GRUEN = '#8affa8', MATT = '#4f9a66', BERN = '#e0a040', ROT = '#ff5a3a';
 const VOR = { x: 0, y: 0, z: 1 };
@@ -43,7 +44,10 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
   if (wafLageSchirm) wafLageSchirm.massstab = 3000;
   const tecLage = P.technik?.lage ? textur(P.technik.lage, 880, 480) : null;
   const schaden = tecLage ? erstelleSchadensbild({ canvas: tecLage.canvas, gefecht, zentrale }) : null;
-  let uhrU = 0, uhrP = 0, uhrL = 0;
+  // R28: Navigator-Lage-Schirm = Fluglage (Gier/Nick/Roll in drei Ansichten, Schiffbauer)
+  const navLage = P.navigator?.lage ? textur(P.navigator.lage, 1056, 480) : null;
+  const fluglage = navLage ? erstelleFluglage({ canvas: navLage.canvas, gefecht }) : null;
+  let uhrU = 0, uhrP = 0, uhrL = 0, uhrF = 0;
   const bug = { x: 0, y: 0, z: 0 }, buch = [];
 
   function kopf(ctx, b, h, titel) {
@@ -97,6 +101,7 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
 
   function aktualisiere(dt, zeit) {
     ueberSchirm?.spurTakt(dt); wafSchirm?.spurTakt(dt); wafLageSchirm?.spurTakt(dt);
+    if (fluglage && (uhrF += dt) >= 1 / 24) { uhrF = 0; fluglage.zeichne(zeit); navLage.tex.needsUpdate = true; }
     if ((uhrL += dt) >= 1 / 12) {
       uhrL = 0;
       if (wafLageSchirm) { wafLageSchirm.zeichne(zeit); wafLage.tex.needsUpdate = true; }
