@@ -94,3 +94,8 @@
   im Kickoff überschlagen, Winkel 0 + Drehsinn festlegen. DOM-Schilder über 3D: `updateMatrixWorld` vor `project`; Schilder
   selbst anklickbar machen (Raute allein zu klein). Bash-Heredocs mit Umlauten/Backticks brachen ab → Änderungsskripte als
   .cjs-Datei ins Scratchpad (Write) und mit node ausführen.
+- 2026-11-28 Runde 26 (Schnellrunde, Nutzer: „kein langes Meeting“) — DOM-Tafeln auf 3D-Flächen: CSS3DRenderer war an schräg
+  stehenden Pulten NICHT klickbar (elementsFromPoint traf nur die Leinwand), am fast frontalen Kapitänspult schon → 4-Punkt-
+  Homographie (eine projektive matrix3d auf einem flachen Element) ist überall klickbar. Klicks immer per elementsFromPoint +
+  echter Maus an JEDER Station prüfen, nicht nur an einer. Nicht nachstellbare Fehler („springt ins Menü“): erst Code-Wege
+  ausschließen (Langlauf ohne Seitenwechsel), dann alle Browser-Wege absichern + Rückfrage als Fangnetz + Nutzer fragen.
