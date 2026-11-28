@@ -27,3 +27,6 @@
 - 2026-11-28 Runde 21 — Würfel-Flächen per echtem Klick (OBEN ≈ 555,30 / SEITE ≈ 568,58 im 800×450-Frame bei 1280×720).
   Kanten-Werkzeuge über spanten[].ecken bzw. kf messen (nicht fase/rundung). Gefecht: spiel.gefecht.istForm/lafetten,
   Schüsse über spiel.bilder(n).schuesse. Fehlklick-Verdacht trotzdem als Muss melden — die Projektleitung stellt nach.
+- 2026-11-28 Runde 24 (Brücke/Lagetisch) — Klicks auf den 3D-Tisch erst nach `hover` (Treffer hing an Mausbewegung → als
+  Muss gemeldet, war echt). Messen über `spiel.zentrale.zustand.route` (anzahl, phase, folgt), Modus über `bruecke.modus/posten`.
+  Farbe einer Linie im Bild ≠ Farbe in den Daten (AgX/Bloom) — beides nennen.

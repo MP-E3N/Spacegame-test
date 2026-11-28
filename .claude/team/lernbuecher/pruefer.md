@@ -58,3 +58,7 @@
   mit TEILBEFEHLEN fahren ({ hebel }): Autopilot-Werte und stopp blieben kleben (Schiff drehte nach kursAus weiter).
   Gleichlauf-Tests sehen das nicht (beide Läufe gleich falsch). Bei „von hinten abschalten“ prüfen, welche Typen hinten
   stehen. Zielvorgabe über alle Takte messen (Anteil), nicht nur ob das Feld ankommt.
+- 2026-11-28 Runde 24 (Durchsicht Brücke/Route) — Tasten-Verteiler in der Einfang-Phase hatte drei Klebe-Pfade (Alt+Tab,
+  Range-Schieber als „Feld“, Auto-Repeat nach Übernahme), keiner im Test sichtbar. Lehre: Zustandstabelle Modus × Taste ×
+  keydown/keyup/repeat/blur; jedes „aus“ prüfen, ob blur es wieder einschaltet; Anzeige an ALLE Sim-Schalter koppeln
+  (Bahn ohne route.folgt); Ruder-von-Hand-Bedingung gegen ALLE Befehlsfelder. npm test 51 s, Vorhersage 1,7–2,7 ms.

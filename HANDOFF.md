@@ -3,10 +3,38 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 23 gepusht**, 2026-11-28).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 23 gepusht**, Runde 24 nur lokal, 2026-11-28).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (14 Dateien, ~60 s).
 
-## Runde 23 (2026-11-28, Team) — hier einsteigen
+## Runde 24 (2026-11-28, Team) — hier einsteigen
+Nutzer: „3D-Raum, an die Stationen laufen und per Interaktion bedienen, per Taste den Kopf bewegen“ · „Navigator (Kurs)
+streichen — der Captain macht das am Lagetisch per Wegpunkte, wie BSG Deadlock, aber fortlaufend“ · „Navigator-Posten
+beibehalten“. Protokoll `.claude/team/protokolle/2026-11-28-runde24.md` (Recherche, Schnittstellen A–E). **Lokal committet,
+NICHT gepusht** (letzter Commit nach 331f586).
+- **Gefecht → Tab = begehbare Brücke** (eigene Szene, `src/grafik/bruecke/raum.js` Schiffbauer, 16 × 12 m, 20 Draw-Calls,
+  5 Lichter). Bedienung `src/bruecke/bruecke.js`: **W A S D** laufen (Umschalt schneller), Klick = Zeiger fangen → Maus = Kopf,
+  **E** am Pult = Posten übernehmen (Kamera gleitet hin, Tafel des Postens rechts), **Alt halten** = am Posten umsehen,
+  **E/Esc** = aufstehen. In der Brücke erreichen Flug-/Flak-Tasten und Menü-Esc das Spiel nicht (Einfang-Phase).
+- **Kapitän / Lagetisch** (`src/bruecke/lagetisch.js`): Holo weltfest (oben = Welt +Z), Mitte = Schiff, Ebene = Schiffshöhe,
+  Kontakte mit Höhenstielen. **Klick = Ziel**, **Strg+Klick = anhängen**, **Umschalt+Maus = Höhe**, **ziehen = Endausrichtung**,
+  **Rechtsklick = Wegpunkt löschen**, Entf = letzten, Rad = Maßstab, **V = Draufsicht ↔ gebeugt**. Bahnvorhersage als Band:
+  grün fliegbar · gelb gedrosselt · rot nicht erreicht (≤ 2 Hz, Geist ≤ 5 Hz). Fortlaufend: das Schiff fliegt sofort.
+- **Sim** (Flugsystem): `src/sim/route.js` (Führung, Drossel an Ecken, Bremskurve, kein Kreisen, Spirale bei steilen Punkten,
+  Endausrichtung am letzten Punkt, Halten), `zentrale.vorhersage(aus, punkte?)` (= echter Flug, 1,7–2,7 ms), Befehle
+  `kapitaen.route { punkte }` (ganze Liste, max 8) und `navigator.route { folgen }`, `zustand.route`. Route verlangt den
+  Trägheitsdämpfer. Ohne Route bitgleich. Bordbuch: „Route übernommen“, „Wegpunkt n erreicht“, „Ziel erreicht“.
+- **Navigator-Posten bleibt:** Fahrtstufe = Höchstfahrt auf der Route, ROUTE FOLGEN / **RUDER VON HAND** (dann fliegen die
+  Flugtasten das Schiff vom Pult aus; Aufstehen dort nur mit Esc, weil E = rollen). Kein eigenes Kurssetzen mehr
+  (`navigator.kurs` nur noch im Schema). Außen: Steuern von Hand hält die Route an.
+- Pult-Schirme leben (`src/bruecke/schirme.js`: Übersicht = 2D-Lageschirm mit Route, Navigator-Werte, Waffen-Radar,
+  Schadensbalken, Bordbuch). Die alte 2D-Vollbild-CIC gibt es nicht mehr; ihre Tafeln erscheinen einzeln am Posten.
+- **Offen:** Nutzer-Urteil; Kontakte am Tisch ohne Beschriftung (Soll); Hinweisleiste am Tisch → „?“, Ton beim Setzen (Kann);
+  echtes Laufen/Alt-Umsehen/Höhe per Umschalt nur per Code, nicht mit echter Maus geprüft (Fenster verdeckt); FPS/Textur-
+  Upload (~38 MB/s) beurteilt der Nutzer; Vorhersage direkt nach dem Senden bei > 60 Hz ohne Sim-Schritt (Kann).
+- Debug: `spiel.bruecke` (umschalten, modus, posten, lagetisch.setzeTest(x, z, y, ausrichtung, anhaengen), test.geheZu(id),
+  test.uebernehme(id), test.stehAuf()), `spiel.raum` (lichter, setzeAlarm), `spiel.zentrale.zustand.route`.
+
+## Runde 23 (2026-11-28, Team)
 Nutzerliste mit 5 Punkten; Protokoll `.claude/team/protokolle/2026-11-28-runde23.md`. **Gepusht 47d4b36 (2026-11-28).**
 1. **Werkstatt:** Spiegelkopien zeigen jetzt auch Drahtgitter + Spant-Ring („nur die Punkte wurden gespiegelt“).
 2. **SL-01 Silberlanze** (Typ Aurora, eigener Entwurf nach E-005): 370 m, Nadelbug, vier X-Ausleger über das Heck, 6 schwere
@@ -339,6 +367,9 @@ Asteroiden abprallen + Schaden (✅ R5) · Ambos nur Turm-/Nummernhöhe korrigie
   SendMessage an denselben Agenten (Kontext bleibt).
 
 ## Verlauf
+- **Runde 24** (2026-11-28, mit Team): begehbare Brücke (Laufen, Alt-Umsehen, Posten mit E), Lagetisch mit Wegpunkten
+  (Deadlock-Bedienung fortlaufend, Bahnvorhersage), Navigator fährt die Route oder Ruder von Hand.
+- **Runde 23** (2026-11-28, mit Team): Silberlanze, Gatling, Hauptbatterie, Panzerboot, CIC.
 - **Runde 22** (2026-11-28, mit Team, Pflege): Stirnkanten am Umriss, dichte Träger, Neustart = frisch, Maus-Prüfung R21.
 - **Runde 21** (2026-11-28, mit Team): 6 Nutzerpunkte — Punkt in Ansichten klein, Neu anfangen, Form im Gefecht, Fase/Rundung
   an Kanten + Seitenpfeile in gerader Ansicht, Verschieben per Ziehen (Push/Pull am Pfeil), Hintergrund Weltall/Studio.

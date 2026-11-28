@@ -80,3 +80,10 @@
   versuchen. Worktrees mit verlinktem node_modules (mklink /J) sparen npm install — vor `git worktree remove` die
   Verknüpfung mit `rmdir` lösen. Zentrale bitgleich eingebaut über „Seitenbefehl ?? Zentrale“ (Tests mit modus laufen
   weiter). Feste Mischobjekte (Object.assign) je Schritt auf Grundwerte setzen — Prüfer fand klebende Autopilot-Werte.
+- 2026-11-28 Runde 24 (begehbare Brücke + Lagetisch, Deadlock-Navigation fortlaufend) — Recherche per Fetch-Agent (StrategyWiki
+  403, nur ein Artikel lesbar → fehlende Details offen gesagt). Schnittstellen A–E im Kickoff → Schiffbauer + Flugsystem parallel,
+  eigener Teil (Brücke, Lagetisch) gleichzeitig gegen die Schnittstelle geschrieben. Das Browserbild zeigte zwei Dinge, die
+  keine Zahl zeigte: Spiegelung der Tischleuchte überdeckte das Holo, und der Kapitän sah die Ebene nur unter 9°. Lehre:
+  Augpunkt→Bedienfläche-Winkel im Kickoff rechnen; AgX entsättigt Farben > 1 → Informationsfarben gesättigt und ≤ 1;
+  1-px-Linien im Raum zu dünn → Band. `git worktree remove --force` mit mklink-Junction lässt leere Ordner + Junction
+  zurück → `cmd /c rmdir` auf die Junction (löscht nur den Link), nie rekursiv löschen.

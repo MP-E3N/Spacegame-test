@@ -20,3 +20,9 @@
   Fehlabstand), aber der Richtschützen-Platz wurde beim Schreiben des HUD von einem Sicherheitsfilter abgebrochen; der
   Teil ist gestrichen, die Rechenhilfen wurden nicht übernommen. Lehre: Ziel-Geometrie aus derselben Formel wie die Waffe
   ableiten und gegen die echte Waffe testen; eine Gegenprobe (Schiffstempo vergessen = 24 m daneben) belegt den Test.
+- 2026-11-28 Runde 24 (Route/Vorhersage) — Vorhersage 4,9 ms statt ≤ 3 ms; Dämpfer aus → Schiff 330 m daneben bei 53 m/s.
+  Ursache: fuehre() kostete das 5-Fache des Flugmodells (hypot, acos/tan je Ecke und Schritt); ohne Dämpfer baut nichts die
+  Seitendrift ab. Änderung: sqrt statt hypot, Eckenkette nur in Bremsnähe und gespeichert, tan(φ/2) aus Kreuz-/Skalarprodukt;
+  Route verlangt den Dämpfer. Messung: 1,9 ms (120 s), 2,2 ms (8-Punkte-Zickzack), Vorhersage = echter Flug auf 0,000 m,
+  Überschießen ≤ 0,7 m, Ecken-Drossel 0,38 (Bollwerk). Lehre: Vorhersage = dieselbe Führung + eigene Sim-Kopie + dieselbe
+  Mischung; Kreisen verhindert v ≤ ω·d/(2·sin θ); Zeitmessungen im vollen Testlauf als „bester Block“ werten.

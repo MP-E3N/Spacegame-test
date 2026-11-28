@@ -53,3 +53,8 @@
   Türme braucht 23,8 m. Änderung: Rundung 0,45–0,5, schwere Türme x ±12, PDC x ±6,5, Höhen per punktInForm gemessen.
   Messung: 0 Fehler/Warnungen, 0 stumm, dicht im 2. Versuch; Gatling 1 Netz je Bündel → 0 Draw-Calls mehr. Lehre: erst
   Turmplätze/Abstände festlegen, dann Rundung; drehbare Teile mit Achse im Netz-Ursprung bauen.
+- 2026-11-28 Runde 24 (Brückenraum) — Ohne Browser keine Bildkontrolle, Canvas-Texturen verhindern Node-Tests. Änderung:
+  DataTexture-Pinsel, Raum in Node baubar, grobes Prüfbild per Strahlverfolger, Begehbarkeit per Rasterflutung, Sichtlinien
+  per Raycaster (je mit Gegenprobe). 20 Draw-Calls, 5 Lichter. Lehre: Stand/Blick/Schirm aus denselben Matrizen wie die
+  Geometrie ableiten; Hängendes gegen Kopfhöhe rechnen. Nachtrag PL: Tischglas roughness 0,12 spiegelte die Tischleuchte als
+  weißen Fleck über das Holo → 0,85 (glänzende Flächen unter Punktlichtern im Bild prüfen lassen).
