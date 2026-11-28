@@ -5,7 +5,9 @@
 //        Alarmfarbe, Licht-Störung bei Treffern. B „Gefechtsstand“ (raum_b.js): Achteck mit Galerie, siehe dort.
 // LIEFERT: erstelleBruecke({ renderer, zufall?, variante = 'a' }) → { szene, posten: { navigator, waffen, technik,
 //          kapitaen } je { stand, blick, schirm, huelle (Box3 Welt), schirmfeld: { mitte, normal, breite, hoehe } } +
-//          navigator.lage (R28, Fluglage ≈ 2,2:1), waffen.lage, technik.lage (R27), uebersicht, lagetisch: { mitte,
+//          navigator.lage (R28, Fluglage ≈ 2,2:1), waffen.lage, technik.lage (R27), navigator.regler (R29: [{ name
+//          'gier'|'nick'|'roll', mesh, setze(w), winkel, mitte, normal, radius }] — Drehknöpfe unter den drei
+//          Fluglage-Feldern, w in rad, 0 = Marke oben, + = Uhrzeigersinn vom Bediener), uebersicht, lagetisch: { mitte,
 //          radius, hoehe, platte }, begehbar: { grenze, hindernisse }, eingang: { pos, blick }, kapitaenRing: { mitte,
 //          radius, winkelMin, winkelMax, punkt() }, verdecker: [Box3] (R27), funken: [{ pos, normal }], rauch: [{ pos,
 //          normal }], setzeAlarm(stufe), stoerung(staerke), flackern(staerke, dauer, gruppe?), stromausfall(dauer),
@@ -205,12 +207,14 @@ function erstelleRaumA({ renderer, zufall }) {
   for (const [k, s] of Object.entries(schirme)) { s.name = 'schirm:' + k; szene.add(s); }
   const lageSchirme = { navigator: nav.lage, waffen: waf.lage, technik: tec.lage };
   for (const [k, s] of Object.entries(lageSchirme)) { s.name = 'lage:' + k; szene.add(s); }
+  for (const r of nav.regler) { szene.add(r.mesh); r.setze(0); } // R29: Drehregler unter der Fluglage (eigene Meshes, drehbar)
   szene.add(uebersicht);
   for (const s of [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht]) s.updateMatrixWorld(true);
 
   // ---------- Hüllen + Verdecker (R27: Hover/Klick vom Tisch, Sichtprüfung der DOM-Tafeln) ----------
   // Hüllen enthalten ihre Schirme sicher (expandByObject); Kapitänspult: Boden bis Oberkante, Breite 0,8 m.
   for (const st of [nav, waf, tec]) { st.huelle.expandByObject(st.mesh); if (st.lage) st.huelle.expandByObject(st.lage); }
+  for (const r of nav.regler) nav.huelle.expandByObject(r.mesh);
   kap.huelle = weltBox(kap.kapB, -0.42, 0.42, 0, 1.17, -0.34, 0.02).expandByObject(kap.kapSchirm);
   kap.feld = W.schirmfeld(kap.kapFlM(0.016), 0.58, 0.27);
   // Verdecker: grob, eher zu groß als zu klein (WARUM: eine Tafel darf lieber kurz fehlen als durch ein Pult scheinen).

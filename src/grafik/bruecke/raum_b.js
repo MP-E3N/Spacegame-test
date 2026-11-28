@@ -310,6 +310,7 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
   for (const [k, s] of Object.entries(schirme)) { s.name = 'schirm:' + k; szene.add(s); }
   const lageSchirme = { navigator: nav.lage, waffen: waf.lage, technik: tec.lage };
   for (const [k, s] of Object.entries(lageSchirme)) { s.name = 'lage:' + k; szene.add(s); }
+  for (const r of nav.regler) { szene.add(r.mesh); r.setze(0); } // R29: Drehregler unter der Fluglage (eigene Meshes, drehbar)
   szene.add(uebersicht);
   // Kranz: EIN Netz mit dem Material der Übersicht (zeigt dasselbe Lagebild; Dimmen läuft über dasselbe Material)
   const kranz = new THREE.Mesh(mergeEbenen(kranzGeo), uebersicht.material);
@@ -318,6 +319,7 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
 
   // ---------- Hüllen + Verdecker ----------
   for (const st of [nav, waf, tec]) { st.huelle.expandByObject(st.mesh); if (st.lage) st.huelle.expandByObject(st.lage); }
+  for (const r of nav.regler) nav.huelle.expandByObject(r.mesh);
   kap.huelle = weltBox(kap.kapB, -0.42, 0.42, 0, 1.17, -0.34, 0.02).expandByObject(kap.kapSchirm);
   kap.feld = W.schirmfeld(kap.kapFlM(0.016), 0.58, 0.27);
   const verdecker = [nav.huelle, waf.huelle, tec.huelle, kap.huelle, ...tischVerdecker(TZ)];
