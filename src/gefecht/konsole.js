@@ -34,7 +34,7 @@ export function erstelleKonsole({ gefecht, neustart = null, meldung = () => {} }
   }
   function umschalten(an = !offen) {
     offen = !!an; wurzel.classList.toggle('an', offen); knopf.classList.toggle('an', offen);
-    if (offen) { dispatchEvent(new Event('blur')); setTimeout(() => feld.focus(), 0); if (!log.childElementCount) HILFE.forEach((h) => schreibe(h, 'hilfe')); }
+    if (offen) { dispatchEvent(new Event('blur')); feld.focus(); setTimeout(() => feld.focus(), 0); // sofort: sonst gehen die ersten Tasten noch ans Spiel if (!log.childElementCount) HILFE.forEach((h) => schreibe(h, 'hilfe')); }
     else feld.blur();
   }
   knopf.addEventListener('click', () => umschalten());
@@ -45,7 +45,7 @@ export function erstelleKonsole({ gefecht, neustart = null, meldung = () => {} }
   function sende(b) {
     if (typeof gefecht.befehl !== 'function') return 'Gefecht kennt noch keine Befehle (gefecht.befehl fehlt)';
     const r = gefecht.befehl(b);
-    return r && r.ok === false ? 'abgewiesen: ' + (r.grund ?? '?') : r?.grund ? 'teilweise: ' + r.grund : null;
+    return r && r.ok === false ? 'abgewiesen: ' + (r.grund ?? '?') : r?.grund ? 'teilweise: ' + r.grund + (r.anzahl != null ? ' (' + r.anzahl + ' gesetzt)' : '') : null;
   }
   function ausfuehren(text) {
     const t = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -56,7 +56,8 @@ export function erstelleKonsole({ gefecht, neustart = null, meldung = () => {} }
       let i = 0;
       const typ = a[i] === 'panzer' || a[i] === 'p' ? (i++, 'panzer') : a[i] === 'boot' || a[i] === 'b' ? (i++, 'boot') : 'boot';
       const anzahl = Math.max(1, Math.min(8, Math.round(zahl(a[i++], 1))));
-      const abstand = Math.max(200, Math.min(6000, zahl(a[i++], 1500)));
+      const gr = gefecht.angreifer?.spawnGrenzen ?? { abstandMin: 200 };
+      const abstand = Math.max(gr.abstandMin ?? 200, Math.min(6000, zahl(a[i++], 1500)));
       const pt = a[i++] ?? '0r', rel = /r$/.test(pt);
       let peil = zahl(pt.replace(/r$/, ''), 0) * Math.PI / 180;
       if (rel) peil += kurs();

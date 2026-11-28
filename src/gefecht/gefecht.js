@@ -62,7 +62,7 @@ const sim = schiff;
 // Turm-Modelle des Schiffs in der Reihenfolge der Flak-Lafetten (Zuordnung über die Schiffs-Turm-id)
 const grafik = erstelleFlakGrafik(bild.scene, bild.camera, { turmModelle: gefecht.lafetten.map((l) => modell.tuerme[l.id]) });
 // WARUM größer als im Labor: Kanonenboote sollen im Gefecht auch auf 1–2 km als Schiff mit rotem Auge lesbar sein (Spieltest R14)
-const feindGrafik = erstelleDrohnenGrafik(bild.scene, 16, { skala: 2, augePx: 6 });
+const feindGrafik = erstelleDrohnenGrafik(bild.scene, angreifer.ziele.length, /* R28: 34 Plätze mit Spawns */ { skala: 2, augePx: 6 });
 const feindFeuer = erstelleAngreiferGeschossGrafik(bild.scene, { max: angreifer.geschosse.max });
 
 // Flak-Befehl (Seite → Sim): Standards wie im Labor, Killzone/Räume rechnet die KI im Schiffsrahmen
