@@ -41,7 +41,7 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
   const wafLage = P.waffen?.lage ? textur(P.waffen.lage, 768, 576) : null;
   const wafLageSchirm = wafLage ? erstelleLageschirm({ canvas: wafLage.canvas, gefecht, zentrale, feste: { breite: 768, hoehe: 576 } }) : null;
   if (wafLageSchirm) wafLageSchirm.massstab = 3000;
-  const tecLage = P.technik?.lage ? textur(P.technik.lage, 896, 448) : null;
+  const tecLage = P.technik?.lage ? textur(P.technik.lage, 880, 480) : null;
   const schaden = tecLage ? erstelleSchadensbild({ canvas: tecLage.canvas, gefecht, zentrale }) : null;
   let uhrU = 0, uhrP = 0, uhrL = 0;
   const bug = { x: 0, y: 0, z: 0 }, buch = [];

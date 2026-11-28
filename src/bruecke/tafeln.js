@@ -53,8 +53,9 @@ export function erstelleTafeln({ raum, cic }) {
     const ecken = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => mitte.clone().addScaledVector(rechts, a * w / 2).addScaledVector(oben, b * h / 2));
     // Rahmen zum Bedienen: Hauptschirm + (falls vorhanden) Lage-Schirm daneben zusammen (R27)
     let rM = mitte.clone(), rW = w, rH = h;
-    const lage = raum.posten[id].lage;
-    if (lage) {
+    const lage = raum.posten[id].lage, feld = raum.posten[id].schirmfeld;
+    if (feld) { rM = feld.mitte.clone(); rW = feld.breite; rH = feld.hoehe; } // Setbauer R27: Haupt- + Lage-Schirm samt Rahmen
+    else if (lage) {
       const g = flaeche(lage), d = g.mitte.clone().sub(mitte);
       const lx = d.dot(rechts), ly = d.dot(oben);
       const minX = Math.min(-w / 2, lx - g.w / 2), maxX = Math.max(w / 2, lx + g.w / 2);
