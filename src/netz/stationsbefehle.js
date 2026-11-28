@@ -2,20 +2,28 @@
 //        reine, serialisierbare Daten { station, art, ... }; später gehen genau diese Objekte (JSON) über das Netz zum
 //        Host, der sie prüft und in die Simulation (src/sim/zentrale.js) gibt.
 // LIEFERT: STATIONEN (Namen + Anzeige) · BEFEHLE (Schema je Station und Art) · FAHRTSTUFEN · ALARMSTUFEN · BEREICHE ·
-//          ANWEISUNGEN · ENERGIE_SUMME · HOEHE_MAX · ANSAGE_MAX · pruefeBefehl(b) → { ok, befehl (bereinigte Kopie) | grund }
+//          ANWEISUNGEN · ENERGIE_SUMME · HOEHE_MAX · ANSAGE_MAX · ROUTE_MAX · KOORD_MAX · VORHER_MAX ·
+//          pruefeBefehl(b) → { ok, befehl (bereinigte Kopie) | grund }
 // FESTLEGUNGEN (Winkel, alles rad):
 //   navigator kurs { peilung, hoehe } = WELTKURS. peilung: 0 = Welt +Z (Startrichtung des Schiffs), im Uhrzeigersinn auf
 //            dem Lageschirm (Draufsicht, oben = +Z, rechts = −X): π/2 = Welt −X. Formel: peilung = atan2(−dx, dz).
 //            hoehe = Steigwinkel gegen die Welt-XZ-Ebene (+ = nach oben, Welt +Y), |hoehe| ≤ HOEHE_MAX.
 //            WARUM Welt und nicht Schiffsrahmen: ein Kurs muss stehen bleiben, während das Schiff dreht (sonst „jagt“ der
 //            Autopilot seinem eigenen Bug hinterher) — und zwei Spieler sehen denselben Kurs, egal wann sie ihn lesen.
-//   navigator fahrt { stufe } (ganze Zahl −1..3, FAHRTSTUFEN) · kursAus {} · stopp {}
+//   navigator fahrt { stufe } (ganze Zahl −1..3, FAHRTSTUFEN) · kursAus {} (Kurs, Route-Folgen und Fahrtvorgabe aus) · stopp {}
+//             route { folgen: bool } (R24) — true = Kapitäns-Route fliegen, false = Ruder von Hand (Fahrtvorgabe bleibt).
+//             kurs bleibt im Schema (Tests/Kompatibilität); die Oberfläche sendet ihn ab R24 nicht mehr.
 //   waffen    feuer { frei: bool } · modus { modus: 'sperrfeuer'|'zielfeuer' } · munition { munition: 'auto'|'flak'|'panzer' }
 //             zielVorgabe { zielId: ganze Zahl > 0 | null }
 //   technik   trupp { nr: 1..3, bereich: BEREICHE-id | null } · energie { antrieb, waffen, reparatur } (ganze Zahlen ≥ 0,
 //             Summe genau ENERGIE_SUMME — WARUM fest: Energie ist knapp, mehr für A heißt weniger für B)
 //   kapitaen  alarm { stufe: 'gruen'|'gelb'|'rot' } · ansage { text (1..ANSAGE_MAX Zeichen, ohne Steuerzeichen) }
 //             anweisung { code: ANWEISUNGEN-Schlüssel } (Schnellbefehl an die Posten, Kapitän hat Befehlsgewalt)
+//             route { punkte } (R24, Lagetisch): 0..ROUTE_MAX Objekte GENAU { x, y, z, ausrichtung } — Welt-Meter, endlich,
+//             |·| ≤ KOORD_MAX; ausrichtung = null (keine Endausrichtung) oder Weltpeilung in rad wie peilung oben (|·| ≤ 100,
+//             die Zentrale bringt sie auf [0, 2π)). ERSETZT die ganze Route; [] = Route löschen. WARUM ganz statt Anhängen:
+//             idempotent fürs Netz (doppelt gesendet = gleiches Ergebnis, keine Reihenfolge-Fehler). Die Prüfung KOPIERT
+//             jeden Punkt (frische Objekte mit nur den vier Feldern).
 //   Optional in jedem Befehl: takt (ganze Zahl ≥ 0, Schrittnummer für das Netz — heute nur mitgeführt), von (Spieler-
 //   Kennung, Zeichenkette ≤ 24) — WARUM schon jetzt erlaubt: der Host soll Befehle später ohne Schemawechsel annehmen.
 // REGEL: kein DOM, kein Zufall; Prüfung weist alles ab, was nicht exakt passt (unbekannte Felder, falsche Typen, NaN).
@@ -68,10 +76,25 @@ export const ENERGIE_SUMME = 100;
 export const HOEHE_MAX = 1.05;  // rad ≈ 60° — WARUM: steiler wird die Rollrichtung (Welt-oben) unbestimmt
 export const ANSAGE_MAX = 80;   // Zeichen — passt in eine Zeile des Protokolls
 export const TRUPPS = 3;
+export const ROUTE_MAX = 8;      // Wegpunkte je Route — WARUM 8: reicht für jedes Manöver am Tisch, feste Vorräte in der Sim
+export const KOORD_MAX = 60000;  // m je Achse — weit über jedem Gefechtsfeld, hält die Zahlen endlich und klein
+export const VORHER_MAX = 240;   // Abtastpunkte der Bahn-Vorhersage (je 0,5 s → 120 s), src/sim/route.js
 
 const ganz = (x) => Number.isInteger(x);
 const zahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const STEUERZEICHEN = /[\u0000-\u001f\u007f]/;
+const koord = (x) => zahl(x) && Math.abs(x) <= KOORD_MAX;
+const PUNKT_FELDER = ['x', 'y', 'z', 'ausrichtung'];
+/** Ein Wegpunkt: Objekt mit GENAU den vier Feldern (keine fremden, keine fehlenden). */
+const wegpunkt = (p) => !!p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).length === PUNKT_FELDER.length
+  && PUNKT_FELDER.every((k) => Object.hasOwn(p, k)) && koord(p.x) && koord(p.y) && koord(p.z)
+  && (p.ausrichtung === null || (zahl(p.ausrichtung) && Math.abs(p.ausrichtung) <= 100));
+/** Prüfer mit Kopie — WARUM .kopie: pruefeBefehl übernähme sonst das Array des Absenders in die Simulation. */
+const punkteFeld = Object.assign((ps) => {
+  if (!Array.isArray(ps) || ps.length > ROUTE_MAX) return false;
+  for (let i = 0; i < ps.length; i++) if (!Object.hasOwn(ps, i) || !wegpunkt(ps[i])) return false; // Lücken zählen als falsch
+  return true;
+}, { kopie: (ps) => ps.map((p) => ({ x: p.x, y: p.y, z: p.z, ausrichtung: p.ausrichtung })) });
 
 /**
  * Schema: je Station → Art → { felder: { name: prüfer(wert) → bool }, pflicht?: true (Standard) }.
@@ -83,6 +106,7 @@ export const BEFEHLE = {
     fahrt: { stufe: (s) => ganz(s) && s >= -1 && s <= 3 },
     kursAus: {},
     stopp: {},
+    route: { folgen: (f) => typeof f === 'boolean' },
   },
   waffen: {
     feuer: { frei: (f) => typeof f === 'boolean' },
@@ -102,6 +126,7 @@ export const BEFEHLE = {
     alarm: { stufe: (s) => ALARMSTUFEN.includes(s) },
     ansage: { text: (t) => typeof t === 'string' && t.trim().length > 0 && t.length <= ANSAGE_MAX && !STEUERZEICHEN.test(t) },
     anweisung: { code: (c) => typeof c === 'string' && Object.hasOwn(ANWEISUNGEN, c) },
+    route: { punkte: punkteFeld },
   },
 };
 
@@ -124,7 +149,7 @@ export function pruefeBefehl(b) {
   for (const [feld, pruefer] of Object.entries(schema)) {
     if (!Object.hasOwn(b, feld)) return { ok: false, grund: 'Feld „' + feld + '“ fehlt' };
     if (!pruefer(b[feld], b)) return { ok: false, grund: 'Feld „' + feld + '“ ungültig: ' + JSON.stringify(b[feld]) };
-    aus[feld] = b[feld];
+    aus[feld] = pruefer.kopie ? pruefer.kopie(b[feld]) : b[feld];
   }
   if (b.takt !== undefined) aus.takt = b.takt;
   if (b.von !== undefined) aus.von = b.von;
