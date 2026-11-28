@@ -227,3 +227,18 @@
 .cic.p-kapitaen:not(.befehle-auf) .cic-schnell { display: none; }
 .cic.p-kapitaen .cic-zeile { flex-wrap: wrap; }
 .cic.p-kapitaen .cic-lagebild { flex-wrap: wrap; min-width: 0; }
+
+/* R26: Tafeln AUF den Pult-Schirmen (src/bruecke/tafeln.js, CSS3D) — gleiche Gestaltung wie die CIC, Rahmen in Schirmgröße */
+#tafel-ebene { position: fixed; inset: 0; z-index: 50; pointer-events: none; overflow: hidden; }
+#tafel-ebene > .cic-schirmtafel { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.cic-schirmtafel {
+  --stahl: #15181a; --stahl-hell: #22272a; --kante: #3a4144; --niet: #555c5e;
+  --bern: #e0a040; --bern-hell: #ffc870; --bern-matt: #8a6a34;
+  --phos: #8affa8; --phos-matt: #4f9a66; --rot: #ff5a3a;
+  box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 4px; overflow: auto;
+  font-family: Consolas, 'Courier New', monospace; font-size: 12px; color: var(--bern);
+  background: #050807; pointer-events: auto; user-select: none; scrollbar-width: thin; scrollbar-color: #3a4144 #050807;
+}
+.cic-schirmtafel *, .cic-schirmtafel *::before, .cic-schirmtafel *::after { box-sizing: border-box; }
+.cic-schirmtafel .cic-pult { flex: 0 0 auto; min-height: auto; }
+.cic.p-waffen .cic-schirmrahmen { display: none !important; } /* kein Extra-Fenster mehr übers Bild (Nutzer R26) */

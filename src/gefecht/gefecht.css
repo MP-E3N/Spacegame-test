@@ -10,3 +10,5 @@
 @keyframes g-blink { to { visibility: hidden; } }
 /* Treffer am Rumpf: kurzer roter Rand (WARUM: der Spieler soll merken, dass er beschossen wird, ohne aufs HUD zu schauen) */
 body.treffer::after { content: ''; position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px rgba(255, 40, 20, 0.45); }
+/* R26: keine Wisch-Geste „Zurück“ (Touchpad seitlich) im Gefecht — sonst landet man unbemerkt im Startmenü */
+html, body { overscroll-behavior: none; }

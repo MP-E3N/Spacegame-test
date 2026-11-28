@@ -16,6 +16,7 @@ body.in-bruecke #br-kreuz.an { display: block; position: fixed; left: 50%; top: 
 /* Spieltest R24 (Soll): Meldungen vor dem dunklen Raum lesbar machen */
 body.in-bruecke #meldung { z-index: 56; background: rgba(6, 8, 9, 0.82); border: 1px solid #3a4144; padding: 3px 12px; }
 body.in-bruecke #meldung:empty { display: none; }
+body.in-bruecke #br-hinweis .nav-an { color: #1a1206; background: #ffb040; padding: 0 4px; }
 /* R25: Schilder am Lagetisch (Kontakte: Kennung, Typ, Leben %, Abstand · Wegpunkte) — scharf als DOM über der Projektion */
 #holo-schilder { position: fixed; inset: 0; pointer-events: none; z-index: 54; overflow: hidden; }
 .holo-schild.feind { pointer-events: auto; cursor: pointer; }

@@ -55,7 +55,17 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   const kreis = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => { const a = i / 96 * Math.PI * 2; return new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); }));
   const ringMat = linienMat(0x2f9a58, 0.55);
   const ringe = RINGE.map(() => { const l = new THREE.LineLoop(kreis, ringMat); gruppe.add(l); return l; });
-  const rand = new THREE.LineLoop(kreis, linienMat(0x5ae088, 0.9)); rand.scale.setScalar(R); gruppe.add(rand);
+  const randMat = linienMat(0x5ae088, 0.9);
+  const rand = new THREE.LineLoop(kreis, randMat); rand.scale.setScalar(R); gruppe.add(rand);
+  // R26 (Nutzer: „der Navi-Modus als Kapitän soll getoggelt werden — ich will nicht aus Versehen die Route neu planen“):
+  // Wegpunkte setzen/löschen nur im Navigationsmodus (Taste R / Knopf), sonst wählt ein Klick nur Kontakte.
+  let navModus = false;
+  const RAND_FARBE = { aus: new THREE.Color(0x5ae088).multiplyScalar(HELL), an: new THREE.Color(0xffb040).multiplyScalar(HELL) };
+  function setzeNavModus(an) {
+    navModus = !!an; geist.sichtbar = false; geist.zieht = false;
+    randMat.color.copy(navModus ? RAND_FARBE.an : RAND_FARBE.aus);
+    leinwand.style.cursor = '';
+  }
   const speichen = segmente(12, linienMat(0x2f9a58, 0.3));
   { const p = speichen.geometry.attributes.position.array; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; p.set([0, 0, 0, Math.sin(a) * R, 0, Math.cos(a) * R], i * 6); } speichen.geometry.setDrawRange(0, 24); }
   gruppe.add(speichen);
@@ -206,15 +216,17 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       return;
     }
     if (!t || Math.hypot(t.x, t.z) > R) { geist.sichtbar = false; leinwand.style.cursor = ''; return; }
-    if (!e.ctrlKey && kontaktAm(e) !== null) { geist.sichtbar = false; leinwand.style.cursor = 'pointer'; return; }
-    leinwand.style.cursor = '';
+    if ((!e.ctrlKey || !navModus) && kontaktAm(e) !== null) { geist.sichtbar = false; leinwand.style.cursor = 'pointer'; return; }
+    leinwand.style.cursor = navModus ? 'crosshair' : '';
+    if (!navModus) { geist.sichtbar = false; return; }
     geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.ausrichtung = null; geist.schmutzig = true;
   }
   function beiDruck(e) {
     if (!eingabe || e.button !== 0) return;
     // Spieltest R24 (Muss): nach „E“ steht der Zeiger still — ohne eigenen Zielstrahl ging der erste Klick verloren
     // R25: Klick auf einen Kontakt = Ziel-Priorität (Kapitän hat Befehlsgewalt über die Waffen)
-    if (!geist.zieht && !e.ctrlKey) { const id = kontaktAm(e); if (id !== null) { waehleKontakt(id); return; } } // Strg = immer Wegpunkt (Kann R25)
+    if (!geist.zieht && !(e.ctrlKey && navModus)) { const id = kontaktAm(e); if (id !== null) { waehleKontakt(id); return; } } // Strg = Wegpunkt (Kann R25)
+    if (!navModus) return; // R26: ohne Navigationsmodus setzt ein Klick keine Route
     if (!geist.zieht) {
       const t = aufEbene(e, 0);
       if (t && Math.hypot(t.x, t.z) <= R) { geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.schmutzig = true; }
@@ -281,6 +293,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   function beiKontext(e) {
     if (!eingabe) return;
     e.preventDefault();
+    if (!navModus) return;
     if (geist.zieht) { geist.zieht = false; geist.ausrichtung = null; return; }
     const i = wegpunktAm(e);
     if (i >= 0) loesche(i);
@@ -297,7 +310,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     if (e.type !== 'keydown') return false;
     if (e.key === '+' || e.code === 'NumpadAdd') { massstabSchritt(-1); return true; }
     if (e.key === '-' || e.code === 'NumpadSubtract') { massstabSchritt(1); return true; }
-    if (e.code === 'Delete' || e.code === 'Backspace') {
+    if (navModus && (e.code === 'Delete' || e.code === 'Backspace')) {
       const Rt = zentrale.zustand.route;
       if (Rt && Rt.anzahl > Rt.ziel) loesche(Rt.anzahl - 1);
       return true;
@@ -423,12 +436,13 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   }
 
   return {
-    gruppe, aktualisiere, setzeEingabe, setzeSchilder, beiTaste, massstabSchritt, waehleKontakt,
+    gruppe, aktualisiere, setzeEingabe, setzeSchilder, beiTaste, massstabSchritt, waehleKontakt, setzeNavModus,
+    get navModus() { return navModus; },
     get massstab() { return MASSSTAEBE[massstabNr]; },
     get geist() { return geist; },
     get umschalt() { return umschalt; },
     /** Testhilfe: Ziel in Holo-Metern setzen wie mit der Maus (x, z, y, ausrichtung rad | null, anhaengen). */
-    setzeTest(x, zz, y = 0, ausrichtung = null, anhaengen = false) {
+    setzeTest(x, zz, y = 0, ausrichtung = null, anhaengen = false) { // Testhilfe — setzt unabhängig vom Navigationsmodus
       Object.assign(geist, { sichtbar: true, x, z: zz, y, ausrichtung, anhaengen });
       const liste = vorschlag(); return liste ? schicke(liste) : null;
     },

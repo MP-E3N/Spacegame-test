@@ -451,5 +451,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     if ((uhrDom += dt) >= TAKT_DOM) { const d = uhrDom; uhrDom = 0; aktualisiereDom(d); }
   }
 
-  return { get aktiv() { return aktiv; }, get posten() { return posten; }, zeigePosten, aktualisiere, lageschirm: schirm, wurzel };
+  return { get aktiv() { return aktiv; }, get posten() { return posten; }, zeigePosten, aktualisiere, lageschirm: schirm, wurzel,
+    // R26: die Tafeln je Posten — src/bruecke/tafeln.js hängt sie auf die Pult-Schirme der Brücke um
+    pulte: { navigator: [nav.wurzel], waffen: [waf.wurzel], technik: [tech.wurzel], kapitaen: [kap.wurzel, buch.wurzel] } };
 }

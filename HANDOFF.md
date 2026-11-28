@@ -3,10 +3,19 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 23 gepusht**, Runde 24 + 25 nur lokal, 2026-11-28).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 23 gepusht**, Runde 24–26 nur lokal, 2026-11-28).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (14 Dateien, ~60 s).
 
-## Runde 25 (2026-11-28, Team) — hier einsteigen
+## Runde 26 (2026-11-28, Schnellrunde) — hier einsteigen
+Protokoll `.claude/team/protokolle/2026-11-28-runde26.md`. **Lokal committet, nicht gepusht.**
+1. **Rücksprung ins Menü:** im Code nicht nachstellbar (3 min Brücke ohne Fehler); alle Browser-Wege abgesichert (Esc beim
+   Zeigerfang, Maus-Seitentasten, Alt+←, Wischgeste) + Rückfrage „Seite verlassen?“ in der Brücke + Fehler als Meldung
+   (`sessionStorage['schwarmfront.letzterFehler']`). **Nutzer fragen, ob es wieder passiert und ob die Rückfrage kam.**
+2. **Tafeln auf den Pult-Schirmen** (`src/bruecke/tafeln.js`, Homographie statt CSS3D — CSS3D war an schrägen Pulten nicht
+   klickbar). Kamera rahmt den Schirm; Kapitän **Q** = Kapitänspult. Keine Extra-Fenster mehr übers Bild.
+3. **Navigationsmodus** am Tisch: **R** / Knopf „ROUTE PLANEN“, sonst setzen Klicks keine Wegpunkte.
+
+## Runde 25 (2026-11-28, Team)
 Nutzer nach eigenem Test von R24 („schon ein guter Schritt“), 8 Punkte; Protokoll `.claude/team/protokolle/2026-11-28-runde25.md`.
 **Lokal committet, NICHT gepusht.** **Neue Rolle Setbauer** (`.claude/agents/setbauer.md`, besitzt `src/grafik/bruecke/*` außer
 `effekte.js`) auf Nutzerwunsch „ggf. neuen Designer einstellen“.
@@ -387,6 +396,7 @@ Asteroiden abprallen + Schaden (✅ R5) · Ambos nur Turm-/Nummernhöhe korrigie
   SendMessage an denselben Agenten (Kontext bleibt).
 
 ## Verlauf
+- **Runde 26** (2026-11-28, Schnellrunde): Menü-Rücksprung abgesichert, Tafeln auf den Pult-Schirmen, Navigationsmodus R.
 - **Runde 25** (2026-11-28, mit Team + neuer Setbauer): Stationen nah am Tisch, großer Schirm, schlichte Pulte, Schilder,
   Ziel-Priorität, Schub am Tisch, A/D um den Tisch, Zoom, Wackeln, Funken/Rauch/Flackern bei Treffern.
 - **Runde 24** (2026-11-28, mit Team): begehbare Brücke (Laufen, Alt-Umsehen, Posten mit E), Lagetisch mit Wegpunkten

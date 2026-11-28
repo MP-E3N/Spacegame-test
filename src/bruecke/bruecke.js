@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import './bruecke.css';
 import { erstelleLagetisch } from './lagetisch.js';
 import { erstelleSchirme } from './schirme.js';
+import { erstelleTafeln } from './tafeln.js';
 import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
 import { RAUM } from '../grafik/bruecke/raum.js';
 import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
@@ -59,18 +60,34 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   let kapAnsicht = 0, kapWinkel = 0;
   const sitzKap = { stand: new THREE.Vector3(), blick: new THREE.Vector3() };
   function rechneSitzKap() {
+    if (kapAnsicht === 2) return tafeln.rahmen('kapitaen', kamera) ?? sitzKap; // Q: Blick aufs Kapitänspult
     const A = ANSICHT[kapAnsicht], ux = -Math.sin(kapWinkel), uz = -Math.cos(kapWinkel), d = Math.max(0.4, RING.radius - A.ab);
     // Bild-rechts bei Blick zur Tischmitte = (−cos w, 0, sin w); „vor“ = über die Mitte hinaus
     sitzKap.stand.set(T.mitte.x + ux * d, A.auge, T.mitte.z + uz * d);
     sitzKap.blick.set(T.mitte.x - Math.cos(kapWinkel) * A.seite - ux * A.vor, holoY + A.hoch, T.mitte.z + Math.sin(kapWinkel) * A.seite - uz * A.vor);
     return sitzKap;
   }
-  const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : raum.posten[id]);
+  // R26: Stationen = über das Pult gebeugt, so dass der Schirm mit der Tafel das Bild füllt (tafeln.rahmen)
+  const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : (tafeln.rahmen(id, kamera) ?? raum.posten[id]));
   const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [], grenze: { ...raum.begehbar.grenze, decke: RAUM.decke } });
   const bildhoehe = () => effekte.bildhoehe?.(bild.renderer.domElement.height || innerHeight);
   addEventListener('resize', bildhoehe); bildhoehe();
   let fov = 70, ruck = 0, schrittPhase = 0;
   const schirme = erstelleSchirme({ raum, gefecht, zentrale });
+  const tafeln = erstelleTafeln({ raum, cic });
+  // Knopf „ROUTE PLANEN“ auf dem Kapitänspult (R26) — gleiche Wirkung wie Taste R
+  const navKnopf = document.createElement('button');
+  navKnopf.type = 'button'; navKnopf.className = 'cic-knopf'; navKnopf.textContent = 'ROUTE PLANEN (R)';
+  navKnopf.title = 'Navigationsmodus: erst dann setzt ein Klick auf den Tisch Wegpunkte';
+  navKnopf.addEventListener('click', () => schalteNav());
+  cic.pulte?.kapitaen?.[0]?.querySelector('.cic-inhalt')?.prepend(navKnopf);
+  function schalteNav(an = !lagetisch.navModus) {
+    lagetisch.setzeNavModus(an);
+    navKnopf.classList.toggle('an', an);
+    meldung(an ? 'NAVIGATION — Klick auf den Tisch setzt Ziel, Strg+Klick hängt an, R beendet' : 'Navigation beendet — Klicks wählen nur noch Kontakte');
+  }
+  /** Welche Tafel sichtbar ist: am Posten die eigene; Kapitän nur in der Pult-Ansicht (Q). */
+  const tafelFuer = () => (modus !== 'posten' ? null : posten === 'kapitaen' ? (kapAnsicht === 2 ? 'kapitaen' : null) : posten);
   // WARUM vorab übersetzen: sonst ruckelt das erste Betreten (eigene Szene = eigene Shader-Programme, Regel 5)
   try { bild.renderer.compile(raum.szene, kamera); } catch { /* ältere three-Versionen: übersetzt beim ersten Bild */ }
 
@@ -164,18 +181,21 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       modus = 'posten'; posten = id; pos.copy(p.stand);
       blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0;
       cic.zeigePosten(id);
-      lagetisch.setzeEingabe(id === 'kapitaen');
+      tafeln.zeige(tafelFuer());
+      lagetisch.setzeEingabe(id === 'kapitaen' && kapAnsicht !== 2);
       meldung(STATIONEN[id] + ' übernommen');
     });
   }
-  function wechsleAnsicht() {
-    kapAnsicht = 1 - kapAnsicht;
+  /** V: gebeugt ↔ Draufsicht · Q: Kapitänspult ↔ zurück (R26). */
+  function wechsleAnsicht(ziel = kapAnsicht === 1 ? 0 : 1) {
+    kapAnsicht = ziel;
     const p = rechneSitzKap();
-    lagetisch.setzeEingabe(false);
+    lagetisch.setzeEingabe(false); tafeln.zeige(null);
     gleite(p.stand, p.blick, () => {
       modus = 'posten'; pos.copy(p.stand);
       blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0;
-      lagetisch.setzeEingabe(true);
+      lagetisch.setzeEingabe(kapAnsicht !== 2);
+      tafeln.zeige(tafelFuer());
     });
   }
   function stehAuf() {
@@ -188,6 +208,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     else if (frei(st.x, st.z)) { pos.x = st.x; pos.z = st.z; }
     fov = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
     cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false;
+    tafeln.zeige(null); if (lagetisch.navModus) schalteNav(false);
+    if (kapAnsicht === 2) kapAnsicht = 0;
     kopf.gier = basis.gier + versatz.gier; kopf.nick = Math.max(-0.5, Math.min(0.5, basis.nick + versatz.nick));
     versatz.gier = versatz.nick = 0;
     posten = null; modus = 'laufen';
@@ -232,6 +254,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     } else if (modus === 'posten') {
       if (e.code === 'KeyE') stehAuf();
       else if (posten === 'kapitaen' && e.code === 'KeyV') wechsleAnsicht();
+      else if (posten === 'kapitaen' && e.code === 'KeyQ') wechsleAnsicht(kapAnsicht === 2 ? 0 : 2);
+      else if (posten === 'kapitaen' && e.code === 'KeyR') schalteNav();
       else if (posten === 'kapitaen' && (e.code === 'KeyA' || e.code === 'KeyD')) tasten.add(e.code);
       else if (posten === 'kapitaen' && (e.code === 'KeyW' || e.code === 'KeyS')) fahrtStufe(e.code === 'KeyW' ? 1 : -1);
       else lagetisch.beiTaste(e);
@@ -279,17 +303,38 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     }
   });
 
+  // ---------- Schutz gegen ungewolltes Verlassen (R26, Nutzer: „im CIC gehe ich nach einer gewissen Zeit automatisch
+  // zurück ins Hauptmenü“). Im Code gibt es keinen Rücksprung (3 min Gefecht in der Brücke ohne Fehler/Seitenwechsel
+  // gemessen) — darum alle Browser-Wege absichern, die zurückführen können:
+  //  · Esc beim Lösen des Zeigerfangs (Zeitstempel für zurueck.js) · Maus-Seitentasten „Zurück/Vor“ · Alt+←/→ beim
+  //    Umsehen mit Alt · BrowserBack-Taste · und als Netz: Rückfrage „Seite verlassen?“, solange man in der Brücke ist.
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) window.__zeigerFrei = performance.now(); });
+  for (const art of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick']) {
+    addEventListener(art, (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); e.stopPropagation(); } }, true);
+  }
+  addEventListener('keydown', (e) => {
+    if (!aktiv) return;
+    if ((e.altKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) || e.key === 'BrowserBack' || e.key === 'BrowserForward') e.preventDefault();
+  }, true);
+  addEventListener('beforeunload', (e) => { if (aktiv) { e.preventDefault(); e.returnValue = ''; } });
+  // Fehler-Protokoll: Laufzeitfehler sichtbar melden (statt still einzufrieren) und für die Fehlersuche merken
+  addEventListener('error', (e) => {
+    const text = (e.message || 'Fehler') + (e.filename ? ' · ' + e.filename.split('/').pop() + ':' + e.lineno : '');
+    try { sessionStorage.setItem('schwarmfront.letzterFehler', new Date().toISOString() + ' ' + text); } catch { /* egal */ }
+    meldung('FEHLER: ' + text);
+  });
+
   // ---------- Umschalten ----------
   function umschalten() {
     aktiv = !aktiv;
     document.body.classList.toggle('in-bruecke', aktiv);
     if (aktiv) {
       dispatchEvent(new Event('blur')); // eingabe.js: gehaltene Flugtasten gelten als losgelassen
-      if (modus === 'posten') cic.zeigePosten(posten);
+      if (modus === 'posten') { cic.zeigePosten(posten); tafeln.zeige(tafelFuer()); }
       meldung('Brücke · W A S D laufen · Maus umsehen (Klick) · E Posten übernehmen · Tab Außenansicht');
     } else {
       if (modus === 'gleiten') { glt.t = 1; glt.danach?.(); }
-      cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false; tasten.clear();
+      cic.zeigePosten(null); tafeln.zeige(null); lagetisch.setzeEingabe(false); umsehen = false; tasten.clear();
       if (document.pointerLockElement) document.exitPointerLock();
     }
     return aktiv;
@@ -315,7 +360,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     // Kapitän: A/D = um den Tisch gehen (Sitz rechnet mit dem Winkel, beide Ansichten)
     if (modus === 'posten' && posten === 'kapitaen') {
       const dw = (tasten.has('KeyD') ? 1 : 0) - (tasten.has('KeyA') ? 1 : 0); // D = nach rechts (w wächst)
-      if (dw) kapWinkel = Math.max(RING.winkelMin, Math.min(RING.winkelMax, kapWinkel + dw * 1.2 * dt));
+      if (dw && kapAnsicht !== 2) kapWinkel = Math.max(RING.winkelMin, Math.min(RING.winkelMax, kapWinkel + dw * 1.2 * dt));
       const p = rechneSitzKap();
       pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick;
     }
@@ -338,8 +383,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     kamera.rotation.set(kopf.nick + versatz.nick + rn, kopf.gier + versatz.gier + rg, rr);
     // Befund Prüfer R25 (Soll 2): project() nutzt matrixWorldInverse — sonst hängen die Schilder ein Bild nach (beim Stoß sichtbar)
     kamera.updateMatrixWorld();
+    tafeln.aktualisiere(kamera);
     effekte.aktualisiere(dt, kamera);
-    lagetisch.setzeSchilder(modus === 'posten' && posten === 'kapitaen' && !umsehen);
+    lagetisch.setzeSchilder(modus === 'posten' && posten === 'kapitaen' && !umsehen && kapAnsicht !== 2);
     lagetisch.aktualisiere(dt);
     schirme.aktualisiere(dt, zeit);
 
@@ -348,7 +394,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     setzeHtml(ziel, kandidat ? '<b>E</b> ' + STATIONEN[kandidat].toUpperCase() + ' übernehmen' : '');
     kreuz.classList.toggle('an', modus === 'laufen');
     const fang = document.pointerLockElement === leinwand, selbstJetzt = lenktSelbst();
-    const schluessel = modus + '|' + posten + '|' + fang + '|' + kapAnsicht + '|' + selbstJetzt;
+    const schluessel = modus + '|' + posten + '|' + fang + '|' + kapAnsicht + '|' + selbstJetzt + '|' + lagetisch.navModus;
     if (schluessel === hinweisFuer) return;
     hinweisFuer = schluessel;
     let h;
@@ -356,7 +402,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     else if (modus === 'posten') {
       const auf = selbstJetzt ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
       h = '<b>Alt halten</b> = Kopf drehen · ' + auf + ' · <b>Tab</b> Außenansicht';
-      if (posten === 'kapitaen') h += '<br><b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick</b> Ziel · <b>Strg</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Klick auf Kontakt</b> Priorität · <b>Rechtsklick</b> löschen · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Maßstab · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
+      if (posten === 'kapitaen' && kapAnsicht === 2) h += '<br><b>Q</b> zurück an den Tisch · Pult mit der Maus bedienen';
+      else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen)') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Maßstab · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
       else h += ' · <b>Rad</b> Zoom';
     } else h = '';
     setzeHtml(hinweis, h);
