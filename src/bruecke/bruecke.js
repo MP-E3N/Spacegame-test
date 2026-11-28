@@ -17,6 +17,7 @@ import './bruecke.css';
 import { erstelleLagetisch } from './lagetisch.js';
 import { erstelleSchirme } from './schirme.js';
 import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
+import { RAUM } from '../grafik/bruecke/raum.js';
 import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
 
 const AUGE = 1.7, RADIUS = 0.28;
@@ -64,7 +65,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     return sitzKap;
   }
   const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : raum.posten[id]);
-  const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [] });
+  const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [], grenze: { ...raum.begehbar.grenze, decke: RAUM.decke } });
+  const bildhoehe = () => effekte.bildhoehe?.(bild.renderer.domElement.height || innerHeight);
+  addEventListener('resize', bildhoehe); bildhoehe();
   let fov = 70, ruck = 0, schrittPhase = 0;
   const schirme = erstelleSchirme({ raum, gefecht, zentrale });
   // WARUM vorab übersetzen: sonst ruckelt das erste Betreten (eigene Szene = eigene Shader-Programme, Regel 5)
