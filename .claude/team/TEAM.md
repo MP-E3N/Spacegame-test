@@ -13,6 +13,7 @@ Ablauf einer Runde: `.claude/skills/schwarmfront-team/SKILL.md`. Eingerichtet 20
 | Waffentechniker (Nutzerwunsch) | `waffentechniker` | Geschütztürme (Drehen, Richten, Feuern), Geschosse/Flak, Treffer, Schaden, Munition/Hitze, Waffen-Effekte | `src/sim/waffen/*`, `src/grafik/waffen/*` (neu) |
 | KI-Beauftragter (Nutzerwunsch) | `ki` | Zielsuche und Verhalten: Drohnenschwarm (Anflug, Angriff, Ausweichen) und Zielauswahl der Türme (Bedrohung, Vorhalt, Priorität) | `src/sim/ki/*` (neu) |
 | Setbauer (eingestellt R25, Nutzerwunsch) | `setbauer` | Begehbare Innenräume: Brücke/Gefechtszentrale, Kampfstationen, Lagetisch-Möbel, Schirme, Raumlicht, Alarm, Licht-Störung bei Treffern | `src/grafik/bruecke/*` (außer `effekte.js`), `tests/bruecke.mjs` |
+| Toningenieur (eingestellt R28, Nutzerwunsch) | `toningenieur` | Klänge aus Code (Web Audio): Grundschicht der Brücke, Bedienung, Alarm, Treffer, Stromausfall, räumliche Mischung — hauptsächlich CIC | `src/ton/*`, `tests/ton.mjs` |
 | Lichtsetzer & Rendering | `lichtsetzer` | Renderer, Weltraum-Hintergrund, Sonne/Schatten, Bloom, Raumstaub, Leistung der Grafik | `src/grafik/renderer.js`, `src/grafik/weltraum.js`, `src/grafik/staub.js` |
 | Prüfer (Technik-QS) | `pruefer` | Messflüge ohne Browser, Code-Durchsicht, Gleichlauf (Koop!), Leistung | `tests/*` |
 | Bildprüfer | `bildpruefer` | Bild verhält sich richtig: Durchscheinen, Flackern, Glühwürmchen, Z-Fighting, Lichtlecks | nur Protokolle |
