@@ -55,3 +55,7 @@
   + 2 schwere = 4 Gatlings allein (Hash gleich); KI 12 µs je Takt. Lehre: Vorrat vergrößern ändert jeden Fingerabdruck über
   feste Plätze — vorher über den alten Ausschnitt messen; Sprungprüfungen mit Gegenlauf ohne die Änderung.
   Offen: Zielvorgabe auf dem Bollwerk nur 71 % der Takte bedient (Prüfer), schwere Türme alle oben.
+- 2026-11-28 Runde 28 — Konsolen-Befehle (spawn/wellen/leeren) im Gefecht, 24 Spawn-Plätze hinter den 10 Wellen-Plätzen.
+  Gefecht-Anker brachen durch den größeren Vorrat (Fingerabdruck hasht leere Plätze) → alten Fingerabdruck über die ersten 10 Plätze
+  vor/nach gleich belegt, dann Anker erneuert. Gespawnte zählen nicht zur Welle. 34 Schiffe 12 µs/Takt. Lehre: Vorrat vergrößern
+  heißt alle Verbraucher mit fester Größe suchen (die Seite baute die Gegner-Grafik mit 16 statt ziele.length).

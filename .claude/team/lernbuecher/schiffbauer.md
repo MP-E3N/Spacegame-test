@@ -62,3 +62,7 @@
   Schattierung; je Bild Bandfarbe per „destination-in“ in EINEM Schritt. Bänder spaltenweise aus zentrale.ordneZu → deckungsgleich
   mit der Sim (68/68). Silberlanze: Antriebsband ohne Material auf der Mittellinie — Tests nie nur auf x = 0 prüfen. Ohne Browser:
   Maske als PNG ausgeben und ansehen. Im Browser (Projektleitung): Tafel auf Anhieb gut lesbar.
+- 2026-11-28 Runde 28 (Schadenstafel 2, Fluglage) — Nutzer konnte Treffer nicht von Türmen unterscheiden (beide runde Punkte).
+  Zwei Formensprachen (Turm = Sockel + Rohr, neutral-hell; Treffer = Stern, auch als Brandfleck; × nur „Turm aus“), Einschlag-Ring
+  in der Zentrale außerhalb der Prüfsumme. Fluglage: Silhouetten je Sicht einmal rastern (umriss.js), je Bild setTransform.
+  Lehre: Unterscheidbarkeit über FORM, nicht Farbe; ohne Browser rolldown-IIFE + Edge headless --screenshot für Tafelbilder.

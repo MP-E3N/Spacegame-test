@@ -3,18 +3,42 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 26 gepusht**, R27 lokal, 2026-11-28).
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (18 Dateien, ~80 s).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 27 gepusht**, R28 lokal, 2026-11-28).
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (21 Dateien, ~90 s).
 
-## HIER STEHEN GEBLIEBEN (2026-11-28, nach Runde 27)
-- **Runde 27 lokal committet, NICHT gepusht.** Nutzer testet selbst und schickt eine nummerierte Liste.
-- **Nutzer fragen:** (1) Fadenkreuz statt Browser-Zeiger am Posten — klappen Knöpfe, Schieber, Durchsage-Feld, Tisch? Esc =
-  aufstehen ok? (2) Kommt „Seite verlassen?“ noch beim Zoomen mit Alt? (3) Neigung/Kippen in der Brücke zu stark/zu schwach
-  (`NEIG_ANTEIL` 0,6 in bruecke.js, `kurvenNeigung` 10° in werte.js)? (4) Flackern/Stromausfall zu oft/zu selten (`RUHE` in
-  ambiente.js)? (5) **Punkt 7 Turm-Zuweisung:** wurde vom Sicherheitsfilter gestoppt (2. Mal nach R23) — mit dem Nutzer klären,
-  ob/wie es weitergehen soll; nicht ungefragt neu versuchen.
-- Offen (Soll/Kann): Holo-Tisch im Stromausfall mitflackern; halb verdeckte fremde Tafel liegt ganz über dem Verdecker;
-  Schadenstafel ohne Einschlagstellen (Feld `zentrale.zustand.einschlaege` gehörte zum gestoppten Auftrag).
+## HIER STEHEN GEBLIEBEN (2026-11-28, nach Runde 28)
+- **R27 gepusht (e57fbca). Runde 28 lokal committet, NICHT gepusht.** Nutzer testet selbst und schickt eine nummerierte Liste.
+- **Nutzer fragen:** (1) Klang: `spiel.ton.hoerprobe()` in der Brücke (≈ 53 s, jeder Klang einmal) — zu laut/leise, zu viel?
+  (2) Variante B „Gefechtsstand“ (F8 / Knopf oben rechts in der Brücke) besser als A „Hufeisen“? (3) Fadenkreuz + R/W am Tisch jetzt ok?
+  (4) Gradring zu hell? (5) Neigung/Flackern-Häufigkeit (offen aus R27).
+- **Turm-Zuweisung / Türme von Hand („manuell umschalten“): NICHT gebaut** — zweimal (R23, R27) vom Sicherheitsfilter abgebrochen;
+  in R28 nicht erneut versucht und dem Nutzer gesagt. Nicht ungefragt neu versuchen.
+- Offen (Soll/Kann): Prüfer-Durchsicht von Kurs-oben-Klickrechnung, Konsole, Ton-Verdrahtung; Funken/Rauch fallen in B durch die
+  Galerie; Holo-Tisch im Stromausfall; halb verdeckte fremde Tafel liegt ganz über dem Verdecker.
+
+## Runde 28 (2026-11-28, Team)
+Nutzerliste nach Test R27 (9 Punkte); Protokoll `.claude/team/protokolle/2026-11-28-runde28.md`. **Lokal committet, nicht gepusht.**
+**Neue Rolle Toningenieur** (`.claude/agents/toningenieur.md`, besitzt `src/ton/*`).
+1. **R/W am Tisch gingen nicht:** Fokus blieb im Durchsage-Feld (Tafeln bleiben seit R27 sichtbar) → Fokus nur in der bedienbaren
+   Tafel. **Fadenkreuz:** jeder Klick am Posten fängt den Zeiger (vorher nur ein Klick ins 3D-Bild).
+2. **Lagetisch** (`lagetisch.js`): **K** = KURS OBEN ↔ NORD OBEN (gruppe dreht, Bild↔Holo nur über localToWorld/worldToLocal),
+   Gradring 000–355° am Rand, Tafel „LAGETISCH“ rechts unten (Kurs, Knöpfe, **Bereichsregler 0,5–30 km**, logarithmisch),
+   + / − = Bereich ×1,4, Ringe in runden Abständen.
+3. **Navigator-Fluglage** (`src/bruecke/fluglage.js`, Schiffbauer): DRAUFSICHT·GIER / SEITE·NICK / HECK·ROLL mit 360°-Skalen,
+   Silhouette dreht, Trendbogen, Kurvenneigungs-Marke; auf `posten.navigator.lage` (1056×480, 24 Hz). **G** = nah an die Tafel.
+4. **Schadenstafel 2:** Türme = Sockel + Rohr (neutral-hell, aus = rot ×), Treffer = glühender Stern → Brandfleck; Einschlag-Ring
+   `zentrale.zustand.einschlaege` (48, außerhalb der Prüfsumme); frischester Treffer 4 s mit Ring + Bereichsname.
+5. **CIC-Variante B „Gefechtsstand“** (`raum_b.js`, gemeinsame Teile `bausteine.js`, Setbauer): Achteck, Galerie mit Geländer
+   (Rand angehoben), Hängeschirme über dem Tisch, Nebenplätze, Rohre/Trassen. **F8 / Knopf „CIC: … ▸“** wechselt (lädt neu, gemerkt).
+6. **Konsole** (`src/gefecht/konsole.js`, Taste **^** oder Knopf unten rechts): `spawn [boot|panzer] [anzahl] [abstand] [peilung°|°r] [höhe]`,
+   `wellen an|aus`, `leeren`, `neu`, `hilfe`. Sim: `gefecht.befehl` (KI), 24 Spawn-Plätze (34 gesamt), Gespawnte zählen nicht zur Welle.
+7. **Ton** (`src/ton/*`): Grundschicht (Brummen, Lüftung, Relais, Funk, Flak dumpf), Bedienklänge, Treffer, Alarm, Flackern,
+   Stromausfall/-anlauf, räumlich (Hörer = Kamera). Start bei erster Geste, **M** = Ton an/aus. Regler: `spiel.ton.KLANG`, dann
+   `spiel.ton.neuAufbauen()`; Messung `spiel.ton.messe()`.
+- Debug: `spiel.konsole.ausfuehren('spawn boot 3 1500 90r')`, `localStorage['schwarmfront.brueckeVariante']`, `spiel.raum.variante`.
+
+## Stand davor (nach Runde 27)
+- R27 vom Nutzer getestet → Liste R28 (oben).
 
 ## Runde 27 (2026-11-28, Team)
 Nutzerliste nach Test R26 (7 Punkte); Protokoll `.claude/team/protokolle/2026-11-28-runde27.md`. **Lokal committet, nicht gepusht.**

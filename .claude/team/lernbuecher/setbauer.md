@@ -16,3 +16,8 @@
   5 Leuchtgruppen mit eigenen Materialien statt neuer Lichter, Notlicht = umgefärbtes Halbkugel-Licht; Schirm-Dimmen merkt die
   Grundfarbe beim Beginn und stellt sie exakt zurück. 28 Draw-Calls (24), 5 Lichter. Lehre: jede Sichtprüfung braucht Augpunkte,
   von denen etwas verdeckt SEIN MUSS; geteilte Materialien vor dem Dimmen sichern, nicht auf 1,0 zurücksetzen.
+- 2026-11-28 Runde 28 (CIC-Variante B „Gefechtsstand“, Fluglage-Schirm) — Raum + Bausteine steckten in einer Funktion → gemeinsame
+  Teile nach bausteine.js (A per Geometrie-Fingerabdruck bitgleich belegt); B als Achteck mit ANGEHOBENEM Rand (Galerie) statt
+  abgesenkter Mitte, weil die Laufebene eben ist; Hängeschirme nur außerhalb des Bug-Sektors nach Sichtlinien-Rechnung.
+  30 Draw-Calls, 49 Kleinteile, 5 Lichter. Lehre: vor Umbau Fingerabdruck ziehen und vergleichen; breite Doppel-Schirmfelder
+  halbieren die Tafel im Bedien-Bild — vorher rechnen (Projektleitung baute dafür G = nah an die Tafel).

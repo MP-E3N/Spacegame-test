@@ -107,3 +107,9 @@
   Zeigerfang am Posten + nachgestellte Ereignisse (dispatchEvent an elementFromPoint) ersetzen den Browser-Zeiger; Prüfung im
   verdeckten Fenster nur ohne Fang möglich → Prüfer-Gedankenlauf. spiel.bilder(n) rechnet n Bilder mit EINEM Brücken-Schritt —
   Zeitabläufe (Stromausfall) mit Einzelschritten prüfen. Screenshot-Koordinaten: Bildrahmen 800×450 ≠ Leinwand 1280×720.
+- 2026-11-28 Runde 28 (9 Nutzerpunkte) — „R am Tisch geht nicht“: seit R27 bleiben Tafeln sichtbar → ein Feld behielt nach Q den
+  Fokus und schluckte Tasten. Lehre: wer DOM sichtbar lässt, muss den Fokus selbst verwalten (Fokus nur in der bedienbaren Tafel).
+  Vier Experten parallel, Merges nur mit package.json-Konflikten („test“-Zeile) → künftig Testdatei-Liste im Kickoff festlegen
+  oder Konflikt erwarten. Eigener Kommentar-Einschub zerschnitt eine Code-Zeile (// mitten in der Zeile) → nach JEDER Änderung
+  vite build. TDZ-Falle: Startwert-Aufruf vor let-Deklaration (geist) → Startwerte direkt setzen. Variante per Neu-Laden
+  umschalten (Rückfrage „Seite verlassen?“ per Flag aus, Brücke nach dem Laden wieder betreten).
