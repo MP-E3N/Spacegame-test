@@ -3,21 +3,25 @@
 //        Reparaturtrupps, Energieverteilung, Alarmstufe, Autopilot (Navigator-Kurs), Waffen-Vorgaben, Ansage-Protokoll.
 //        Die Oberfläche (src/cic/cic.js) zeigt nur an und schickt Befehle (src/netz/stationsbefehle.js).
 // LIEFERT: ZENTRALE (alle Zahlen) · erstelleZentrale({ kugeln?, laenge?, bereiche? }) → { zustand, wirkung, befehl(b) →
-//          { ok, grund? }, schritt(dt, lage) → wirkung, zuruecksetzen(), pruefsumme(), ansagen(n, aus) }
+//          { ok, grund? }, schritt(dt, lage) → wirkung, zuruecksetzen(), pruefsumme(), ansagen(n, aus),
+//          vorhersage(aus, punkte?) → aus (R24, Bahn für den Lagetisch; aus = erstelleVorhersage() aus src/sim/route.js) }
 //   lage = { schiffZ (schiff.z: pos, vel, rot, dreh, hebel, hp, zerstoert), treffer [{ pos (WELT), schaden }],
 //            tuerme (flak.tuerme; je Turm lafette.{x,y,z,oben}), ziele (angreifer.ziele, WELT), welle (angreifer.welle),
 //            werte (welt.werte: drehMax, drehBeschl — fehlt → Bollwerk-Werte) } — alle Felder optional
 //   ordneZu(lx, ly, lz, tuerme) → { bereich, turm } (Schiffs-Lokalpunkt → Bereich; für Tests/Anzeige) · rumpf { zMin, zMax }
 //   wirkung (EIN festes Objekt, jeder Schritt überschreibt es):
-//     steuer   null (Ruder frei) | { lenkt, faehrt, gieren, nicken, rollen, hebel, stopp } — Teilbefehl für schiff.js:
+//     steuer   null (Ruder frei) | { lenkt, faehrt, gieren, nicken, rollen, hebel, stopp, daempfer } — Teilbefehl für schiff.js:
 //              lenkt → gieren/nicken/rollen ersetzen die Spielereingabe, faehrt → hebel (Hebel-RATE wie W/S) ersetzt sie,
 //              stopp (einmalig) → Hebel sofort 0. Autopilot = P-D-Regler über z.dreh auf den Navigator-Weltkurs.
+//              R24: folgt die Route (route.folgt, Punkte da), führt route.js statt des Kurses (Kurs wird abgeschaltet);
+//              daempfer (R24) = true → Trägheitsdämpfer muss an sein (der Aufrufer schaltet ihn ein, falls aus).
 //     hebelMax 0..1 (Antriebsschaden × Antriebsenergie) · nachbrennerFrei (bool) · drehFaktor 0..1 (Heckschaden, optional)
 //     feuerFrei (Waffen-Freigabe UND Alarmstufe) · tuermeAus [Indizes in flak.tuerme] · turmGrund [je Turm 0 ok,
 //     1 Batterie beschädigt, 2 keine Energie/Besatzung] · reparatur (HP/s an den Rumpf) · sensorReichweite (m, Bugschaden)
 //   zustand = { takt, alarm, energie {antrieb, waffen, reparatur}, waffen {frei, modus, munition, zielVorgabe},
 //              navigator {kursAktiv, peilung, hoehe, fahrtAktiv, stufe}, bereiche [{ id, name, punkte, max, zustand 0..1,
 //              rumpfSchaden, treffer }], trupps [{ nr, bereich, weg, arbeit ('frei'|'unterwegs'|'repariert'|'bereit') }],
+//              route (R24, src/sim/route.js: { anzahl, punkte, ziel, folgt, phase, restWeg, restZeit, drossel, … }),
 //              ansagen { liste (Ring, ANSAGE_PLAETZE feste Objekte { nr, takt, station, text }), anzahl },
 //              abgewiesen (Zähler), angenommen (Zähler) }
 // REIHENFOLGE: befehl() stellt nur in die Warteschlange (fester Vorrat) — schritt() führt sie ZU BEGINN des nächsten
@@ -28,6 +32,8 @@
 //        nichts, solange niemand die Zentrale bedient.
 import { pruefeBefehl, BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, TRUPPS } from '../netz/stationsbefehle.js';
 import { zuSchiff } from './ki/schiffsrahmen.js';
+import { SCHIFF } from './werte.js';
+import { erstelleRoute, setzeRoute, fuehre, erstelleVorhersager, PHASEN } from './route.js';
 
 const SEITEN = ['waffenOben', 'waffenUnten']; // fest (keine neuen Objekte im Schritt, Prüfer R23)
 export const ZENTRALE = {
@@ -117,13 +123,17 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
     ansagen: { liste: Array.from({ length: Z.ansagePlaetze }, () => ({ nr: 0, takt: 0, station: '', text: '' })), anzahl: 0 },
     abgewiesen: 0, angenommen: 0,
+    route: erstelleRoute(), // R24: Wegpunkt-Route des Kapitäns (src/sim/route.js)
   };
   const bereichNach = Object.fromEntries(zustand.bereiche.map((b) => [b.id, b]));
-  const steuer = { lenkt: false, faehrt: false, gieren: 0, nicken: 0, rollen: 0, hebel: 0, stopp: false };
+  const steuer = { lenkt: false, faehrt: false, gieren: 0, nicken: 0, rollen: 0, hebel: 0, stopp: false, daempfer: false };
   const wirkung = { steuer: null, hebelMax: 1, nachbrennerFrei: true, drehFaktor: 1, feuerFrei: true, tuermeAus: [], turmGrund: [],
     reparatur: 0, sensorReichweite: Z.sensor };
   const schlange = new Array(Z.warteschlange).fill(null);
   let inSchlange = 0, stoppOffen = false;
+  // R24: zuletzt gesehene Lage (Referenzen) für die Vorhersage · Vorhersager erst beim ersten Aufruf (eigene Schiffs-Sim)
+  let letzteZ = null, letzteWerte = null, vorhersager = null;
+  const routeVorgabe = { stufeHebel: 0, hebelMax: 1, drehFaktor: 1 };
   // Türme: Batterie-Zuordnung (aus lafette.oben), Treffer-Last je Turm (für „meistgetroffen fällt zuerst aus“)
   let turmQuelle = null, turmLast = [], batterie = { waffenOben: [], waffenUnten: [] };
   const sortierer = (a, b) => (turmLast[b] - turmLast[a]) || (a - b);
@@ -151,9 +161,10 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
     for (const e of zustand.ansagen.liste) { e.nr = 0; e.takt = 0; e.station = ''; e.text = ''; }
     zustand.ansagen.anzahl = 0; zustand.abgewiesen = 0; zustand.angenommen = 0;
+    setzeRoute(zustand.route, null); zustand.route.folgt = false; letzteZ = null; letzteWerte = null;
     schlange.fill(null); inSchlange = 0; stoppOffen = false;
     turmQuelle = null; turmLast = []; batterie = { waffenOben: [], waffenUnten: [] };
-    Object.assign(steuer, { lenkt: false, faehrt: false, gieren: 0, nicken: 0, rollen: 0, hebel: 0, stopp: false });
+    Object.assign(steuer, { lenkt: false, faehrt: false, gieren: 0, nicken: 0, rollen: 0, hebel: 0, stopp: false, daempfer: false });
     Object.assign(wirkung, { steuer: null, hebelMax: 1, nachbrennerFrei: true, drehFaktor: 1, feuerFrei: true, reparatur: 0, sensorReichweite: Z.sensor });
     wirkung.tuermeAus.length = 0; wirkung.turmGrund.length = 0;
   }
@@ -195,10 +206,24 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
         // peilung auf [0, 2π) bringen — WARUM: Anzeige und Prüfsumme sehen denselben Wert, egal wie er kam
         const tau = 2 * Math.PI;
         N.peilung = ((b.peilung % tau) + tau) % tau; N.hoehe = b.hoehe; N.kursAktiv = true;
+        zustand.route.folgt = false; // R24: der letzte Befehl gewinnt — ein Navigator-Kurs nimmt der Route das Ruder
         break;
       }
       case 'navigator.fahrt': N.stufe = b.stufe; N.fahrtAktiv = true; break;
-      case 'navigator.kursAus': N.kursAktiv = false; N.fahrtAktiv = false; break;
+      case 'navigator.kursAus': N.kursAktiv = false; N.fahrtAktiv = false; zustand.route.folgt = false; break;
+      case 'navigator.route':
+        zustand.route.folgt = b.folgen;
+        if (b.folgen && zustand.route.anzahl > 0) { N.kursAktiv = false; if (!N.fahrtAktiv) { N.stufe = 2; N.fahrtAktiv = true; } }
+        break;
+      case 'kapitaen.route': {
+        const R = zustand.route;
+        setzeRoute(R, b.punkte);
+        R.folgt = R.anzahl > 0;
+        // WARUM Halbe auch bei Halt/Zurück: eine neue Route ist ein Marschbefehl des Kapitäns — mit Höchstfahrt 0 stünde das
+        // Schiff still, und allein spielend fände man den Grund nicht. Der Navigator kann danach jede Stufe stellen.
+        if (R.folgt) { N.kursAktiv = false; if (!N.fahrtAktiv || N.stufe <= 0) { N.stufe = 2; N.fahrtAktiv = true; } }
+        break;
+      }
       case 'navigator.stopp': N.stufe = 0; N.fahrtAktiv = true; stoppOffen = true; break;
       case 'waffen.feuer': W.frei = b.frei; break;
       case 'waffen.modus': W.modus = b.modus; break;
@@ -221,7 +246,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
         else if (c === 'energieWaffen') Object.assign(zustand.energie, Z.energieWaffen);
         else if (c === 'energieAntrieb') Object.assign(zustand.energie, Z.energieAntrieb);
         else if (c === 'energieAusgleich') Object.assign(zustand.energie, Z.energieStandard);
-        else if (c === 'kursHalten') { N.kursAktiv = false; N.fahrtAktiv = false; }
+        else if (c === 'kursHalten') { N.kursAktiv = false; N.fahrtAktiv = false; zustand.route.folgt = false; }
         else if (c === 'volleFahrt') { N.stufe = 3; N.fahrtAktiv = true; }
         break;
       }
@@ -266,9 +291,29 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     return klemme((rate + Z.kd * (rate - ist)) / M, -1, 1);
   }
 
+  /** Fahrtstufe als Hebel für die Route (≥ 0: Zurück = Halt). Ohne Fahrtvorgabe bzw. für eine neue Route bei Halt/Zurück:
+   *  Halbe — wie der Befehl kapitaen.route es setzen würde. */
+  function routeHebel(neu) {
+    const N = zustand.navigator;
+    if (!N.fahrtAktiv || (neu && N.stufe <= 0)) return FAHRTSTUFEN[3].hebel;
+    return Math.max(0, FAHRTSTUFEN[N.stufe + 1].hebel);
+  }
+
+  function routeSteuer(dt, z, werte) {
+    const R = zustand.route;
+    routeVorgabe.stufeHebel = routeHebel(false); routeVorgabe.hebelMax = wirkung.hebelMax; routeVorgabe.drehFaktor = wirkung.drehFaktor;
+    const e = fuehre(R, z, werte ?? SCHIFF, routeVorgabe, steuer, dt);
+    if (e & 1) ansage('navigator', 'Wegpunkt ' + (R.gemeldet + 1) + ' erreicht');
+    if (e & 4) ansage('navigator', 'Ziel erreicht — halte Position');
+    if (stoppOffen) { steuer.stopp = true; stoppOffen = false; }
+    return steuer;
+  }
+
   function autopilot(dt, z, werte) {
     const N = zustand.navigator;
-    steuer.lenkt = N.kursAktiv; steuer.faehrt = N.fahrtAktiv; steuer.stopp = false;
+    // R24: Route hat Vorrang, solange sie freigegeben ist — WARUM vorne: ohne Route bleibt der alte Weg bitgleich
+    if (zustand.route.folgt && zustand.route.anzahl > 0 && z.rot) return routeSteuer(dt, z, werte);
+    steuer.lenkt = N.kursAktiv; steuer.faehrt = N.fahrtAktiv; steuer.stopp = false; steuer.daempfer = false;
     steuer.gieren = steuer.nicken = steuer.rollen = steuer.hebel = 0;
     if (!N.kursAktiv && !N.fahrtAktiv) { stoppOffen = false; return null; }
     if (N.kursAktiv && z.rot) {
@@ -303,6 +348,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     for (let i = 0; i < inSchlange; i++) { fuehreAus(schlange[i]); schlange[i] = null; }
     inSchlange = 0;
     const z = lage.schiffZ, tuerme = lage.tuerme ?? [];
+    if (z) { letzteZ = z; letzteWerte = lage.werte ?? null; }
     const A = Z.alarm[zustand.alarm];
     if (tuerme.length) turmTabelle(tuerme);
 
@@ -395,9 +441,24 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });
     s += zustand.ansagen.anzahl * 0.71 + wirkung.reparatur * 0.53 + wirkung.hebelMax * 41 + wirkung.tuermeAus.length * 43;
+    // R24 Route — WARUM so gewichtet: ohne Route ist jeder Summand genau 0 (Summe bitgleich zu R23)
+    const R = zustand.route;
+    s += R.anzahl * 67 + R.ziel * 71 + (R.folgt ? 73 : 0) + PHASEN[R.phase] * 79 + (1 - R.drossel) * 83 + R.endPeilung * 89 + R.restWeg * 0.0097;
+    for (let i = 0; i < R.anzahl; i++) { const p = R.punkte[i]; s += (p.x * 0.013 + p.y * 0.017 + p.z * 0.019 + (p.ausrichtung ?? -1) * 0.97) * (i + 1); }
     if (wirkung.steuer) s += wirkung.steuer.gieren * 47 + wirkung.steuer.nicken * 53 + wirkung.steuer.rollen * 59 + wirkung.steuer.hebel * 61;
     return s;
   }
 
-  return { zustand, wirkung, befehl, schritt, zuruecksetzen, pruefsumme, ansagen, ordneZu, rumpf: { zMin, zMax } };
+  /**
+   * R24 Bahn-Vorhersage für den Lagetisch (src/sim/route.js): ab der zuletzt in schritt() gesehenen Schiffslage, mit der
+   * heutigen Fahrtstufe, hebelMax und drehFaktor. punkte = Vorschlag (Geist beim Setzen, Format wie kapitaen.route)
+   * statt der aktuellen Route. Schreibt nur aus (erstelleVorhersage()), ändert keinen Sim-Zustand, keine Ansagen.
+   */
+  function vorhersage(aus, punkte = null) {
+    vorhersager ??= erstelleVorhersager();
+    return vorhersager(aus, { route: zustand.route, punkte, z: letzteZ, werte: letzteWerte, stufeHebel: routeHebel(punkte !== null),
+      hebelMax: wirkung.hebelMax, drehFaktor: wirkung.drehFaktor });
+  }
+
+  return { zustand, wirkung, befehl, schritt, zuruecksetzen, pruefsumme, ansagen, ordneZu, vorhersage, rumpf: { zMin, zMax } };
 }

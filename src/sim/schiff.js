@@ -1,6 +1,6 @@
 // ZWECK: Flugmodell des Spielerschiffs (reine Simulation, fester Schritt).
 // LIEFERT: erstelleSchiffSim(werte?) → { z (Zustand), werte, schritt(dt, befehl), zuruecksetzen(), setzeWerte(w),
-//          lage(alpha, pos, rot) } · lokaleGeschwindigkeit(z, ziel?)
+//          lage(alpha, pos, rot) } · lokaleGeschwindigkeit(z, ziel?) · kopiereZustand(ziel, quelle) (R24, Vorhersage)
 //   befehl = { hebel: -1..1 (Schubhebel bewegen), stopp, gieren, nicken, rollen: -1..1, quer, hoch: -1..1,
 //              nachbrenner: bool, daempferUmschalten: bool }
 //   z = { pos, vel (Welt, m/s), rot (Quaternion), dreh (lokal, rad/s: x=nicken, y=gieren, z=rollen),
@@ -121,6 +121,20 @@ export function erstelleSchiffSim(werte = SCHIFF) {
 
   zuruecksetzen();
   return { z, get werte() { return W; }, schritt, zuruecksetzen, setzeWerte, lage };
+}
+
+const NULL3 = { x: 0, y: 0, z: 0 };
+/**
+ * Zustand q (z aus schiff.js oder ein einfaches Objekt mit pos/vel/rot/dreh/hebel …) nach ziel (z einer ANDEREN Sim)
+ * kopieren — R24 für die Bahn-Vorhersage (src/sim/route.js). Fehlende Felder → Grundwerte. Legt keine Objekte an.
+ */
+export function kopiereZustand(ziel, q) {
+  ziel.pos.copy(q.pos); ziel.vel.copy(q.vel ?? NULL3); ziel.rot.copy(q.rot); ziel.dreh.copy(q.dreh ?? NULL3);
+  ziel.hebel = q.hebel ?? 0; ziel.daempfer = q.daempfer ?? true; ziel.nachbrenner = q.nachbrenner ?? 0;
+  ziel.schub.copy(q.schub ?? NULL3); ziel.drehSchub.copy(q.drehSchub ?? NULL3);
+  ziel.hp = q.hp ?? ziel.hp; ziel.zerstoert = !!q.zerstoert;
+  ziel.vorherPos.copy(ziel.pos); ziel.vorherRot.copy(ziel.rot);
+  return ziel;
 }
 
 const invLokal = new Quaternion();
