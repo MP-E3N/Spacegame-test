@@ -21,3 +21,7 @@
   abgesenkter Mitte, weil die Laufebene eben ist; Hängeschirme nur außerhalb des Bug-Sektors nach Sichtlinien-Rechnung.
   30 Draw-Calls, 49 Kleinteile, 5 Lichter. Lehre: vor Umbau Fingerabdruck ziehen und vergleichen; breite Doppel-Schirmfelder
   halbieren die Tafel im Bedien-Bild — vorher rechnen (Projektleitung baute dafür G = nah an die Tafel).
+- 2026-11-28 Runde 29 (Drehregler Navigator) — Knöpfe auf der schrägen Platte stünden 55° zur Rahmen-Ansicht und hinter dem
+  Steuerhorn → Reglerleiste VOR der Schirmebene (Achse = Schirmnormale). Leuchtende Marke ohne Extra-Draw-Call (2×1-Karte als map
+  UND emissiveMap). Schirmfeld nach unten verlängern kostet nichts, solange die Breite den Rahmen bestimmt. Lehre: Drehsinn mit
+  Gegenprobe der Gegenrichtung prüfen; CRLF-Testdateien → Edit statt Skript-Ersetzung.

@@ -3,21 +3,37 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 27 gepusht**, R28 lokal, 2026-11-28).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 29 gepusht**, 2026-11-28).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (21 Dateien, ~90 s).
 
-## HIER STEHEN GEBLIEBEN (2026-11-28, nach Runde 28)
-- **R27 gepusht (e57fbca). Runde 28 lokal committet, NICHT gepusht.** Nutzer testet selbst und schickt eine nummerierte Liste.
-- **Nutzer fragen:** (1) Klang: `spiel.ton.hoerprobe()` in der Brücke (≈ 53 s, jeder Klang einmal) — zu laut/leise, zu viel?
-  (2) Variante B „Gefechtsstand“ (F8 / Knopf oben rechts in der Brücke) besser als A „Hufeisen“? (3) Fadenkreuz + R/W am Tisch jetzt ok?
-  (4) Gradring zu hell? (5) Neigung/Flackern-Häufigkeit (offen aus R27).
-- **Turm-Zuweisung / Türme von Hand („manuell umschalten“): NICHT gebaut** — zweimal (R23, R27) vom Sicherheitsfilter abgebrochen;
-  in R28 nicht erneut versucht und dem Nutzer gesagt. Nicht ungefragt neu versuchen.
-- Offen (Soll/Kann): Prüfer-Durchsicht von Kurs-oben-Klickrechnung, Konsole, Ton-Verdrahtung; Funken/Rauch fallen in B durch die
-  Galerie; Holo-Tisch im Stromausfall; halb verdeckte fremde Tafel liegt ganz über dem Verdecker.
+## HIER STEHEN GEBLIEBEN (2026-11-28, nach Runde 29)
+- **Bis Runde 29 gepusht** (2026-11-28). Nutzer testet selbst und schickt eine nummerierte Liste.
+- **NUTZER-RÜCKMELDUNG TON (wichtig, nächste Ton-Runde):** „Der Sound hört sich wie ein Glockenspiel an — ich brauche echten
+  Sound, vor allem für den Alarm und die Einschläge auf der Panzerung.“ → Toningenieur: Alarm als echter Gefechtsalarm (Klaxon/
+  Hupe: rauer, obertonreicher Ton, Rechteck/Sägezahn + Verzerrung + Raumhall, statt Glocken-/Sinus-Terz), Einschläge als schwere
+  Metall-Treffer (tiefer Druckstoß + breitbandiges Rauschen/Krachen + metallische Resonanz/Nachhall der Panzerplatten, Trümmer-
+  Rieseln), allgemein weniger „tonal/musikalisch“, mehr Geräusch. Prüfen, ob synthetisch reicht — sonst den Nutzer um Freigabe
+  für lizenzfreie Tondateien (CC0) fragen (Downloads nur mit Freigabe, CLAUDE.md). Hörprobe: `spiel.ton.hoerprobe()`.
+- **Turm-Zuweisung / Türme von Hand: NICHT gebaut** — zweimal (R23, R27) vom Sicherheitsfilter abgebrochen; nicht ungefragt neu versuchen.
+- **Nutzer fragen:** Route am Tisch jetzt ok (Fadenkreuz startet auf der Tischmitte)? Drehregler am Navigator gut bedienbar
+  (5°/Rastung)? Variante A oder B? Gradring zu hell?
+- Offen (Soll/Kann): Prüfer-Durchsicht von Kurs-oben-Klickrechnung, Konsole, Ton-Verdrahtung, Reglern; in der Nah-Ansicht (G) sind
+  die Navigator-Knöpfe nicht im Bild; Funken/Rauch fallen in B durch die Galerie; Holo-Tisch im Stromausfall.
+
+## Runde 29 (2026-11-28, kleine Team-Runde)
+Protokoll `.claude/team/protokolle/2026-11-28-runde29.md`. **Gepusht.**
+1. **Route am Kapitänstisch** (R28b): Fadenkreuz startet nach dem Einsteigen auf der Tischmitte (vorher Bildmitte = Navigator-Pult →
+   erster Klick sprang weg und schaltete die Navigation aus); im Navigationsmodus keine Stationssprünge; `setPointerCapture` in
+   eingabe.js unter Zeigerfang abgefangen (war „FEHLER“-Meldung); Seitenverhältnis der Kamera robust.
+2. **Drehregler am Navigator** (Setbauer: Reglerleiste mit 3 Knöpfen unter den Fluglage-Feldern, beide Varianten · Schiffbauer:
+   Soll-/Vorschau-Marken + „SOLL/EINST“-Zeile · Projektleitung: `src/bruecke/regler.js`): **Rad** über dem Knopf 5° (Umschalt 1°),
+   **ziehen** 0,4°/px, **Rechtsklick** = zurück; nach 0,6 s Ruhe → `navigator.kurs { peilung, hoehe, rolle }` (Autopilot).
+   Sim: `navigator.rolle` (± 90°, optional; ≠ 0 → Autopilot regelt Rolle selbst, keine Kurvenneigung).
+- Testhilfe: `spiel.bruecke.test.zeiger().setze(x, y)` + `Object.defineProperty(document, 'pointerLockElement', { get: () => leinwand })`
+  = Zeigerfang im verdeckten Fenster vortäuschen.
 
 ## Runde 28 (2026-11-28, Team)
-Nutzerliste nach Test R27 (9 Punkte); Protokoll `.claude/team/protokolle/2026-11-28-runde28.md`. **Lokal committet, nicht gepusht.**
+Nutzerliste nach Test R27 (9 Punkte); Protokoll `.claude/team/protokolle/2026-11-28-runde28.md`. **Gepusht (22ca1f0).**
 **Neue Rolle Toningenieur** (`.claude/agents/toningenieur.md`, besitzt `src/ton/*`).
 1. **R/W am Tisch gingen nicht:** Fokus blieb im Durchsage-Feld (Tafeln bleiben seit R27 sichtbar) → Fokus nur in der bedienbaren
    Tafel. **Fadenkreuz:** jeder Klick am Posten fängt den Zeiger (vorher nur ein Klick ins 3D-Bild).

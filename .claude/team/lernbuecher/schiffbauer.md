@@ -66,3 +66,6 @@
   Zwei Formensprachen (Turm = Sockel + Rohr, neutral-hell; Treffer = Stern, auch als Brandfleck; × nur „Turm aus“), Einschlag-Ring
   in der Zentrale außerhalb der Prüfsumme. Fluglage: Silhouetten je Sicht einmal rastern (umriss.js), je Bild setTransform.
   Lehre: Unterscheidbarkeit über FORM, nicht Farbe; ohne Browser rolldown-IIFE + Edge headless --screenshot für Tafelbilder.
+- 2026-11-28 Runde 29 (Soll-Marken Fluglage) — neue Zeilen kosten Ringgröße → erst messen, welche Testgrenze kippt, dann Platz
+  gewinnen (Kopf 44→36). Soll- und Kurvenmarke gleiche Farbe → über Form/Größe unterscheiden. Edge-Harness braucht
+  <meta charset="utf-8"> (°, −, ◄).

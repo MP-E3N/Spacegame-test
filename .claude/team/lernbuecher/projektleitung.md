@@ -113,3 +113,8 @@
   oder Konflikt erwarten. Eigener Kommentar-Einschub zerschnitt eine Code-Zeile (// mitten in der Zeile) → nach JEDER Änderung
   vite build. TDZ-Falle: Startwert-Aufruf vor let-Deklaration (geist) → Startwerte direkt setzen. Variante per Neu-Laden
   umschalten (Rückfrage „Seite verlassen?“ per Flag aus, Brücke nach dem Laden wieder betreten).
+- 2026-11-28 Runde 29 (Route am Tisch, Drehregler) — „Route geht nicht“ zum zweiten Mal gemeldet: mit vorgetäuschtem Zeigerfang
+  (defineProperty pointerLockElement + test.zeiger().setze) nachgestellt → Fadenkreuz startete in der Bildmitte = Navigator-Pult,
+  erster Klick sprang weg; setPointerCapture wirft unter Fang (FEHLER-Meldung überdeckte „Neues Ziel“). Lehre: neue Bedienwege
+  IMMER auch mit vorgetäuschtem Fang durchspielen; Startlage von Zeigern bewusst setzen. Befehlsprüfung kennt jetzt optionale
+  Felder (pruefer.optional) — sonst bricht jedes neue Feld alte Befehle.
