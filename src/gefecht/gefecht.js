@@ -24,6 +24,7 @@ import { erstelleCic } from '../cic/cic.js';
 import { erstelleBruecke } from '../grafik/bruecke/raum.js';
 import { erstelleBrueckenAnsicht } from '../bruecke/bruecke.js';
 import { erstelleKonsole } from './konsole.js';
+import { erstelleTon } from '../ton/ton.js';
 
 const SCHRITT = 1 / 60;
 const LEER_BEFEHL = Object.freeze({});
@@ -72,8 +73,16 @@ const zentrale = gefecht.zentrale;
 const cic = erstelleCic({ gefecht, zentrale, flakBefehl, name: SCHIFFSNAME, sende: (b) => zentrale.befehl(b) });
 // R24: Tab = begehbare Brücke ↔ Außenansicht (Nutzer: „ein 3D-Raum, in dem die Stationen stehen, an die man laufen kann“).
 // Die CIC-Tafeln erscheinen dort einzeln am übernommenen Posten (cic.zeigePosten).
+// R28 Ton (Toningenieur): startet bei der ersten Geste (Autoplay-Regel); M = Ton an/aus
+const ton = erstelleTon();
+const tonStart = () => { ton.start(); removeEventListener('pointerdown', tonStart, true); removeEventListener('keydown', tonStart, true); };
+addEventListener('pointerdown', tonStart, true); addEventListener('keydown', tonStart, true);
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyM' || e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+  ton.stumm(!ton.istStumm); zeigeMeldung('Ton ' + (ton.istStumm ? 'AUS (M)' : 'AN (M)'));
+}, true);
 const raum = erstelleBruecke({ renderer: bild.renderer });
-const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung });
+const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung, ton });
 addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
 const waffen = () => zentrale.zustand.waffen;
 // R28 (Nutzer: „eine Konsole im HUD, damit ich ganz gezielt Gegner spawnen kann“) — Taste ^ oder Knopf
@@ -122,6 +131,8 @@ const lagePos = new THREE.Vector3(), lageRot = new THREE.Quaternion(), vl = new 
 let zeit = 0, rest = 0, zuletzt = performance.now(), gelesen = 0;
 const offen = { stopp: false, daempfer: false };
 const schrittBefehl = {};
+let schuesseImBild = 0, flakRate = 0;
+const tonLage = { flakRate: 0, alarm: 'gruen', schaden: 0, stromAus: false };
 let schadenImBild = 0, trefferImBild = 0, wrackGemeldet = false;
 
 function simSchritt(befehl) {
@@ -131,6 +142,7 @@ function simSchritt(befehl) {
   const r = gefecht.schritt(SCHRITT, schrittBefehl, flakBefehl);
   if (r.kollision?.schaden > 0) schadenImBild += r.kollision.schaden;
   trefferImBild += r.treffer;
+  schuesseImBild += flak.ereignisse.schuesse.length;
   if (offen.daempfer && sim.z.daempfer !== daempferVorher) zeigeMeldung(sim.z.daempfer ? 'Trägheitsdämpfer EIN' : 'Trägheitsdämpfer AUS — das Schiff treibt');
   offen.stopp = false; offen.daempfer = false;
   grafik.nachSchritt(flak);
@@ -193,12 +205,17 @@ function frame(jetzt) {
   }
   gefechtHud(dt);
   cic.aktualisiere(dt);
+  // Ton: Flak-Rate geglättet (Schüsse/s, ~150/s = alle Türme), Schaden = 1 − Mittel der Bereiche
+  if (dt > 0) { flakRate += (Math.min(1, schuesseImBild / dt / 150) - flakRate) * Math.min(1, dt * 3); schuesseImBild = 0; }
+  let zs = 0; for (const b of zentrale.zustand.bereiche) zs += b.zustand;
+  tonLage.flakRate = flakRate; tonLage.alarm = zentrale.zustand.alarm; tonLage.schaden = 1 - zs / zentrale.zustand.bereiche.length; tonLage.stromAus = !!raum.stromAus;
+  ton.aktualisiere(dt, tonLage);
   requestAnimationFrame(frame);
 }
 
 // ---------------- DEBUG / Testhilfen (Browser-Konsole) ----------------
 window.spiel = {
-  THREE, bild, gefecht, welt, sim, flak, angreifer, grafik, modell, kamera, flakBefehl, SCHRITT, cic, zentrale, bruecke, raum, konsole,
+  THREE, bild, gefecht, welt, sim, flak, angreifer, grafik, modell, kamera, flakBefehl, SCHRITT, cic, zentrale, bruecke, raum, konsole, ton,
   befehlErsatz: null,
   /** n ganze Bilder von Hand (verdecktes Pane: requestAnimationFrame läuft nicht). */
   bilder(n = 60, befehl = {}) {

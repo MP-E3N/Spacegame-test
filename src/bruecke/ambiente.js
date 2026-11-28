@@ -12,7 +12,7 @@
 const SPERRE = { flackern: 0.9, funken: 1.4, rauch: 5, stoerung: 0.6, stromausfall: 40 };
 const RUHE = { mittel: 34, min: 12 };        // s zwischen Ruhe-Ereignissen (Mittel einer Exponentialverteilung, Untergrenze)
 
-export function erstelleAmbiente({ raum, effekte, zentrale, zufall = Math.random }) {
+export function erstelleAmbiente({ raum, effekte, zentrale, ton = null, zufall = Math.random }) {
   const rnd = zufall;
   const gesperrt = { flackern: 0, funken: 0, rauch: 0, stoerung: 0, stromausfall: 0 };
   const zaehler = { flackern: 0, stromausfall: 0, funken: 0, rauch: 0, stoerung: 0 };
@@ -26,11 +26,12 @@ export function erstelleAmbiente({ raum, effekte, zentrale, zufall = Math.random
   function flackern(staerke, dauer) {
     if (!frei('flackern')) return false;
     if (raum.flackern) raum.flackern(staerke, dauer); else raum.stoerung?.(staerke * 0.5);
+    ton?.ereignis('flackern', staerke);
     sperre('flackern'); return true;
   }
   function stromausfall(dauer) {
     if (!frei('stromausfall') || !raum.stromausfall) return false;
-    raum.stromausfall(dauer); sperre('stromausfall'); gesperrt.flackern = dauer + 1.5; return true;
+    raum.stromausfall(dauer); sperre('stromausfall'); ton?.ereignis('stromausfall', dauer); gesperrt.flackern = dauer + 1.5; return true;
   }
   function funken(staerke, anker) {
     if (!frei('funken')) return false;

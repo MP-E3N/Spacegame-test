@@ -41,7 +41,17 @@ function blickWinkel(von, nach, aus) {
   return aus;
 }
 
-export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende, leinwand, meldung = () => {} }) {
+export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: sendeRoh, leinwand, meldung = () => {}, ton = null }) {
+  // R28 Ton: Befehle mit Klang quittieren (Wegpunkt, Priorität, Schalter) — nur, wenn angenommen
+  const ALARM_NR = { gruen: 0, gelb: 1, rot: 2 };
+  const sende = (b) => {
+    const r = sendeRoh(b);
+    if (ton && !(r && r.ok === false)) {
+      if (b.art === 'route') ton.ereignis('wegpunkt'); else if (b.art === 'zielVorgabe') ton.ereignis('prio');
+      else if (b.art === 'fahrt' || b.art === 'alarm') ton.ereignis('schalter');
+    }
+    return r;
+  };
   const kamera = new THREE.PerspectiveCamera(70, 1, 0.05, 80);
   kamera.rotation.order = 'YXZ';
   const passeAn = () => { kamera.aspect = (leinwand.clientWidth || innerWidth) / (leinwand.clientHeight || innerHeight); kamera.updateProjectionMatrix(); };
@@ -78,7 +88,13 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   let fov = 70, ruck = 0, schrittPhase = 0;
   const schirme = erstelleSchirme({ raum, gefecht, zentrale, sende, meldung });
   const tafeln = erstelleTafeln({ raum, cic });
-  const ambiente = erstelleAmbiente({ raum, effekte, zentrale });
+  const ambiente = erstelleAmbiente({ raum, effekte, zentrale, ton });
+  // Tafel-Knöpfe klicken hörbar (auch die am Fadenkreuz nachgestellten Klicks)
+  addEventListener('click', (e) => {
+    if (!aktiv || !ton) return;
+    const k = e.target?.closest?.('button'); if (!k) return;
+    if (k.closest('#tafel-ebene, #tisch-tafel')) ton.ereignis('knopf', 1);
+  }, true);
   // Knopf „ROUTE PLANEN“ auf dem Kapitänspult (R26) — gleiche Wirkung wie Taste R
   const navKnopf = document.createElement('button');
   navKnopf.type = 'button'; navKnopf.className = 'cic-knopf'; navKnopf.textContent = 'ROUTE PLANEN (R)';
@@ -110,7 +126,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const versatz = { gier: 0, nick: 0 };              // Umsehen am Posten
   const basis = { gier: 0, nick: 0 };                // Blick aufs Pult
   const glt = { t: 1, von: new THREE.Vector3(), nach: new THREE.Vector3(), vonG: 0, vonN: 0, nachG: 0, nachN: 0, danach: null };
-  const vel = new THREE.Vector2(), tasten = new Set();
+  const vel = new THREE.Vector2(), tasten = new Set(), fuss = new THREE.Vector3(), tonVor = new THREE.Vector3();
   let kandidat = null, zieht = false;
 
   // ---------- Bewegung mit Kollision (2D-Kästen) ----------
@@ -135,7 +151,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (frei(nx, pos.z)) pos.x = nx; else vel.x = 0;
     if (frei(pos.x, nz)) pos.z = nz; else vel.y = 0;
     // Schrittphase (R25, Nutzer: „beim Laufen ein leichtes Kamerawackeln“): 1,8 Schritte/s beim Gehen
+    const alt = Math.floor(schrittPhase / Math.PI);
     schrittPhase += Math.hypot(vel.x, vel.y) / TEMPO.gehen * 1.8 * Math.PI * dt;
+    if (ton && Math.floor(schrittPhase / Math.PI) !== alt) { fuss.set(pos.x, 0.05, pos.z); ton.ereignis('schritt', Math.min(1, 0.6 + 0.3 * Math.hypot(vel.x, vel.y) / TEMPO.gehen), fuss); }
   }
   const POSTEN_IDS = Object.keys(raum.posten), wTmp = { gier: 0, nick: 0 }; // fest — Befund Prüfer R24 (Soll 6)
   function sucheKandidat() {
@@ -197,6 +215,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       tafeln.zeige(tafelFuer());
       lagetisch.setzeEingabe(id === 'kapitaen' && kapAnsicht !== 2);
       meldung(STATIONEN[id] + ' übernommen');
+      ton?.ereignis('posten', 1, p.stand);
     });
   }
   /** R27 (Nutzer: „am Kapitänstisch per Hover-Klick schnell zu den Stationen springen“): vom Posten direkt zum nächsten. */
@@ -246,6 +265,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     posten = null; modus = 'laufen';
     tasten.clear();
     meldung(STATIONEN[id] + ' verlassen');
+    ton?.ereignis('aufstehen', 1, pos);
   }
 
   // ---------- Tasten (Einfang-Phase, siehe REGEL) ----------
@@ -473,6 +493,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   function umschalten() {
     aktiv = !aktiv;
     document.body.classList.toggle('in-bruecke', aktiv);
+    ton?.inBruecke(aktiv);
     if (aktiv) {
       dispatchEvent(new Event('blur')); // eingabe.js: gehaltene Flugtasten gelten als losgelassen
       if (modus === 'posten') { cic.zeigePosten(posten); tafeln.zeige(tafelFuer()); }
@@ -490,7 +511,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // ---------- Bild ----------
   function aktualisiere(dt, zeit) {
     if (!aktiv) return;
-    if (zentrale.zustand.alarm !== alarmAlt) { alarmAlt = zentrale.zustand.alarm; raum.setzeAlarm(alarmAlt); }
+    if (zentrale.zustand.alarm !== alarmAlt) { const erst = alarmAlt === ''; alarmAlt = zentrale.zustand.alarm; raum.setzeAlarm(alarmAlt); if (!erst) ton?.ereignis('alarm', ALARM_NR[alarmAlt] ?? 0); }
     raum.aktualisiere(zeit, dt);
     if (modus === 'laufen') laufe(dt);
     if (modus === 'gleiten') {
@@ -535,6 +556,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     // Befund Prüfer R25 (Soll 2): project() nutzt matrixWorldInverse — sonst hängen die Schilder ein Bild nach (beim Stoß sichtbar)
     kamera.updateMatrixWorld();
     tafeln.aktualisiere(kamera, true, dt);
+    if (ton) { kamera.getWorldDirection(tonVor); ton.setzeHoerer(kamera.position, tonVor, kamera.up); }
     effekte.aktualisiere(dt, kamera);
     ambiente.aktualisiere(dt);
     zeiger.aktualisiere();
@@ -574,6 +596,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       if (!aktiv || !(staerke > 0)) return;
       // R27: welche Effekte kommen, entscheidet die Regie (ambiente.js) — nicht mehr alles gleichzeitig
       const f = ambiente.treffer(staerke);
+      ton?.ereignis('treffer', staerke);
       ruck = Math.min(1, ruck + staerke * f); // Kann R25: Deckel = Protokollgrenze 4 cm / 1,2°
     },
     get lenktSelbst() { return aktiv && lenktSelbst(); },

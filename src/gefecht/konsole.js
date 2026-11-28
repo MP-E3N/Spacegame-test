@@ -34,7 +34,8 @@ export function erstelleKonsole({ gefecht, neustart = null, meldung = () => {} }
   }
   function umschalten(an = !offen) {
     offen = !!an; wurzel.classList.toggle('an', offen); knopf.classList.toggle('an', offen);
-    if (offen) { dispatchEvent(new Event('blur')); feld.focus(); setTimeout(() => feld.focus(), 0); // sofort: sonst gehen die ersten Tasten noch ans Spiel if (!log.childElementCount) HILFE.forEach((h) => schreibe(h, 'hilfe')); }
+    // Fokus sofort (sonst gehen die ersten Tasten noch ans Spiel) und nach dem Klick noch einmal
+    if (offen) { dispatchEvent(new Event('blur')); feld.focus(); setTimeout(() => feld.focus(), 0); if (!log.childElementCount) HILFE.forEach((h) => schreibe(h, 'hilfe')); }
     else feld.blur();
   }
   knopf.addEventListener('click', () => umschalten());
