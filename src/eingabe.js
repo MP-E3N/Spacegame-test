@@ -16,7 +16,8 @@ addEventListener('keyup', (e) => gedrueckt.delete(e.code));
 addEventListener('blur', () => { gedrueckt.clear(); ziehen = false; });
 addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || e.target?.id !== 'leinwand') return;
-  ziehen = true; e.target.setPointerCapture?.(e.pointerId); document.body.classList.add('zieht');
+  // R28: unter Zeigerfang (Brücke) wirft setPointerCapture InvalidStateError — das erschien als „FEHLER“ und überdeckte Meldungen
+  ziehen = true; try { e.target.setPointerCapture?.(e.pointerId); } catch { /* Zeigerfang aktiv: nicht nötig */ } document.body.classList.add('zieht');
 });
 addEventListener('pointerup', () => { ziehen = false; document.body.classList.remove('zieht'); });
 addEventListener('pointercancel', () => { ziehen = false; document.body.classList.remove('zieht'); });

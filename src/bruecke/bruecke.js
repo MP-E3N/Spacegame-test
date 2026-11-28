@@ -216,6 +216,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     tasten.clear(); vel.set(0, 0);
     // R27: Zeigerfang bleibt — am Posten wird das Fadenkreuz zum Mauszeiger (zeiger.js)
     zeiger.mitte();
+    // R28 (Nutzer: „vom Kapitänstisch kann ich keine Route planen“): die Bildmitte zeigt vom Kapitänsplatz aufs Navigator-Pult —
+    // ein erster Klick sprang dorthin. Darum das Fadenkreuz nach dem Einsteigen auf die Tischmitte setzen.
+    zeigerAufTisch = id === 'kapitaen';
     gleite(p.stand, p.blick, () => {
       modus = 'posten'; posten = id; pos.copy(p.stand);
       blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0;
@@ -362,7 +365,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // ---------- Zeiger (R27) + Sprung zu Stationen ----------
   const zeiger = erstelleZeiger({ leinwand, istAktiv: () => aktiv, imPosten: () => modus === 'posten', umsehen: () => umsehen, beiLeinwand });
   const sprungSchild = document.createElement('div'); sprungSchild.id = 'br-sprung'; document.body.append(sprungSchild);
-  let sprung = null;
+  let sprung = null, zeigerAufTisch = false;
+  const tischPunkt = new THREE.Vector3();
   function setzeSprung(id, x = 0, y = 0) {
     if (id !== sprung) {
       sprung = id;
@@ -419,6 +423,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   }
   function beiLeinwand(art, x, y, taste, mods) {
     if (!aktiv || modus !== 'posten') return false;
+    if (posten === 'kapitaen' && lagetisch.navModus) { if (sprung) setzeSprung(null); return false; } // R28: Planen hat Vorrang
     if (umsehen && art === 'bewegung') { setzeSprung(null); return false; }
     const w = trifft(x, y);
     if (art === 'bewegung') {
@@ -520,6 +525,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // ---------- Bild ----------
   function aktualisiere(dt, zeit) {
     if (!aktiv) return;
+    { const a = (leinwand.clientWidth || innerWidth) / (leinwand.clientHeight || innerHeight); if (Number.isFinite(a) && a > 0 && Math.abs(a - kamera.aspect) > 1e-4 || !Number.isFinite(kamera.aspect)) passeAn(); }
     if (zentrale.zustand.alarm !== alarmAlt) { const erst = alarmAlt === ''; alarmAlt = zentrale.zustand.alarm; raum.setzeAlarm(alarmAlt); if (!erst) ton?.ereignis('alarm', ALARM_NR[alarmAlt] ?? 0); }
     raum.aktualisiere(zeit, dt);
     if (modus === 'laufen') laufe(dt);
@@ -564,6 +570,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (Math.abs(neig) > 1e-4) { qNeig.setFromAxisAngle(LAENGS, -NEIG_ANTEIL * neig); kamera.quaternion.premultiply(qNeig); }
     // Befund Prüfer R25 (Soll 2): project() nutzt matrixWorldInverse — sonst hängen die Schilder ein Bild nach (beim Stoß sichtbar)
     kamera.updateMatrixWorld();
+    if (zeigerAufTisch && modus === 'posten') {
+      zeigerAufTisch = false;
+      tischPunkt.set(T.mitte.x, holoY, T.mitte.z).project(kamera);
+      if (Math.abs(tischPunkt.x) < 1 && Math.abs(tischPunkt.y) < 1) zeiger.setze((tischPunkt.x + 1) / 2 * innerWidth, (1 - tischPunkt.y) / 2 * innerHeight);
+    }
     tafeln.aktualisiere(kamera, true, dt);
     if (ton) { kamera.getWorldDirection(tonVor); ton.setzeHoerer(kamera.position, tonVor, kamera.up); }
     effekte.aktualisiere(dt, kamera);
@@ -615,6 +626,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       geheZu(id) { const p = raum.posten[id]; pos.set(p.stand.x, AUGE, p.stand.z); blickWinkel(pos, p.blick, kopf); return id; },
       uebernehme, stehAuf, get pos() { return pos.clone(); }, get kopf() { return { ...kopf }; }, versatz,
       setzeUmsehen(an) { umsehen = !!an; },
+      zeiger: () => zeiger, // R28: Fadenkreuz-Lage setzen (zeiger.setze(x, y)) für Tests mit vorgetäuschtem Fang
       taste(code, art = 'keydown') { taste({ type: art, code, key: code === 'Escape' ? 'Escape' : code, target: document.body, repeat: false, preventDefault() {}, stopImmediatePropagation() {} }); },
     },
   };
