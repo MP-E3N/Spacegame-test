@@ -1,7 +1,7 @@
 // ZWECK: Treffer-Effekte in der begehbaren Brücke (R25, Nutzerwunsch 5): Funkenschauer (glühende Streifen mit Schwerkraft,
 //        Abprall am Boden) und Rauchschwaden (weich, dunkelgrau, wenig deckend, steigen, wachsen, sammeln sich unter der Decke).
 // LIEFERT: erstelleBrueckenEffekte({ szene, funken, rauch, grenze?, zufall? }) →
-//          { treffer(staerke 0..1), aktualisiere(dt, kamera), zaehler: { funken, rauch }, bildhoehe(px), entsorge(), netze }
+//          { treffer(staerke 0..1, { funken = true, rauch = true, anker } = {}), aktualisiere(dt, kamera), zaehler: { funken, rauch }, bildhoehe(px), entsorge(), netze }
 //          · funken: [{ pos: Vector3, normal: Vector3 }] (normal = aus der Fläche heraus), rauch: [{ pos: Vector3, normal? }]
 //          · grenze (optional): { minX, maxX, minZ, maxZ, decke } — Wände/Decke für Abprall und Rauchdecke
 //            (z. B. raum.begehbar.grenze + decke); ohne grenze nur Boden y = 0 und Decke 3,7 m.
@@ -269,12 +269,26 @@ export function erstelleBrueckenEffekte({ szene, funken = [], rauch = [], grenze
     rA[i] = 0.22 + 0.2 * s; rSaat[i] = rnd(); rAn[i] = 1;
   }
 
-  /** Treffer-Stoß: Stärke 0..1 (Projektleitung: min(1, schaden / 45)). Mehrere Stöße überlagern sich. */
-  function treffer(staerke) {
+  /** Nächster Rauch-Anker zum Punkt p (für anker-begrenzte Treffer: Rauch an derselben Stelle wie die Funken). */
+  function naechsterRauch(p) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < rauch.length; i++) { const d = rauch[i].pos.distanceToSquared(p); if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
+  /**
+   * Treffer-Stoß: Stärke 0..1 (Projektleitung: min(1, schaden / 45)). Mehrere Stöße überlagern sich.
+   * Optionen (R27, Ambiente-Regisseur): funken/rauch = false schaltet die Art ab; anker = Höchstzahl Orte je Art
+   * (1 = eine Stelle: der Rauch steigt dann am Rauch-Anker, der dem Funken-Ort am nächsten liegt). Ohne Optionen wie R25.
+   */
+  function treffer(staerke, { funken: mitFunken = true, rauch: mitRauch = true, anker } = {}) {
     const s = klemme(Number(staerke) || 0, 0, 1);
     if (s <= 0) return;
-    if (funken.length) {
-      const n = waehle(fIdx, STAERKE.ankerFunken(s));
+    const hoechst = Number.isFinite(anker) ? Math.max(0, Math.floor(anker)) : Infinity;
+    if (hoechst === 0) return;
+    let ersterFunke = -1;
+    if (funken.length && mitFunken) {
+      const n = waehle(fIdx, Math.min(STAERKE.ankerFunken(s), hoechst));
+      ersterFunke = fIdx[0];
       const jeAnker = STAERKE.funkenJeAnker(s), dauer = STAERKE.funkenDauer(s);
       for (let k = 0; k < n; k++) {
         const a = fIdx[k];
@@ -285,17 +299,20 @@ export function erstelleBrueckenEffekte({ szene, funken = [], rauch = [], grenze
         qfAnker[q] = a; qfRest[q] = dauer; qfRate[q] = (jeAnker - sofort) / dauer; qfTopf[q] = 0; qfS[q] = s;
       }
     }
-    if (rauch.length && s > STAERKE.rauchAb) {
-      const n = waehle(rIdx, STAERKE.ankerRauch(s));
+    const rauchAn = rauch.length && mitRauch && s > STAERKE.rauchAb;
+    if (rauchAn) {
+      const eineStelle = hoechst === 1 && ersterFunke >= 0;
+      const n = eineStelle ? 1 : waehle(rIdx, Math.min(STAERKE.ankerRauch(s), hoechst));
       const jeAnker = STAERKE.rauchJeAnker(s), dauer = STAERKE.rauchDauer(s);
       for (let k = 0; k < n; k++) {
-        const a = rIdx[k];
+        const a = eineStelle ? naechsterRauch(funken[ersterFunke].pos) : rIdx[k];
         neuerRauch(a, s, 0);
         const q = qrRing; qrRing = (qrRing + 1) % MAX_QUELLEN;
         qrAnker[q] = a; qrRest[q] = dauer; qrRate[q] = (jeAnker - 1) / dauer; qrTopf[q] = 0; qrS[q] = s; qrZeit[q] = 0;
       }
     }
-    fNetz.visible = true; rNetz.visible = rNetz.visible || s > STAERKE.rauchAb;
+    if (mitFunken) fNetz.visible = true; // wie R25 (aktualisiere korrigiert auf die echte Zahl)
+    rNetz.visible = rNetz.visible || !!rauchAn;
   }
 
   const zaehler = { funken: 0, rauch: 0 };

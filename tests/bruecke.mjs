@@ -12,6 +12,10 @@
 //   7) Schirme: Bildseite zum Bediener, Bild oben = oben, Sichtlinie frei; Übersicht ≥ 4,5 × 2,5 m, Unterkante über
 //      Kopfhöhe, Mitte + 4 Ecken frei vom Kapitän (gebeugt, Draufsicht) und vom Eingang; Holo nicht verdeckt.
 //   8) Funken/Rauch-Anker liegen auf Oberflächen.
+//   R27 (Schnittstelle B): 9) Lageschirme waffen/technik (Format, Größe, gleiche Neigung/Höhe wie der Hauptschirm,
+//      innerhalb der Wangen, beide zusammen im Bild vom Stand und gebeugt), 10) huelle enthält Pult + Schirme,
+//      verdecker gegen Raycaster (Kapitän gebeugt + Ring), 11) Ambiente: stoerung = Teilmenge, flackern = eine Gruppe,
+//      stromausfall (Notlicht rot, Schirme gedimmt, Anlauf versetzt) — alles kehrt auf die Grundwerte zurück.
 //   Jede Gegenprobe füttert die Prüfung mit absichtlich falschen Daten und MUSS anschlagen.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import * as THREE from 'three';
@@ -30,8 +34,10 @@ const zeile = (groesse, ziel, wert, ok, hart = true) => {
 const f2 = (v) => v.toArray().map((x) => x.toFixed(2)).join(' ');
 const grad = (r) => (r * 180 / Math.PI).toFixed(0) + '°';
 
+/** Fester Zufall (LCG) → reproduzierbare Gruppenwahl. */
+const lcg = (saat) => () => ((saat = (Math.imul(saat, 1664525) + 1013904223) >>> 0) / 4294967296);
 const t0 = performance.now();
-const B = M.erstelleBruecke({});
+const B = M.erstelleBruecke({ zufall: lcg(27) });
 const bauMs = performance.now() - t0;
 
 // ---------------- 1) Form ----------------
@@ -57,8 +63,29 @@ const KR = B.kapitaenRing;
 if (!KR?.mitte?.isVector3 || !(KR.radius > 0) || !(KR.winkelMax > KR.winkelMin)) formFehler.push('kapitaenRing unvollständig');
 if (typeof B.stoerung !== 'function') formFehler.push('stoerung keine Funktion');
 zeile('Rückgabe nach Protokoll D/D\'', 'vollständig', formFehler.length ? formFehler.join('; ') : 'ok', !formFehler.length);
-const schirmMats = new Set([...POSTEN.map((p) => B.posten[p].schirm.material), B.uebersicht.material]);
-zeile('Jeder Schirm eigenes Material (map einzeln setzbar)', '5', schirmMats.size, schirmMats.size === 5);
+// R27 Schnittstelle B
+const LAGE = ['waffen', 'technik'];
+const bFehler = [];
+for (const p of LAGE) {
+  const s = B.posten[p]?.lage;
+  if (!istSchirm(s)) bFehler.push(p + '.lage keine Plane mit MeshBasicMaterial + Karte');
+  else if (s.parent !== B.szene) bFehler.push(p + '.lage nicht in der Szene');
+  else if (s === B.posten[p].schirm || s.material === B.posten[p].schirm.material) bFehler.push(p + '.lage = Hauptschirm');
+}
+for (const p of POSTEN) {
+  if (!B.posten[p].huelle?.isBox3 || B.posten[p].huelle.isEmpty()) bFehler.push(p + '.huelle keine Box3');
+  const f = B.posten[p].schirmfeld;
+  if (!f?.mitte?.isVector3 || !f?.normal?.isVector3 || !(f.breite > 0) || !(f.hoehe > 0)) bFehler.push(p + '.schirmfeld unvollständig');
+}
+if (!Array.isArray(B.verdecker) || B.verdecker.length < 10 || !B.verdecker.every((b) => b?.isBox3 && !b.isEmpty())) bFehler.push('verdecker keine Liste ≥ 10 Box3');
+else for (const p of POSTEN) if (!B.verdecker.includes(B.posten[p].huelle)) bFehler.push('verdecker ohne ' + p + '.huelle');
+for (const k of ['flackern', 'stromausfall']) if (typeof B[k] !== 'function') bFehler.push(k + ' keine Funktion');
+if (B.schirmHell !== 1) bFehler.push('schirmHell ' + B.schirmHell + ' ≠ 1 in Ruhe');
+if (B.stromAus !== false) bFehler.push('stromAus in Ruhe nicht false');
+if (B.gruppen?.length !== 5) bFehler.push('gruppen ≠ 5');
+zeile('R27 B: lage-Schirme, huelle, schirmfeld, verdecker, flackern/stromausfall/schirmHell/stromAus', 'vollständig', bFehler.length ? bFehler.join('; ') : `ok · ${B.verdecker.length} Verdecker · Gruppen ${B.gruppen.join('/')}`, !bFehler.length);
+const schirmMats = new Set([...POSTEN.map((p) => B.posten[p].schirm.material), ...LAGE.map((p) => B.posten[p].lage.material), B.uebersicht.material]);
+zeile('Jeder Schirm eigenes Material (map einzeln setzbar)', '7', schirmMats.size, schirmMats.size === 7);
 
 // ---------------- 2) Leistung ----------------
 const zaehle = () => {
@@ -75,7 +102,7 @@ const zaehle = () => {
   return { dc, dreiecke, objekte, lichter: lichter.sort().join(',') };
 };
 const z0 = zaehle();
-zeile('Draw-Calls (ohne Holo, keine Schatten)', '≤ 40', z0.dc, z0.dc <= 40);
+zeile('Draw-Calls (ohne Holo, keine Schatten; R26: 24)', '≤ 40', z0.dc, z0.dc <= 40);
 zeile('Dreiecke (Instanzen mitgezählt)', '≤ 60 000', z0.dreiecke, z0.dreiecke <= 60000, false);
 zeile('Bauzeit erstelleBruecke (node, ohne Umgebung)', '< 1500 ms', bauMs.toFixed(0) + ' ms', bauMs < 1500, false);
 zeile('Lichter', '1 Halbkugel + 4 Punkt, ohne Schatten', z0.lichter,
@@ -123,20 +150,96 @@ zeile('Rechenzeit aktualisiere', '< 0,05 ms', msJe.toFixed(4) + ' ms', msJe < 0.
 
 // ---------------- 5) Störung ----------------
 B.setzeAlarm('gruen'); schritt(240);
-const raumLicht = B.lichter.filter((l) => l.isPointLight)[1];
-const messe = (s) => { let lo = Infinity, hi = -Infinity, bandLo = Infinity; for (let i = 0; i < s * 60; i++) { schritt(); lo = Math.min(lo, raumLicht.intensity); hi = Math.max(hi, raumLicht.intensity); bandLo = Math.min(bandLo, band.color.g); } return { lo, hi, bandLo }; };
-const ruhe = messe(0.5);
-B.stoerung(0); const nullStoss = messe(0.5);
-B.stoerung(1); const stoss = messe(0.5);
-schritt(240); const danach = messe(0.5);
+// Je Leuchtgruppe ein Messwert: 0–2 Raumlicht, 3 Tischlicht, 4 Band (grün-Anteil) — R27: Störung = Teilmenge
+const punktLichter = B.lichter.filter((l) => l.isPointLight); // [tisch, backbord, steuerbord, heck]
+const gruppenWert = (g) => (g < 3 ? punktLichter[g + 1].intensity : g === 3 ? punktLichter[0].intensity : band.color.g);
+const NG = B.gruppen.length;
+/** s Sekunden laufen; je Gruppe min/max der Werte. */
+const messeG = (s) => {
+  const lo = new Array(NG).fill(Infinity), hi = new Array(NG).fill(-Infinity);
+  for (let i = 0; i < s * 60; i++) { schritt(); for (let g = 0; g < NG; g++) { const v = gruppenWert(g); lo[g] = Math.min(lo[g], v); hi[g] = Math.max(hi[g], v); } }
+  return { lo, hi };
+};
+const ruheG = messeG(0.5);
+const anteil = (m, g, w = 'lo') => m[w][g] / ruheG.hi[g];
+const eingebrochen = (m) => [...Array(NG).keys()].filter((g) => anteil(m, g) < 0.5);
+const ruhig = (m, tol = 0.995) => [...Array(NG).keys()].filter((g) => anteil(m, g) >= tol);
+B.stoerung(0); const nullStoss = messeG(0.5);
+const nStoss = B.stoerung(1); const stoss = messeG(0.5);
+schritt(240); const danach = messeG(0.5);
+const nKlein = B.stoerung(0.1); const klein = messeG(0.5); schritt(240);
 for (let i = 0; i < 8; i++) B.stoerung(1);
 const gedeckelt = B.alarm.stoer;
 pruefeHdr('Störung');
-zeile('Störung: Licht bricht ein (0,5 s nach stoerung(1))', 'min < 50 % · Band min < 50 %', `${(stoss.lo / ruhe.hi * 100).toFixed(0)} % · Band ${(stoss.bandLo / ruhe.bandLo * 100).toFixed(0)} %`,
-  stoss.lo < ruhe.hi * 0.5 && stoss.bandLo < ruhe.bandLo * 0.5);
-zeile('Störung: erholt nach 4 s · ohne Stoß ruhig', '±2 % · ±0,5 %', `${(danach.lo / ruhe.hi * 100).toFixed(1)} % · ${(nullStoss.lo / ruhe.hi * 100).toFixed(1)} %`,
-  danach.lo >= ruhe.hi * 0.98 && nullStoss.lo >= ruhe.hi * 0.995);
+const pz = (m) => [...Array(NG).keys()].map((g) => (anteil(m, g) * 100).toFixed(0)).join('/');
+zeile('Störung(1): Teilmenge bricht ein (0,5 s), Rest ruhig — Gruppen ' + B.gruppen.join('/'), '3–4 < 50 % · ≥ 1 ≥ 99,5 %',
+  `${pz(stoss)} % (${eingebrochen(stoss).length} von ${NG}, gemeldet ${nStoss})`, eingebrochen(stoss).length >= 3 && ruhig(stoss).length >= 1 && nStoss === NG - 1);
+zeile('Störung(0,1): genau eine Gruppe', '1 betroffen · 4 ruhig', `${[...Array(NG).keys()].map((g) => (anteil(klein, g) * 100).toFixed(0)).join('/')} % (gemeldet ${nKlein})`,
+  nKlein === 1 && ruhig(klein).length === NG - 1);
+zeile('Störung: erholt nach 4 s · ohne Stoß ruhig', 'alle ±2 % · ±0,5 %', `min ${Math.min(...[...Array(NG).keys()].map((g) => anteil(danach, g) * 100)).toFixed(1)} % · ${Math.min(...[...Array(NG).keys()].map((g) => anteil(nullStoss, g) * 100)).toFixed(1)} %`,
+  [...Array(NG).keys()].every((g) => anteil(danach, g) >= 0.98 && anteil(nullStoss, g) >= 0.995));
 zeile('Störung: 8 Stöße addieren gedeckelt', '≤ 1', gedeckelt.toFixed(2), gedeckelt <= 1 && gedeckelt > 0.9);
+schritt(300);
+
+// ---------------- 11) Ambiente: flackern + stromausfall (R27) ----------------
+{
+  // flackern: nur die genannte Gruppe, danach genau zurück
+  const gH = B.flackern(1, 0.6, 'heck');
+  const fl = messeG(0.6); const flDanach = messeG(0.3);
+  const nurHeck = eingebrochen(fl).join(',') === String(gH) && ruhig(fl).length === NG - 1;
+  zeile('flackern(1, 0,6 s, \'heck\'): nur diese Gruppe, danach zurück', 'Heck < 50 %, Rest ±0,5 % · danach ±0,5 %',
+    `${pz(fl)} % · danach min ${Math.min(...[...Array(NG).keys()].map((g) => anteil(flDanach, g) * 100)).toFixed(1)} %`,
+    gH === 2 && nurHeck && ruhig(flDanach).length === NG);
+  const zuf = new Set(); for (let i = 0; i < 30; i++) zuf.add(B.flackern(0.3, 0.05));
+  const ungueltig = [B.flackern(1, 1, 'xyz'), B.flackern(0, 1), B.flackern(1, 0), B.flackern(1, 1, 7)];
+  schritt(30);
+  zeile('flackern ohne Gruppe: zufällig verteilt · ungültig → −1', '≥ 3 Gruppen · 4× −1', `${[...zuf].sort().join(',')} · ${ungueltig.join(',')}`,
+    zuf.size >= 3 && [...zuf].every((g) => g >= 0 && g < NG) && ungueltig.every((g) => g === -1));
+
+  // stromausfall: PL-Farbe 1,15 auf einem Schirm simulieren (schirme.js) → muss genau zurückkommen
+  const S = B.posten.waffen.lage.material, H0 = B.posten.navigator.schirm.material;
+  S.color.setRGB(1.15, 1.15, 1.15);
+  const himmel = B.lichter.find((l) => l.isHemisphereLight);
+  const ruheHimmel = { r: himmel.color.r, g: himmel.color.g, I: himmel.intensity };
+  const tafel = B.szene.getObjectByName('raum:tafel').material, tafel0 = tafel.emissiveIntensity;
+  const DAUER = 1.5;
+  B.stromausfall(DAUER);
+  const imAus = { an: B.stromAus }; schritt(30);
+  Object.assign(imAus, { werte: [...Array(NG).keys()].map((g) => gruppenWert(g) / ruheG.hi[g]), hell: B.schirmHell, s: S.color.r, h0: H0.color.r, hr: himmel.color.r, hg: himmel.color.g, hI: himmel.intensity, tafel: tafel.emissiveIntensity / tafel0 });
+  schritt(Math.round((DAUER - 0.5) * 60) + 1); // Ausfall vorbei → Anlauf
+  // Anlauf: je Gruppe Zeitpunkt, ab dem sie dauerhaft ≥ 90 % ist; Schaltwechsel zählen
+  const fest = new Array(NG).fill(0), wechsel = new Array(NG).fill(0), war = new Array(NG).fill(false);
+  let hellFest = 0, hellMin = 1;
+  for (let i = 0; i < 90; i++) {
+    schritt();
+    for (let g = 0; g < NG; g++) { const v = gruppenWert(g) / ruheG.hi[g], an = v >= 0.4; if (an !== war[g]) { wechsel[g]++; war[g] = an; } if (v < 0.9) fest[g] = (i + 1) / 60; }
+    if (B.schirmHell < 1) hellFest = (i + 1) / 60;
+    hellMin = Math.min(hellMin, B.schirmHell);
+  }
+  const spanne = Math.max(...fest) - Math.min(...fest);
+  const nachher = { werte: [...Array(NG).keys()].map((g) => gruppenWert(g) / ruheG.hi[g]), hell: B.schirmHell, s: S.color.r, h0: H0.color.r, an: B.stromAus, hr: himmel.color.r, hI: himmel.intensity, tafel: tafel.emissiveIntensity / tafel0 };
+  pruefeHdr('Stromausfall');
+  zeile('stromausfall(1,5 s) nach 0,5 s: Gruppen · Schirme · Tafel', '≤ 5 % · schirmHell ≤ 0,2, Farbe × hell · ≤ 0,2',
+    `${imAus.werte.map((v) => (v * 100).toFixed(1)).join('/')} % · ${imAus.hell.toFixed(2)} (1,15 → ${imAus.s.toFixed(3)}, 1,0 → ${imAus.h0.toFixed(3)}) · ${imAus.tafel.toFixed(2)}`,
+    imAus.an && imAus.werte.every((v) => v <= 0.05) && imAus.hell <= 0.2 && Math.abs(imAus.s - 1.15 * imAus.hell) < 1e-4 && Math.abs(imAus.h0 - imAus.hell) < 1e-4 && imAus.tafel <= 0.2);
+  zeile('stromausfall: Notlicht (Halbkugel) rot, nicht schwarz', 'r > 4·g · I ≥ 0,3', `r ${imAus.hr.toFixed(2)} g ${imAus.hg.toFixed(3)} · I ${imAus.hI.toFixed(2)} (Ruhe r ${ruheHimmel.r.toFixed(2)} g ${ruheHimmel.g.toFixed(2)} I ${ruheHimmel.I.toFixed(2)})`,
+    imAus.hr > 4 * imAus.hg && imAus.hI >= 0.3);
+  zeile('Wiederanlauf: gruppenweise versetzt, flackernd · Schirme flackern mit', 'Spanne ≥ 0,1 s · ≥ 1 Gruppe ≥ 3 Wechsel · Schirm < 1 im Anlauf',
+    `fest ${fest.map((t) => t.toFixed(2)).join('/')} s (Spanne ${spanne.toFixed(2)}) · Wechsel ${wechsel.join('/')} · Schirm bis ${hellFest.toFixed(2)} s, min ${hellMin.toFixed(2)}`,
+    spanne >= 0.1 && wechsel.some((w) => w >= 3) && hellFest > 0);
+  zeile('Nach Ausfall + 1,5 s: alles auf Grundwert, Farbe genau zurück', '±0,5 % · schirmHell 1 · 1,15/1,0 · stromAus false',
+    `${nachher.werte.map((v) => (v * 100).toFixed(1)).join('/')} % · ${nachher.hell} · ${nachher.s}/${nachher.h0} · Himmel r ${nachher.hr.toFixed(2)} I ${nachher.hI.toFixed(2)} · ${nachher.an}`,
+    nachher.werte.every((v) => v >= 0.995 && v <= 1.005) && nachher.hell === 1 && Math.abs(nachher.s - 1.15) < 1e-6 && Math.abs(nachher.h0 - 1) < 1e-6
+      && !nachher.an && Math.abs(nachher.hr - ruheHimmel.r) < 1e-3 && Math.abs(nachher.hI - ruheHimmel.I) < 1e-3 && Math.abs(nachher.tafel - 1) < 1e-6);
+  S.color.setRGB(1, 1, 1);
+  // Gegenprobe: ohne Aufruf bleibt alles hell (kein Dauer-Dunkel durch Reste)
+  const leer = messeG(2);
+  zeile('Gegenprobe: 2 s ohne Ambiente-Aufruf', 'alle ±0,5 %, schirmHell 1', `min ${Math.min(...[...Array(NG).keys()].map((g) => anteil(leer, g) * 100)).toFixed(1)} % · ${B.schirmHell}`, ruhig(leer).length === NG && B.schirmHell === 1);
+  // Dauerbetrieb: 60 s mit zufälligem Ambiente → keine neuen Objekte, Zeit je Bild
+  const tD = performance.now();
+  for (let i = 0; i < 3600; i++) { if (i % 97 === 0) B.flackern(0.7, 0.4); if (i % 211 === 0) B.stoerung(0.6); if (i === 1200) B.stromausfall(1); schritt(); }
+  zeile('Rechenzeit aktualisiere mit Ambiente (60 s)', '< 0,05 ms', ((performance.now() - tD) / 3600).toFixed(4) + ' ms', (performance.now() - tD) / 3600 < 0.05, false);
+}
 schritt(300);
 zeile('HDR-Deckel (Lichter, Basis-Farben, Leuchtkarten)', '≤ 30', hdrFehler.length ? hdrFehler.join('; ') : 'ok', !hdrFehler.length);
 const z1 = zaehle();
@@ -305,6 +408,100 @@ ziele.push(kiste);
 const vg = sichtAuf(auge.gebeugt, uPunkte.mitte, U);
 ziele.pop();
 zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'frei');
+
+// ---------------- 9) Lageschirme (R27) ----------------
+{
+  const text = [], fehl = [];
+  for (const p of LAGE) {
+    const P = B.posten[p], H = P.schirm, S = P.lage, g = S.geometry.parameters, gh = H.geometry.parameters;
+    const l = lageText(S, P.stand), v = sicht(P.stand, S);
+    const nH = new THREE.Vector3(0, 0, 1).transformDirection(H.matrixWorld), nS = new THREE.Vector3(0, 0, 1).transformDirection(S.matrixWorld);
+    const r = new THREE.Vector3(1, 0, 0).transformDirection(H.matrixWorld);
+    const mH = H.getWorldPosition(new THREE.Vector3()), mS = S.getWorldPosition(new THREE.Vector3()), f = P.schirmfeld;
+    const abstand = Math.abs(r.dot(mS.clone().sub(mH))), luecke = abstand - (g.width + gh.width) / 2 - 0.06;
+    const aussen = Math.max(Math.abs(r.dot(mS.clone().sub(f.mitte))) + g.width / 2, Math.abs(r.dot(mH.clone().sub(f.mitte))) + gh.width / 2) + 0.03;
+    const format = g.width / g.height, okF = p === 'waffen' ? Math.abs(format - 4 / 3) < 0.05 && g.width >= 0.6 : format >= 16 / 9 - 0.01 && format <= 2.01 && g.width >= 0.7;
+    const gleich = nH.dot(nS) > 0.9999 && Math.abs(mH.y - mS.y) < 0.001;
+    text.push(`${p} ${g.width.toFixed(2)}×${g.height.toFixed(2)} (${format.toFixed(2)}:1) Normale·Blick ${l.zumBediener.toFixed(2)} ${v} · Neigung gleich ${gleich ? 'ja' : 'NEIN'} · Rahmenlücke ${(luecke * 100).toFixed(0)} cm · außen ${aussen.toFixed(3)} m`);
+    if (!okF || !gleich || l.zumBediener < 0.7 || !l.obenOk || v !== 'frei' || luecke < 0.02 || aussen > 1.1) fehl.push(p);
+  }
+  zeile('Lageschirme: Format, gleiche Neigung/Höhe wie Haupt, Sicht frei, Rahmen nicht über den Wangen (≤ 1,10)', 'Waffen 4:3 ≥ 0,6 · Technik 16:9–2:1 ≥ 0,7', text.join(' | '), !fehl.length);
+  // Bildanteil beider Schirme (mit Rahmen): vom Stand und gebeugt (Abstand wie tafeln.rahmen: 88 % × 86 % füllen)
+  const kam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 50);
+  const ecken = (m, w, h) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => new THREE.Vector3(a * (w / 2 + 0.03), b * (h / 2 + 0.03), 0).applyMatrix4(m.matrixWorld));
+  const anteilVon = (auge, ziel, punkte) => {
+    kam.position.copy(auge); kam.lookAt(ziel); kam.updateMatrixWorld(); kam.updateProjectionMatrix();
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const q of punkte) { const n = q.clone().project(kam); x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); }
+    return { b: (x1 - x0) / 2, h: (y1 - y0) / 2, drin: x0 >= -1 && x1 <= 1 && y0 >= -1 && y1 <= 1 };
+  };
+  const tv = Math.tan(35 * Math.PI / 180), th = tv * 16 / 9;
+  const bild = [], bFehl = [];
+  for (const p of ['navigator', ...LAGE]) {
+    const P = B.posten[p], f = P.schirmfeld, gh = P.schirm.geometry.parameters;
+    const pts = [...ecken(P.schirm, gh.width, gh.height)];
+    if (P.lage) { const g = P.lage.geometry.parameters; pts.push(...ecken(P.lage, g.width, g.height)); }
+    const st = anteilVon(P.stand, f.mitte, pts);
+    const d = Math.max((f.breite / 2 / 0.88) / th, (f.hoehe / 2 / 0.86) / tv);
+    const aug = f.mitte.clone().addScaledVector(f.normal, d);
+    const ge = anteilVon(aug, f.mitte, pts);
+    // Lage des gebeugten Auges zur Pultfront (Stand = 0,6 m vor der Front, waagrecht)
+    const vor = new THREE.Vector3(f.normal.x, 0, f.normal.z).normalize(), front = P.stand.clone().addScaledVector(vor, -0.6);
+    const vorFront = vor.dot(aug.clone().sub(front));
+    const frei = [P.schirm, P.lage].filter(Boolean).every((s) => sicht(aug, s) === 'frei');
+    bild.push(`${p}: Stand ${(st.b * 100).toFixed(0)} × ${(st.h * 100).toFixed(0)} %${st.drin ? '' : ' RAUS'} · gebeugt d ${d.toFixed(2)} m, Auge y ${aug.y.toFixed(2)}, ${vorFront >= 0 ? vorFront.toFixed(2) + ' m vor' : (-vorFront).toFixed(2) + ' m über'} der Front, ${(ge.b * 100).toFixed(0)} × ${(ge.h * 100).toFixed(0)} %${frei ? '' : ' VERDECKT'}`);
+    if (!st.drin || !ge.drin || !frei || aug.y < 1.3 || aug.y > 2.1 || vorFront < -0.45) bFehl.push(p);
+  }
+  zeile('Haupt + Lage zusammen im Bild (70°, 16:9): vom Stand · gebeugt (Feld 88 × 86 %)', 'ganz drin · Auge 1,3–2,1 m, ≤ 0,45 m über der Front', bild.join(' | '), !bFehl.length);
+}
+
+// ---------------- 10) Hüllen + Verdecker (R27) ----------------
+{
+  const eckenVon = (s) => { const g = s.geometry.parameters; return [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([a, b]) => new THREE.Vector3(a * g.width / 2, b * g.height / 2, 0).applyMatrix4(s.matrixWorld)); };
+  const hFehl = [], hText = [];
+  for (const p of POSTEN) {
+    const P = B.posten[p], hb = P.huelle;
+    const drin = [P.schirm, P.lage].filter(Boolean).every((s) => eckenVon(s).every((q) => hb.containsPoint(q)));
+    const standDraussen = !hb.containsPoint(P.stand);
+    const gr = hb.getSize(new THREE.Vector3());
+    hText.push(`${p} ${gr.x.toFixed(2)}×${gr.y.toFixed(2)}×${gr.z.toFixed(2)} (y ${hb.min.y.toFixed(2)}–${hb.max.y.toFixed(2)})`);
+    if (!drin || !standDraussen || hb.min.y > 0.001) hFehl.push(p);
+  }
+  zeile('huelle: Schirme (Ecken + Mitte) drin, Boden bis Haube, stand draußen', 'alle', hText.join(' · '), !hFehl.length);
+  const gegen = B.posten.technik.huelle.containsPoint(B.posten.waffen.lage.getWorldPosition(new THREE.Vector3()));
+  zeile('Gegenprobe: Waffen-Lageschirm in der Technik-Hülle', 'nein', gegen ? 'ja' : 'nein', !gegen);
+  // Sichtprüfung mit Boxen (wie die Projektleitung sie machen wird) gegen den Raycaster
+  const rr = new THREE.Ray(), tp = new THREE.Vector3();
+  const boxZu = (a, z, eigene, liste = B.verdecker) => {
+    const d = a.distanceTo(z); rr.origin.copy(a); rr.direction.copy(z).sub(a).normalize();
+    return liste.some((b) => b !== eigene && rr.intersectBox(b, tp) && tp.distanceTo(a) < d - 0.02);
+  };
+  const augen = [['gebeugt', auge.gebeugt]];
+  for (const { w, p } of ringPunkte) if (Math.round(w * 180 / Math.PI) % 20 === 0) {
+    const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize();
+    augen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, 0.45).setY(2.02)]);
+  }
+  // Gegenseite: Eingang, die Stände, Punkte hinter/neben den Pulten (dort MUSS etwas verdecken)
+  augen.push(['eingang', B.eingang.pos.clone()], ...STATIONEN.map((s) => [s + '-stand', stande[s].clone()]));
+  for (const [x, z] of [[4.9, 1.6], [-4.9, 1.6], [0, 4.7], [4.6, 3.8], [-4.6, 3.8], [5.3, -0.5]]) augen.push([`(${x}|${z})`, new THREE.Vector3(x, 1.7, z)]);
+  const ziele2 = [];
+  for (const p of POSTEN) { ziele2.push([p, B.posten[p].schirm, B.posten[p].huelle]); if (B.posten[p].lage) ziele2.push([p + '.lage', B.posten[p].lage, B.posten[p].huelle]); }
+  let beideFrei = 0, beideZu = 0, fehlalarm = 0; const durch = [];
+  for (const [an, a] of augen) for (const [zn, s, h] of ziele2) {
+    if (an !== 'gebeugt' && zn === 'kapitaen') continue; // eigenes Pult vom Ring aus: Q-Ansicht
+    const m = s.getWorldPosition(new THREE.Vector3());
+    const n = new THREE.Vector3(0, 0, 1).transformDirection(s.matrixWorld);
+    if (n.dot(a.clone().sub(m).normalize()) < 0.1) continue; // Rückseite: zeigt die Projektleitung ohnehin nicht
+    const bz = boxZu(a, m, h), rz = sichtAuf(a, m, s) !== 'frei';
+    if (!bz && !rz) beideFrei++; else if (bz && rz) beideZu++; else if (bz) fehlalarm++; else durch.push(`${an}→${zn} (${sichtAuf(a, m, s)})`);
+  }
+  zeile('verdecker gegen Raycaster (Kapitän gebeugt, Ring alle 20°, Eingang, Stände, 6 Punkte hinter den Pulten; Schirm-Mitten)', 'Durchscheinen 0',
+    `frei ${beideFrei} · beide zu ${beideZu} · nur Box zu ${fehlalarm} · nur Strahl zu ${durch.length}${durch.length ? ': ' + durch.join(', ') : ''}`, !durch.length);
+  const mW = B.posten.waffen.lage.getWorldPosition(new THREE.Vector3());
+  const kisteB = new THREE.Box3().setFromCenterAndSize(auge.gebeugt.clone().lerp(mW, 0.5), new THREE.Vector3(0.5, 0.5, 0.5));
+  const vorher = boxZu(auge.gebeugt, mW, B.posten.waffen.huelle), mitKiste = boxZu(auge.gebeugt, mW, B.posten.waffen.huelle, [...B.verdecker, kisteB]);
+  zeile('Gegenprobe: Kiste zwischen Kapitän und Waffen-Lageschirm', 'vorher frei, mit Kiste zu', `${vorher ? 'zu' : 'frei'} → ${mitKiste ? 'zu' : 'frei'}`, !vorher && mitKiste);
+}
 
 // ---------------- 8) Funken/Rauch-Anker ----------------
 const aufFlaeche = (a) => {
