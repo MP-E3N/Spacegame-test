@@ -377,7 +377,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (i < 0) return;
     sprung = '__regler'; tafeln.markiere(null); zeiger.zeigeZiel(true);
     sprungSchild.classList.add('an');
-    setzeHtml(sprungSchild, '⟲ ' + regler.text(i) + ' — Rad drehen (Umschalt ×10) · ziehen · Rechtsklick = zurück');
+    setzeHtml(sprungSchild, '⟲ ' + regler.text(i) + ' — Rad 5° (Umschalt fein 1°) · ziehen · Rechtsklick = zurück');
     sprungSchild.style.transform = 'translate(' + Math.round(x + 16) + 'px,' + Math.round(y + 12) + 'px)';
   }
   function setzeSprung(id, x = 0, y = 0) {

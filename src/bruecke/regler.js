@@ -3,7 +3,7 @@
 //        Sollwert ein (Vorschau auf der Fluglage), nach kurzem Loslassen geht er als navigator.kurs an den Autopiloten.
 // LIEFERT: erstelleRegler({ raum, gefecht, zentrale, sende, fluglage, meldung, ton }) → { meshes, index(mesh) → i | −1,
 //          hover(i | −1), start(i, x), ziehe(x), ende(), rad(i, deltaY, grob), zurueck(i), aktualisiere(dt), text(i), get zieht }
-// BEDIENUNG: Rad über dem Knopf = ±1° (Umschalt ±10°) · Knopf ziehen (links/rechts) = 0,4°/px · Rechtsklick = zurücksetzen
+// BEDIENUNG: Rad über dem Knopf = ±5° je Rastung (Umschalt fein ±1°) · Knopf ziehen (links/rechts) = 0,4°/px · Rechtsklick = zurücksetzen
 //          (Kurs → jetziger Kurs, Nick/Roll → 0). Die Werte gelten erst nach 0,6 s Ruhe (dann EIN Befehl, kein Befehlsregen).
 // REGEL: liest Sim-Zustand nur, Befehle nur über sende(); keine neuen Objekte je Bild.
 import { lageAus } from './fluglage.js';
@@ -66,7 +66,7 @@ export function erstelleRegler({ raum, gefecht, zentrale, sende, fluglage = null
       if (dx) aendere(zieht, dx * 0.4 * GRAD);
     },
     ende() { zieht = -1; },
-    rad(i, deltaY, grob) { aendere(i, -Math.sign(deltaY) * (grob ? 10 : 1) * GRAD); ton?.ereignis('knopf', 0.3); },
+    rad(i, deltaY, fein) { aendere(i, -Math.sign(deltaY) * (fein ? 1 : 5) * GRAD); ton?.ereignis('knopf', 0.3); },
     zurueck(i) {
       holeAusgang();
       const n = NAMEN[i];
