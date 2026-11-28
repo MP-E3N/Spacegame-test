@@ -19,7 +19,7 @@ export function erstelleRegler({ raum, gefecht, zentrale, sende, fluglage = null
   for (const r of liste) nachName[r.name] = r;
   const knoepfe = NAMEN.map((n) => nachName[n] ?? null);
   const meshes = knoepfe.filter(Boolean).map((r) => r.mesh);
-  const soll = { gier: 0, nick: 0, roll: 0 }, lage = {};
+  const soll = { gier: 0, nick: 0, roll: 0 }, lage = {}, vorschau = {}; // vorschau: nur die gerade gedrehten Felder (Schiffbauer R29)
   let offen = false, ruhe = 0, zieht = -1, zugX = 0, hoverI = -1;
 
   const grad3 = (w) => String(Math.round(((w / GRAD) % 360 + 360) % 360) % 360).padStart(3, '0');
@@ -43,10 +43,12 @@ export function erstelleRegler({ raum, gefecht, zentrale, sende, fluglage = null
     else if (n === 'nick') soll.nick = Math.max(-HOEHE_MAX, Math.min(HOEHE_MAX, soll.nick + d));
     else soll.roll = Math.max(-ROLLE_MAX, Math.min(ROLLE_MAX, soll.roll + d));
     offen = true; ruhe = RUHE;
-    if (fluglage) fluglage.vorschau = soll;
+    vorschau[n] = soll[n];
+    if (fluglage) fluglage.vorschau = vorschau;
   }
   function sendeJetzt() {
     offen = false;
+    delete vorschau.gier; delete vorschau.nick; delete vorschau.roll;
     if (fluglage) fluglage.vorschau = null;
     const r = sende({ station: 'navigator', art: 'kurs', peilung: soll.gier, hoehe: soll.nick, rolle: soll.roll });
     if (r && r.ok === false) meldung('Kurs abgewiesen: ' + r.grund);
@@ -70,7 +72,8 @@ export function erstelleRegler({ raum, gefecht, zentrale, sende, fluglage = null
       const n = NAMEN[i];
       if (n === 'gier') { lageAus(gefecht.schiff.z, gefecht.welt?.werte, lage); soll.gier = lage.kurs; } else soll[n] = 0;
       offen = true; ruhe = 0.01;
-      if (fluglage) fluglage.vorschau = soll;
+      vorschau[n] = soll[n];
+      if (fluglage) fluglage.vorschau = vorschau;
     },
     text(i) { holeAusgang(); return TITEL[NAMEN[i]] && text(i); },
     get zieht() { return zieht >= 0; }, get hoverI() { return hoverI; },
