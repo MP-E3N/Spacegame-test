@@ -84,6 +84,14 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   const schildWurzel = document.createElement('div'); schildWurzel.id = 'holo-schilder'; document.body.append(schildWurzel);
   const schild = (cls) => { const d = document.createElement('div'); d.className = 'holo-schild ' + cls; d.style.display = 'none'; schildWurzel.append(d); return { d, t: '', an: false, x: -1, y: -1 }; };
   const feindSchilder = ziele.map(() => schild('feind')), wpSchilder = Array.from({ length: ROUTE_MAX }, () => schild('wp'));
+  // Spieltest R25 (Muss): auch ein Klick aufs SCHILD wählt den Kontakt als Ziel-Priorität (Raute allein war zu klein)
+  feindSchilder.forEach((sch, i) => {
+    sch.d.addEventListener('pointerdown', (e) => {
+      if (!eingabe || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      if (ziele[i].aktiv) waehleKontakt(ziele[i].id);
+    });
+  });
   let schilderAn = false, schildUhr = 0;
   const pr = new THREE.Vector3();
   function stelle(sch, x, y, z, text, cls, breite, hoehe) {
@@ -196,7 +204,9 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       }
       return;
     }
-    if (!t || Math.hypot(t.x, t.z) > R) { geist.sichtbar = false; return; }
+    if (!t || Math.hypot(t.x, t.z) > R) { geist.sichtbar = false; leinwand.style.cursor = ''; return; }
+    if (kontaktAm(e) !== null) { geist.sichtbar = false; leinwand.style.cursor = 'pointer'; return; }
+    leinwand.style.cursor = '';
     geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.ausrichtung = null; geist.schmutzig = true;
   }
   function beiDruck(e) {
@@ -229,7 +239,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   /** Kontakt unter der Maus (≤ 16 px) oder null. */
   function kontaktAm(e) {
     const r = leinwand.getBoundingClientRect(), z = sz(), rs = zentrale.wirkung.sensorReichweite;
-    let best = null, bestD = 16 * 16;
+    let best = null, bestD = 24 * 24; // R25: 24 px — die Raute ist klein, Fehlklicks setzten Wegpunkte
     for (const g of ziele) {
       if (!g.aktiv) continue;
       const dx = g.pos.x - z.pos.x, dzw = g.pos.z - z.pos.z;

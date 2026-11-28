@@ -18,6 +18,8 @@ body.in-bruecke #meldung { z-index: 56; background: rgba(6, 8, 9, 0.82); border:
 body.in-bruecke #meldung:empty { display: none; }
 /* R25: Schilder am Lagetisch (Kontakte: Kennung, Typ, Leben %, Abstand · Wegpunkte) — scharf als DOM über der Projektion */
 #holo-schilder { position: fixed; inset: 0; pointer-events: none; z-index: 54; overflow: hidden; }
+.holo-schild.feind { pointer-events: auto; cursor: pointer; }
+.holo-schild.feind:hover { background: rgba(60, 20, 4, 0.85); }
 body:not(.in-bruecke) #holo-schilder { display: none; }
 .holo-schild { position: absolute; left: 0; top: 0; white-space: nowrap; font: 11px/1.25 Consolas, 'Courier New', monospace;
   letter-spacing: 0.04em; padding: 0 4px; background: rgba(4, 6, 6, 0.62); border-left: 2px solid currentColor; will-change: transform; }

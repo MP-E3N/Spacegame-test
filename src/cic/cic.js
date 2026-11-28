@@ -101,6 +101,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     const z = el('div', 'cic-wert', null, lage); el('span', null, t, z); el_.lage[k] = el('b', null, '–', z);
   }
   el_.nah = el('div', 'cic-nah', 'NAHBEREICH', lage);
+  const mehrKnopf = knopf('BEFEHLE ▸', () => { const auf = !wurzel.classList.contains('befehle-auf'); klasse(wurzel, 'befehle-auf', auf); mehrKnopf.textContent = auf ? 'BEFEHLE ▾' : 'BEFEHLE ▸'; }, kap.inhalt, 'klein cic-mehrknopf');
   const schnell = el('div', 'cic-schnell', null, kap.inhalt);
   for (const code of Object.keys(ANWEISUNGEN)) {
     const kurz = { gefechtsstationen: 'GEFECHTSSTATIONEN', feuerHalt: 'FEUER HALT', feuerFrei: 'FEUER FREI', schadenskontrolle: 'SCHADENSKONTROLLE',

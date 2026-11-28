@@ -54,14 +54,15 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // (raum.kapitaenRing: Punkt = mitte + r·(−sin w, 0, −cos w), 0 = Heckseite, +90° = Steuerbord −X), beide Ansichten drehen mit.
   const kapSt = raum.posten.kapitaen.stand;
   const RING = raum.kapitaenRing ?? { mitte: new THREE.Vector3(T.mitte.x, 0, T.mitte.z), radius: Math.hypot(kapSt.x - T.mitte.x, kapSt.z - T.mitte.z), winkelMin: -1.75, winkelMax: 1.75 };
-  const ANSICHT = [{ ab: 0.45, auge: 2.02, seite: 0.35, vor: 0.75 }, { ab: 1.5, auge: 3.15, seite: 0.5, vor: 0.1 }];
+  // hoch: Blickziel über der Holo-Ebene — gebeugt zeigt damit Tisch UND großen Schirm (Spieltest R25: Schirm oben abgeschnitten)
+  const ANSICHT = [{ ab: 0.45, auge: 2.02, seite: 0.35, vor: 0.75, hoch: 0.5 }, { ab: 1.5, auge: 3.15, seite: 0.5, vor: 0.1, hoch: 0 }];
   let kapAnsicht = 0, kapWinkel = 0;
   const sitzKap = { stand: new THREE.Vector3(), blick: new THREE.Vector3() };
   function rechneSitzKap() {
     const A = ANSICHT[kapAnsicht], ux = -Math.sin(kapWinkel), uz = -Math.cos(kapWinkel), d = Math.max(0.4, RING.radius - A.ab);
     // Bild-rechts bei Blick zur Tischmitte = (−cos w, 0, sin w); „vor“ = über die Mitte hinaus
     sitzKap.stand.set(T.mitte.x + ux * d, A.auge, T.mitte.z + uz * d);
-    sitzKap.blick.set(T.mitte.x - Math.cos(kapWinkel) * A.seite - ux * A.vor, holoY, T.mitte.z + Math.sin(kapWinkel) * A.seite - uz * A.vor);
+    sitzKap.blick.set(T.mitte.x - Math.cos(kapWinkel) * A.seite - ux * A.vor, holoY + A.hoch, T.mitte.z + Math.sin(kapWinkel) * A.seite - uz * A.vor);
     return sitzKap;
   }
   const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : raum.posten[id]);
@@ -306,7 +307,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     // Kapitän: A/D = um den Tisch gehen (Sitz rechnet mit dem Winkel, beide Ansichten)
     if (modus === 'posten' && posten === 'kapitaen') {
       const dw = (tasten.has('KeyD') ? 1 : 0) - (tasten.has('KeyA') ? 1 : 0); // D = nach rechts (w wächst)
-      if (dw) kapWinkel = Math.max(RING.winkelMin, Math.min(RING.winkelMax, kapWinkel + dw * 0.9 * dt));
+      if (dw) kapWinkel = Math.max(RING.winkelMin, Math.min(RING.winkelMax, kapWinkel + dw * 1.2 * dt));
       const p = rechneSitzKap();
       pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick;
     }
