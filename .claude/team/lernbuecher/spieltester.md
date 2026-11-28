@@ -30,3 +30,5 @@
 - 2026-11-28 Runde 24 (Brücke/Lagetisch) — Klicks auf den 3D-Tisch erst nach `hover` (Treffer hing an Mausbewegung → als
   Muss gemeldet, war echt). Messen über `spiel.zentrale.zustand.route` (anzahl, phase, folgt), Modus über `bruecke.modus/posten`.
   Farbe einer Linie im Bild ≠ Farbe in den Daten (AgX/Bloom) — beides nennen.
+
+- R25 (2026-11-28): Klick auf Kontakt am Kapitaenstisch setzte Wegpunkt statt zielVorgabe (blieb null) -> Prioritaet immer per Messwert pruefen, nicht nur Optik; Tasten mit repeat ohne bilder() dazwischen zaehlen nur einmal.

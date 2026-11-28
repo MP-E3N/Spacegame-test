@@ -62,3 +62,8 @@
   Range-Schieber als „Feld“, Auto-Repeat nach Übernahme), keiner im Test sichtbar. Lehre: Zustandstabelle Modus × Taste ×
   keydown/keyup/repeat/blur; jedes „aus“ prüfen, ob blur es wieder einschaltet; Anzeige an ALLE Sim-Schalter koppeln
   (Bahn ohne route.folgt); Ruder-von-Hand-Bedingung gegen ALLE Befehlsfelder. npm test 51 s, Vorhersage 1,7–2,7 ms.
+- 2026-11-28 Runde 25 (Durchsicht Brücke R25) — Gehbogen-Vorzeichen per Ableitung prüfen: dP/dw gegen „Bild-rechts =
+  vorn × oben“ (stimmte). Ring gegen die ECHTE raum.js im Scratchpad abtasten: Einsteigen griff nur in ±36°, obwohl der Bogen
+  ±160° hat (Ring vs. Kandidat-Suche in zwei Funktionen). DOM-Schilder per Vector3.project: matrixWorldInverse erst nach
+  render() aktuell → updateMatrixWorld vor der Projektion. Deckel × Amplitude gegen die Protokoll-Grenze rechnen (1,3 × 4 cm).
+  Zeitgrenzen-Risse unter Parallel-Last einzeln nachmessen (Generator 16,6 ms bei 50 ms). npm test 60 s.

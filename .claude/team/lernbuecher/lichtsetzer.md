@@ -17,3 +17,8 @@
   Uniform-Zweig der schon übersetzten Himmelskugel, Umgebung mit gleicher PMREM-Größe (Cache-Treffer). Browser: 27 → 27
   Programme, 9 ms erstes Bild. „Weiß“ braucht unter AgX linear ~3; Bloom-Schwelle über den Hintergrund. Helle Gründe
   brauchen dunkle Unterleger für Schrift/Hilfslinien der Seiten.
+- 2026-11-28 Runde 25 (Brücken-Effekte) — Rauch in einem kleinen, von Punktlichtern erhellten Raum braucht echtes Raumlicht;
+  ein fester Fake-Ton (Flak im All) passt nicht zu Alarm und Flackern. Ursache: ShaderMaterial bekommt kein Szenenlicht.
+  Änderung: Rauch liest die Lichter in JS je Teilchen (E = I / max(d², 0,36) + Halbkugel-Mittel), gedeckelt 0,6, Attribut
+  aLicht. Messung: Funken-Spitze 3,92, 2 Draw-Calls, 6 → 6 Szene-Objekte nach 600 Schritten. Lehre: Innenraum-Partikel lesen
+  das Licht der Szene statt eigener Lichter; Mindestabstand im Abstandsquadrat; auch Array-Literale in der Bildschleife sind Objekte.

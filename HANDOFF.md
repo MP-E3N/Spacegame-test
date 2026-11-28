@@ -3,10 +3,30 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 23 gepusht**, Runde 24 nur lokal, 2026-11-28).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 23 gepusht**, Runde 24 + 25 nur lokal, 2026-11-28).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (14 Dateien, ~60 s).
 
-## Runde 24 (2026-11-28, Team) — hier einsteigen
+## Runde 25 (2026-11-28, Team) — hier einsteigen
+Nutzer nach eigenem Test von R24 („schon ein guter Schritt“), 8 Punkte; Protokoll `.claude/team/protokolle/2026-11-28-runde25.md`.
+**Lokal committet, NICHT gepusht.** **Neue Rolle Setbauer** (`.claude/agents/setbauer.md`, besitzt `src/grafik/bruecke/*` außer
+`effekte.js`) auf Nutzerwunsch „ggf. neuen Designer einstellen“.
+1. **Kontakte beschriftet:** DOM-Schilder am Tisch (Kennung, Typ, Leben %, Abstand), Wegpunkte „WP n“.
+2. **Stationen nah:** Hufeisen 1,35 m vor der Tischkante (Navigator vorn, Waffen Backbord, Technik Steuerbord), Raum 12 × 10 × 4,8 m.
+3. **Am Tisch A/D = um den Tisch gehen** (Gehbogen ±160°, `raum.kapitaenRing`: Punkt = mitte + r·(−sin w, 0, −cos w)),
+   **Rad = Zoom** (Bildwinkel, an jedem Posten), Maßstab jetzt **+ / −**. Kapitän lässt sich am ganzen Bogen übernehmen.
+4. **Schub am Kapitänsplatz:** W/S = Fahrtstufe (S hält bei Halt), Knöpfe „SCHUB“ in der Tafel. **Navigation nur 2D**
+   (Wegpunkte auf Schiffshöhe, keine Höhengeste). **Klick auf Kontakt oder sein Schild = Ziel-Priorität** (`waffen.zielVorgabe`,
+   roter Ring + „PRIORITÄT“, nochmal = aufheben; **Strg+Klick = immer Wegpunkt**). Leben in % im Schild.
+5. **Laufen wackelt leicht; Treffer** (`bruecke.treffer(min(1, schaden/45))`): Kamera-Stoß ≤ 4 cm / 1,2°, Licht flackert
+   (`raum.stoerung`), Funken + Rauch (`src/grafik/bruecke/effekte.js`, Lichtsetzer).
+6. **Großer Schirm 4,6 × 2,59 m** über dem Navigator; gebeugter Kapitänsblick zeigt Tisch, Stationen und Schirm.
+8. **Kampfstationen schlicht:** 39 statt 571 Kleinteile (Haupt- + Nebenschirm + 4–5 große Bedienelemente je Station);
+   Kapitänstafel: Schnellbefehle hinter „BEFEHLE ▸“.
+- **Offen:** Nutzer-Urteil; überlappende Schilder auffächern, Rauch sichtbarer (Kann); Laufen/Wackeln/Flackern nur per Code
+  und Standbild geprüft (Fenster verdeckt) — Übelkeit/Flackergefühl beurteilt der Nutzer.
+- Debug zusätzlich: `spiel.bruecke.treffer(1)`, `spiel.bruecke.effekte.zaehler`, `spiel.raum.stoerung(1)`, `spiel.raum.kapitaenRing`.
+
+## Runde 24 (2026-11-28, Team)
 Nutzer: „3D-Raum, an die Stationen laufen und per Interaktion bedienen, per Taste den Kopf bewegen“ · „Navigator (Kurs)
 streichen — der Captain macht das am Lagetisch per Wegpunkte, wie BSG Deadlock, aber fortlaufend“ · „Navigator-Posten
 beibehalten“. Protokoll `.claude/team/protokolle/2026-11-28-runde24.md` (Recherche, Schnittstellen A–E). **Lokal committet,
@@ -367,6 +387,8 @@ Asteroiden abprallen + Schaden (✅ R5) · Ambos nur Turm-/Nummernhöhe korrigie
   SendMessage an denselben Agenten (Kontext bleibt).
 
 ## Verlauf
+- **Runde 25** (2026-11-28, mit Team + neuer Setbauer): Stationen nah am Tisch, großer Schirm, schlichte Pulte, Schilder,
+  Ziel-Priorität, Schub am Tisch, A/D um den Tisch, Zoom, Wackeln, Funken/Rauch/Flackern bei Treffern.
 - **Runde 24** (2026-11-28, mit Team): begehbare Brücke (Laufen, Alt-Umsehen, Posten mit E), Lagetisch mit Wegpunkten
   (Deadlock-Bedienung fortlaufend, Bahnvorhersage), Navigator fährt die Route oder Ruder von Hand.
 - **Runde 23** (2026-11-28, mit Team): Silberlanze, Gatling, Hauptbatterie, Panzerboot, CIC.

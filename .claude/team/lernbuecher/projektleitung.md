@@ -87,3 +87,10 @@
   Augpunkt→Bedienfläche-Winkel im Kickoff rechnen; AgX entsättigt Farben > 1 → Informationsfarben gesättigt und ≤ 1;
   1-px-Linien im Raum zu dünn → Band. `git worktree remove --force` mit mklink-Junction lässt leere Ordner + Junction
   zurück → `cmd /c rmdir` auf die Junction (löscht nur den Link), nie rekursiv löschen.
+- 2026-11-28 Runde 25 (Brücke nach Nutzertest, neue Rolle Setbauer) — Nutzer bat um Beratung zur Personalfrage → Begründung
+  im Protokoll (Schiffbauer = Außenhülle; Innenraum braucht Ich-Sicht-Wissen), Rolle angelegt (Agent-Datei, Lernbuch, TEAM.md).
+  Kickoff-Vorgabe „≤ 3,5 m zu jeder Station“ war um einen runden Tisch unmöglich — der Setbauer hat begründet abgewichen.
+  Winkel-Festlegung des Gehbogens nicht vorab festgeschrieben → Vorzeichen nach dem Merge umgebaut. Lehre: Geometrie-Vorgaben
+  im Kickoff überschlagen, Winkel 0 + Drehsinn festlegen. DOM-Schilder über 3D: `updateMatrixWorld` vor `project`; Schilder
+  selbst anklickbar machen (Raute allein zu klein). Bash-Heredocs mit Umlauten/Backticks brachen ab → Änderungsskripte als
+  .cjs-Datei ins Scratchpad (Write) und mit node ausführen.
