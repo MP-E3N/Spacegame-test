@@ -1,11 +1,13 @@
 // ZWECK: Messflüge ohne Browser (`npm test`) für sim/schiff.js und sim/kollision.js — je Schiff (Bollwerk, Ambos).
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER (NaN, Gleichlauf verletzt, grob falsche Richtung,
-//          Durchtunneln, Tempolimit gebrochen).
+//          Durchtunneln, Tempolimit gebrochen, R27: Kurvenneigung falsch herum / über 10° / Rolltaste ohne Vorrang).
 // REGEL: Zielverfehlung = WARN (Abstimmung), harte Fehler = FEHLER. Kollision mit Stub-Kugeln/-Feld (echte Daten: sim/schiffe, sim/feld).
 import { Vector3 } from 'three';
 import { erstelleSchiffSim, lokaleGeschwindigkeit } from '../src/sim/schiff.js';
 import { WERTE } from '../src/sim/werte.js';
 import { kollidiere } from '../src/sim/kollision.js';
+import { flugwerte } from '../src/sim/form/flug.js';
+import { BEISPIEL_SCHIFFE } from '../src/sim/form/beispiele.js';
 
 const DT = 1 / 60;
 const zeilen = [];
@@ -196,6 +198,55 @@ const KUGELN = [{ x: 0, y: 0, z: 60, r: 20 }, { x: 0, y: 0, z: 0, r: 25 }, { x: 
     zeile(`Gleichlauf ${name} (100 s Zufall + Kollision, ${a.treffer} Treffer)`, 'identisch', gleich ? 'identisch' : 'abweichend', gleich, true);
     zeile(`Keine NaN/Unendlich ${name}`, 'endlich', a.zahlen.every(Number.isFinite) ? 'endlich' : 'NaN!', a.zahlen.every(Number.isFinite), true);
   }
+}
+
+// 10) Kurvenneigung (R27, Schnittstelle A): rollt in die Kurve, ≤ 10°, kein Überschwingen, Rolltaste hat Vorrang
+{
+  const GR = Math.PI / 180;
+  const sl = BEISPIEL_SCHIFFE[0];
+  const schiffe = { ...WERTE, silberlanze: flugwerte(sl.form ?? sl).werte };
+  for (const [name, W] of Object.entries(schiffe)) {
+    const sim = erstelleSchiffSim(W), z = sim.z;
+    fliege(sim, 30, { hebel: 1 });
+    const t = [];
+    let max = 0, nase = 0;
+    fliege(sim, 10, { gieren: 1 }, null, (zz) => {
+      max = Math.max(max, zz.neigung);
+      nase = Math.max(nase, Math.abs(new Vector3(0, 0, 1).applyQuaternion(zz.rot).y));
+    });
+    const s2 = erstelleSchiffSim(W);
+    fliege(s2, 30, { hebel: 1 });
+    for (let k = 0; k < 3; k++) { fliege(s2, 1, { gieren: 1 }); t.push(s2.z.neigung / GR); } // nach 1, 2, 3 s
+    let unter = 0;
+    const tLos = fliege(sim, 20, {}, (zz) => { unter = Math.min(unter, zz.neigung); return Math.abs(zz.neigung) < GR; });
+    zeile(`Neigung ${name}: Linkskurve → Backbord tiefer, nach 1/2/3 s (°)`, '> 0, steigt', t.map((x) => x.toFixed(1)).join(' / '), t[0] > 0 && t[1] > t[0] && t[2] > t[1], true);
+    // WARUM 0,05° Spiel: die Gierdrehung um die schräge Hochachse koppelt im Schritt ~0,004° Rolle ein (Messung R27)
+    zeile(`Neigung ${name}: höchstens (°)`, '≤ 10 (+0,05)', (max / GR).toFixed(3), max <= W.kurvenNeigung + 0.05 * GR, true);
+    zeile(`Neigung ${name}: Nase bleibt waagerecht in 10-s-Kurve (°)`, '≤ 0,5', (Math.asin(nase) / GR).toFixed(2), Math.asin(nase) <= 0.5 * GR);
+    zeile(`Neigung ${name}: Loslassen → < 1° (s) · Unterschwinger (°)`, '≤ 4 · ≥ −0,05', `${tLos.toFixed(2)} · ${(unter / GR).toFixed(3)}`, tLos <= 4 && unter >= -0.05 * GR);
+  }
+  const W = WERTE.bollwerk;
+  // kleine Schieflage ohne Kurve → zurück auf 0; über 35° → bleibt; Rolltaste hat Vorrang; aus; ohne Dämpfer
+  const s3 = erstelleSchiffSim(W);
+  fliege(s3, 10, { rollen: 1 }, (zz) => zz.neigung < -20 * GR);
+  let ueber = 0;
+  const t3 = fliege(s3, 20, {}, (zz) => { ueber = Math.max(ueber, zz.neigung); return Math.abs(zz.neigung) < GR; });
+  zeile('Neigung: 20° Schieflage ohne Kurve → < 1° (s) · Überschwinger (°)', '≤ 5 · ≤ 0,05', `${t3.toFixed(2)} · ${(ueber / GR).toFixed(3)}`, t3 <= 5 && ueber <= 0.05 * GR);
+  const s4 = erstelleSchiffSim(W);
+  fliege(s4, 10, { rollen: 1 }, (zz) => zz.neigung < -40 * GR);
+  fliege(s4, 10, {});
+  zeile('Neigung: über 35° greift die Hilfe nicht (°)', '< −35', (s4.z.neigung / GR).toFixed(1), s4.z.neigung < -35 * GR, true);
+  const s5 = erstelleSchiffSim(W);
+  fliege(s5, 2, { rollen: 1, gieren: 1 });
+  const s5b = erstelleSchiffSim({ ...W, kurvenNeigung: 0 });
+  fliege(s5b, 2, { rollen: 1, gieren: 1 });
+  zeile('Neigung: Rolltaste hat Vorrang (gleich wie ohne Hilfe)', 'gleich', s5.z.rot.equals(s5b.z.rot) ? 'gleich' : 'anders', s5.z.rot.equals(s5b.z.rot), true);
+  const s6 = erstelleSchiffSim({ ...W, kurvenNeigung: 0 });
+  fliege(s6, 10, { gieren: 1, hebel: 1 });
+  const s7 = erstelleSchiffSim(W);
+  fliege(s7, 0.1, (t) => ({ daempferUmschalten: t === 0 }));
+  fliege(s7, 10, { gieren: 1 });
+  zeile('Neigung: kurvenNeigung 0 · Dämpfer aus → keine Rolle (°)', '0 · 0', `${(s6.z.neigung / GR).toFixed(4)} · ${(s7.z.neigung / GR).toFixed(4)}`, Math.abs(s6.z.neigung) < 1e-9 && Math.abs(s7.z.neigung) < 1e-9, true);
 }
 
 console.table(zeilen);

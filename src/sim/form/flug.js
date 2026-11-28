@@ -225,6 +225,7 @@ export function flugwerte(roh, katalog = ANTRIEBE) {
     drehRegler: r3(eich(B.drehRegler, A.drehRegler, w)),
     hebelRate: r3(eich(B.hebelRate, A.hebelRate, w)),
     hebelMin: B.hebelMin,
+    kurvenNeigung: B.kurvenNeigung, // R27: Formen rollen wie das Bollwerk in die Kurve (Regler: schiff.js NEIGUNG)
     // WARUM eigene Grenzen: beim Bollwerk ist hp der größere Wert — halbes Ambos … doppeltes Bollwerk
     hpMax: Math.round(klemme(hp, 0.5 * A.hpMax, 2 * B.hpMax)),
     ...KOLLISION,

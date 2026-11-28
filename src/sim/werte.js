@@ -4,6 +4,7 @@
 // WARUM so träge: ein großes Kriegsschiff mit vier Leuten an Bord soll sich schwer anfühlen, nicht wie ein Jäger.
 // VERLAUF: Runde 1 vMax 140 / aVor 16 → Spieltest „viel zu schnell“ → Runde 2 etwa 40 % davon.
 //          Runde 5: eigene Werte je Schiff (Ambos spürbar wendiger), aDaempfer gegen Drift, Kollision, HP.
+//          Runde 27: kurvenNeigung (Schiff rollt in die Kurve, höchstens 10°).
 
 /** Kollision mit Felsen (statisch, unendlich schwer) — für beide Schiffe gleich. */
 export const KOLLISION = {
@@ -30,6 +31,7 @@ export const WERTE = {
     drehRegler: 2.0,      // 1/s: Drehdämpfung (immer an — Tastatur-Steuerung bleibt beherrschbar)
     hebelRate: 0.35,      // Schubhebel-Weg pro Sekunde bei gehaltener Taste
     hebelMin: -0.25,      // unterster Hebelstand (= volle Rückwärtsfahrt)
+    kurvenNeigung: 10 * Math.PI / 180, // rad: Rolle in die Kurve bei voller Gierrate (R27, Nutzer); 0 = aus — Regler: schiff.js NEIGUNG
     hpMax: 5000,
     ...KOLLISION,
   },
@@ -49,6 +51,7 @@ export const WERTE = {
     drehRegler: 2.5,
     hebelRate: 0.45,
     hebelMin: -0.25,
+    kurvenNeigung: 10 * Math.PI / 180,
     hpMax: 2500,
     ...KOLLISION,
   },
