@@ -6,6 +6,8 @@
 //      Kurvenneigung, Silhouetten drehen um Kurs bzw. Rolle (setTransform); Nicken (nicken 1) → Nick +, Seite dreht.
 //   4) Silberlanze (Höhenfeld) + Kugel-Notlösung; Leinwandwechsel.
 //   5) Regeln: Schrift ≥ 18 px, Werte ≥ 20 px, gleiche Aufrufzahl je Bild, zeichne() < 2 ms (JS-Anteil).
+//   6) R29 Schnittstelle O: Soll-Marken nur bei kursAktiv (Winkel am Ring), SOLL-/EINST-Zeilen, Vorschau gestrichelt,
+//      rolle fehlt → 0, Teil-Vorschau, Regler-Hinweis, KURVE entfällt bei Soll-Rolle ≠ 0.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import { performance } from 'node:perf_hooks';
 import { Quaternion, Euler, Vector3 } from 'three';
@@ -24,7 +26,7 @@ const zeile = (groesse, ziel, wert, ok, hart = true) => {
 };
 
 // ---------- Attrappe: Leinwand + 2D-Kontext ----------
-const statistik = { aufrufe: 0, minSchrift: Infinity, masken: [], texte: [], transf: [] };
+const statistik = { aufrufe: 0, minSchrift: Infinity, masken: [], texte: [], transf: [], striche: [] };
 function kontext(leinwand) {
   let font = '10px sans-serif';
   const c = {
@@ -38,11 +40,17 @@ function kontext(leinwand) {
     measureText(t) { const px = Number(/(\d+)px/.exec(font)?.[1] ?? 10); return { width: t.length * px * 0.55 }; },
     fillText(t) {
       statistik.aufrufe++; const px = Number(/(\d+)px/.exec(font)?.[1] ?? 0); if (px < statistik.minSchrift) statistik.minSchrift = px;
-      if (leinwand.haupt) statistik.texte.push({ t, px });
+      if (leinwand.haupt) statistik.texte.push({ t, px, x: arguments[1], y: arguments[2], farbe: c.fillStyle, ausr: c.textAlign });
     },
     setTransform(a, b, cc, d, e, f) { statistik.aufrufe++; if (leinwand.haupt && !(a === 1 && b === 0 && cc === 0 && d === 1)) statistik.transf.push({ a, b, c: cc, d, e, f }); },
   };
-  for (const n of ['fillRect', 'strokeRect', 'clearRect', 'drawImage', 'beginPath', 'moveTo', 'lineTo', 'arc', 'fill', 'stroke', 'setLineDash', 'save', 'restore', 'closePath'])
+  // R29: Pfad-Punkte + Striche (Farbe, Breite, Strichmuster) der Hauptleinwand mitschreiben — für die Soll-/Vorschau-Marken
+  let pfad = [], muster = [];
+  c.beginPath = () => { statistik.aufrufe++; pfad = []; };
+  c.moveTo = c.lineTo = (x, y) => { statistik.aufrufe++; pfad.push([x, y]); };
+  c.setLineDash = (m) => { statistik.aufrufe++; muster = m; };
+  c.stroke = () => { statistik.aufrufe++; if (leinwand.haupt) statistik.striche.push({ farbe: c.strokeStyle, breite: c.lineWidth, gestrichelt: muster.length > 0, pfad }); };
+  for (const n of ['fillRect', 'strokeRect', 'clearRect', 'drawImage', 'arc', 'fill', 'save', 'restore', 'closePath'])
     c[n] = () => { statistik.aufrufe++; };
   return c;
 }
@@ -63,7 +71,10 @@ const tafelFuer = (g, w = 1056, h = 480) => {
   const maske = (s) => statistik.masken.find((m) => m.img.width === A[s].b && m.img.height === A[s].h)?.img;
   return { canvas, tafel, bauMs: ms, masken: { oben: maske('oben'), seite: maske('seite'), heck: maske('heck') } };
 };
-function bild(tafel, zeit = 0) { statistik.texte.length = 0; statistik.transf.length = 0; tafel.zeichne(zeit); return { texte: statistik.texte.slice(), transf: statistik.transf.slice() }; }
+function bild(tafel, zeit = 0) {
+  statistik.texte.length = 0; statistik.transf.length = 0; statistik.striche.length = 0; tafel.zeichne(zeit);
+  return { texte: statistik.texte.slice(), transf: statistik.transf.slice(), striche: statistik.striche.slice() };
+}
 const winkel = (t) => Math.atan2(t.b, t.a); // Drehwinkel einer setTransform-Matrix (Uhrzeigersinn, y nach unten)
 const umbruch = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const transfIn = (B, tafel, k) => B.transf.find((t) => Math.abs(t.e - tafel.ansicht.felder[k].cx) < 0.5);
@@ -214,6 +225,86 @@ const fb = { modus: 'sperrfeuer', feuerFrei: true, folgen: true, schirmAbstand: 
   zeile('Schrift kleinste | Winkel/Raten kleinste', '≥ 18 px | ≥ 20 px', `${statistik.minSchrift} px | ${minWert} px (${werteTexte.length} Texte)`, statistik.minSchrift >= 18 && minWert >= 20 && werteTexte.length === 6);
   const t0 = performance.now(); for (let k = 0; k < 300; k++) BW.tafel.zeichne(11 + k * 0.016); const ms = (performance.now() - t0) / 300;
   zeile('zeichne() je Bild (JS-Anteil, Attrappe)', '< 2 ms', ms.toFixed(3) + ' ms', ms < 2);
+}
+
+// =====================================================================================================
+// 6) R29 Schnittstelle O: Soll-Marken (nur bei kursAktiv), Vorschau (Knopf), rolle fehlt → 0, Regler-Hinweis
+// =====================================================================================================
+{
+  const BERN = '#e0a040', HELL = '#e8fff0';
+  const T = BW.tafel, A = T.ansicht, N = g.zentrale.zustand.navigator;
+  const LW = (k, a) => (k === 1 ? -a : a - Math.PI / 2);
+  // Marke → Feld (Abstand der Spitze zur Feldmitte ≈ Ring − 3) und Leinwand-Winkel der Spitze
+  const marken = (B, farbe, gestrichelt) => B.striche.filter((s) => s.farbe === farbe && s.gestrichelt === gestrichelt && s.breite === 3 && s.pfad.length === 5)
+    .map((s) => {
+      const [x, y] = s.pfad[0];
+      const k = A.felder.findIndex((F) => Math.abs(Math.hypot(x - F.cx, y - F.cy) - (A.ring - 3)) < 0.5);
+      return { k, a: k < 0 ? NaN : Math.atan2(y - A.felder[k].cy, x - A.felder[k].cx) };
+    });
+  const passt = (M, erw) => M.length === erw.length && erw.every(([k, a]) => M.some((m) => m.k === k && Math.abs(umbruch(m.a - LW(k, a))) < 1e-9));
+  const text = (B, t) => B.texte.find((x) => x.t === t);
+  const alt = { kursAktiv: N.kursAktiv, peilung: N.peilung, hoehe: N.hoehe, rolle: N.rolle };
+
+  // a) Kurs aus → keine Soll-Marken, keine SOLL-/EINST-Texte
+  N.kursAktiv = false; N.peilung = 45 * GRAD; N.hoehe = 10 * GRAD; T.vorschau = null;
+  let B = bild(T, 20);
+  const nS = marken(B, BERN, false).length, nE = marken(B, HELL, true).length, nT = B.texte.filter((x) => /^(SOLL|EINST)/.test(x.t)).length;
+  zeile('O: kursAktiv aus → Soll-Marken | Vorschau | SOLL/EINST-Texte', '0 | 0 | 0', `${nS} | ${nE} | ${nT}`, nS === 0 && nE === 0 && nT === 0);
+
+  // b) Kurs an, rolle fehlt (alter Stand) → Roll-Soll 0
+  delete N.rolle; N.kursAktiv = true;
+  B = bild(T, 20.1);
+  let M = marken(B, BERN, false);
+  const t0 = text(B, 'SOLL 0°');
+  zeile('O: rolle fehlt → Roll-Soll 0 (Marke oben, „SOLL 0°“ im Heckfeld)', '3 Marken | Text im Feld 3',
+    `${M.length} Marken | ${t0 ? 'x ' + t0.x.toFixed(0) : 'nein'}`, passt(M, [[0, 45 * GRAD], [1, 10 * GRAD], [2, 0]]) && !!t0 && Math.abs(t0.x - A.felder[2].cx) < 0.5);
+
+  // c) Kurs an: Gier 45°, Nick +10°, Roll R 15° → Marken an der richtigen Stelle, Texte bernstein, ≥ 18 px
+  N.rolle = 15 * GRAD;
+  B = bild(T, 20.2); M = marken(B, BERN, false);
+  const tS = ['SOLL 045°', 'SOLL +10°', 'SOLL R 15°'].map((t) => text(B, t));
+  zeile('O: Soll-Marken Gier 45° | Nick +10° | Roll R 15° (Winkel am Ring)', '3, Fehler < 1e-9', `${M.length} | ${M.map((m) => m.k + ':' + (m.a / GRAD).toFixed(1)).join(' ')}`,
+    passt(M, [[0, 45 * GRAD], [1, 10 * GRAD], [2, 15 * GRAD]]));
+  const istY = (k) => B.texte.find((x) => x.t.startsWith(['KURS', 'NICK', 'ROLL'][k]) && x.px >= 34)?.y ?? Infinity;
+  zeile('O: SOLL-Zeilen (Feld, bernstein, mittig, ≥ 18 px, unter dem Ist-Wert)', 'SOLL 045° · SOLL +10° · SOLL R 15°', tS.map((t) => (t ? `${t.t} ${t.px}px` : '—')).join(' · '),
+    tS.every((t, k) => t && Math.abs(t.x - A.felder[k].cx) < 0.5 && t.farbe === BERN && t.ausr === 'center' && t.px >= 18 && t.y > istY(k)));
+
+  // d) Vorschau: gestrichelt hell + EINST-Zeile, SOLL links / EINST rechts, Regler-Hinweis hell
+  T.vorschau = { gier: 50 * GRAD, nick: -5 * GRAD, roll: -20 * GRAD };
+  B = bild(T, 20.3);
+  const MV = marken(B, HELL, true), tE = ['EINST 050°', 'EINST −5°', 'EINST L 20°'].map((t) => text(B, t));
+  zeile('O: Vorschau-Marken (hell, gestrichelt) Gier 50° | Nick −5° | Roll L 20°', '3, Fehler < 1e-9 (+3 Soll)', `${MV.length} | ${MV.map((m) => m.k + ':' + (m.a / GRAD).toFixed(1)).join(' ')}`,
+    passt(MV, [[0, 50 * GRAD], [1, -5 * GRAD], [2, -20 * GRAD]]) && marken(B, BERN, false).length === 3);
+  zeile('O: EINST-Zeilen hell rechts der Mitte, SOLL links (gleiche Zeile)', 'je Feld', tE.map((t) => (t ? t.t : '—')).join(' · '),
+    tE.every((t, k) => t && t.farbe === HELL && t.ausr === 'left' && t.x > A.felder[k].cx && Math.abs(t.y - tS[k].y) < 0.5)
+    && ['SOLL 045°', 'SOLL +10°', 'SOLL R 15°'].every((s, k) => { const t = text(B, s); return t && t.ausr === 'right' && t.x < A.felder[k].cx; }));
+  const RH = B.texte.filter((x) => x.t === '◄ REGLER ►');
+  zeile('O: Regler-Hinweis hell je Feld (während Vorschau) | Schrift', '3 | ≥ 18 px', `${RH.length} | ${RH.map((x) => x.px).join('/')} px`, RH.length === 3 && RH.every((x) => x.farbe === HELL && x.px >= 18));
+  statistik.aufrufe = 0; T.zeichne(20.4); const v1 = statistik.aufrufe; statistik.aufrufe = 0; T.zeichne(20.5); const v2 = statistik.aufrufe;
+  zeile('O: Aufrufe je Bild gleich (Soll + Vorschau)', 'gleich', `${v1} / ${v2}`, v1 === v2);
+
+  // e) Vorschau ohne Kurs: nur EINST, mittig; Teil-Vorschau nur im eigenen Feld; unendlich → nichts
+  N.kursAktiv = false; T.vorschau = { gier: 359.6 * GRAD, nick: Infinity };
+  B = bild(T, 20.6);
+  const e1 = B.texte.filter((x) => /^(SOLL|EINST)/.test(x.t)), MV2 = marken(B, HELL, true);
+  zeile('O: Vorschau ohne Kurs, nur Gier (359,6° → 000°), Nick ∞', 'EINST 000° mittig | 1 Marke | 0 SOLL', `${e1.map((x) => x.t + ' ' + x.ausr).join(', ')} | ${MV2.length}`,
+    e1.length === 1 && e1[0].t === 'EINST 000°' && e1[0].ausr === 'center' && Math.abs(e1[0].x - A.felder[0].cx) < 0.5 && MV2.length === 1 && MV2[0].k === 0
+    && B.texte.filter((x) => x.t === '◄ REGLER ►').length === 1);
+  T.vorschau = null;
+  B = bild(T, 20.7);
+  zeile('O: vorschau = null → keine Vorschau, Regler-Hinweis nur matt im Grund', '0 | 0', `${marken(B, HELL, true).length} | ${B.texte.filter((x) => x.t === '◄ REGLER ►').length}`,
+    marken(B, HELL, true).length === 0 && B.texte.filter((x) => x.t === '◄ REGLER ►').length === 0);
+
+  // f) KURVE-Marke entfällt bei Soll-Rolle ≠ 0 (Autopilot regelt die Rolle selbst, Schnittstelle P)
+  const g2 = erstelleGefecht(), K2 = tafelFuer(g2), N2 = g2.zentrale.zustand.navigator;
+  for (let k = 0; k < 3 * 60; k++) g2.schritt(DT, { hebel: k < 60 ? 1 : 0, gieren: 1 }, fb);
+  const kurve = (B0) => B0.striche.filter((s) => s.farbe === BERN && s.breite === 2 && s.pfad.length === 3).length;
+  N2.kursAktiv = false; const k0 = kurve(bild(K2.tafel, 1));
+  N2.kursAktiv = true; N2.rolle = 0; const k1 = kurve(bild(K2.tafel, 1.1));
+  N2.rolle = 20 * GRAD; const k2 = kurve(bild(K2.tafel, 1.2));
+  zeile('O: KURVE-Marke im Kurvenflug: Kurs aus | Soll-Rolle 0 | Soll-Rolle R 20°', '1 | 1 | 0', `${k0} | ${k1} | ${k2}`, k0 === 1 && k1 === 1 && k2 === 0);
+
+  Object.assign(N, alt); if (alt.rolle === undefined) delete N.rolle;
 }
 
 // ---------- Ausgabe ----------
