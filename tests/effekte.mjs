@@ -195,6 +195,44 @@ zeile('zaehler = instanceCount in jedem Schritt', 'ja', alle.some((m) => m.zaehl
   zeile('Gegenprobe: keine Anker → nichts, kein Absturz', '0, 0', `${L.zaehler.funken}, ${L.zaehler.rauch}`, L.zaehler.funken === 0 && L.zaehler.rauch === 0);
 }
 
+// ---------------- 6) Optionen (R27): funken / rauch / anker ----------------
+{
+  /** Nach 1 Schritt: an welchen Ankern liegen Teilchen (Funken ≤ 0,2 m, Rauch ≤ 0,3 m)? */
+  const orte = (E, R) => {
+    E.aktualisiere(DT, kamera);
+    const f = E.netze.funken.geometry, r = E.netze.rauch.geometry, fa = new Set(), ra = new Set();
+    for (let j = 0; j < f.instanceCount; j++) { const p = V(...f.attributes.aKopf.array.slice(j * 3, j * 3 + 3)); R.funken.forEach((a, i) => { if (a.pos.distanceTo(p) <= 0.2) fa.add(i); }); }
+    for (let j = 0; j < r.instanceCount; j++) { const p = V(...r.attributes.aPos.array.slice(j * 3, j * 3 + 3)); R.rauch.forEach((a, i) => { if (a.pos.distanceTo(p) <= 0.3) ra.add(i); }); }
+    return { fa, ra, nf: f.instanceCount, nr: r.instanceCount };
+  };
+  // ohne Optionen = {} = wie R25 (gleiche Saat → gleiche Puffer)
+  const R1 = testRaum(), R2 = testRaum();
+  const E1 = erstelleBrueckenEffekte({ ...R1, zufall: zufall(21) }), E2 = erstelleBrueckenEffekte({ ...R2, zufall: zufall(21) });
+  E1.treffer(1); E2.treffer(1, {});
+  laufe(E1, 60); laufe(E2, 60);
+  const gleich = E1.zaehler.funken === E2.zaehler.funken && E1.zaehler.rauch === E2.zaehler.rauch
+    && E1.netze.funken.geometry.attributes.aKopf.array.every((v, i) => v === E2.netze.funken.geometry.attributes.aKopf.array[i]);
+  zeile('treffer(1) = treffer(1, {}) (gleiche Saat, 1 s)', 'gleich', gleich ? `gleich (${E1.zaehler.funken} Funken / ${E1.zaehler.rauch} Rauch)` : 'VERSCHIEDEN', gleich);
+  const RV = testRaum(), EV = erstelleBrueckenEffekte({ ...RV, zufall: zufall(22) });
+  EV.treffer(1); const voll = orte(EV, RV); // Bezug: 4 Funken-Orte, 2 Rauch-Orte
+  const RA = testRaum(), EA = erstelleBrueckenEffekte({ ...RA, zufall: zufall(22) });
+  EA.treffer(1, { anker: 1 }); const eins = orte(EA, RA);
+  const fi = [...eins.fa][0], naechster = RA.rauch.reduce((b, a, i) => (a.pos.distanceTo(RA.funken[fi]?.pos ?? V(0, 0, 0)) < RA.rauch[b].pos.distanceTo(RA.funken[fi]?.pos ?? V(0, 0, 0)) ? i : b), 0);
+  zeile('treffer(1, { anker: 1 }): eine Stelle (Rauch am nächsten Anker)', 'Funken 1 Ort · Rauch 1 Ort = nächster', `ohne: ${voll.fa.size}/${voll.ra.size} Orte · anker 1: ${eins.fa.size}/${eins.ra.size} Orte, Rauch-Anker ${[...eins.ra][0]} (nächster ${naechster})`,
+    voll.fa.size >= 3 && eins.fa.size === 1 && eins.ra.size === 1 && [...eins.ra][0] === naechster);
+  const RB = testRaum(), EB = erstelleBrueckenEffekte({ ...RB, zufall: zufall(23) });
+  EB.treffer(1, { anker: 2 }); const zwei = orte(EB, RB);
+  zeile('treffer(1, { anker: 2 })', '≤ 2 Orte je Art', `${zwei.fa.size}/${zwei.ra.size}`, zwei.fa.size <= 2 && zwei.fa.size >= 1 && zwei.ra.size <= 2);
+  const RC = testRaum(), EC = erstelleBrueckenEffekte({ ...RC, zufall: zufall(24) });
+  EC.treffer(1, { funken: false }); const ohneF = orte(EC, RC);
+  const RD = testRaum(), ED = erstelleBrueckenEffekte({ ...RD, zufall: zufall(25) });
+  ED.treffer(1, { rauch: false }); const ohneR = orte(ED, RD);
+  const RE = testRaum(), EE = erstelleBrueckenEffekte({ ...RE, zufall: zufall(26) });
+  EE.treffer(1, { anker: 0 }); const null0 = orte(EE, RE);
+  zeile('funken: false · rauch: false · anker: 0', '0 F/Rauch da · Funken/0 R · 0/0', `${ohneF.nf}/${ohneF.nr} · ${ohneR.nf}/${ohneR.nr} · ${null0.nf}/${null0.nr}`,
+    ohneF.nf === 0 && ohneF.nr > 0 && ohneR.nf > 0 && ohneR.nr === 0 && null0.nf === 0 && null0.nr === 0);
+}
+
 // ---------------- Ausgabe ----------------
 const b = [Math.max(...zeilen.map((z) => z.groesse.length)), Math.max(...zeilen.map((z) => z.ziel.length)), Math.max(...zeilen.map((z) => z.wert.length))];
 console.log('tests/effekte.mjs — Treffer-Effekte der Brücke (Funken + Rauch)');
