@@ -3,10 +3,45 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 26 gepusht**, 2026-11-28).
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (17 Dateien, ~60 s).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 26 gepusht**, R27 lokal, 2026-11-28).
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (18 Dateien, ~80 s).
 
-## HIER STEHEN GEBLIEBEN (2026-11-28, nach Runde 26)
+## HIER STEHEN GEBLIEBEN (2026-11-28, nach Runde 27)
+- **Runde 27 lokal committet, NICHT gepusht.** Nutzer testet selbst und schickt eine nummerierte Liste.
+- **Nutzer fragen:** (1) Fadenkreuz statt Browser-Zeiger am Posten — klappen Knöpfe, Schieber, Durchsage-Feld, Tisch? Esc =
+  aufstehen ok? (2) Kommt „Seite verlassen?“ noch beim Zoomen mit Alt? (3) Neigung/Kippen in der Brücke zu stark/zu schwach
+  (`NEIG_ANTEIL` 0,6 in bruecke.js, `kurvenNeigung` 10° in werte.js)? (4) Flackern/Stromausfall zu oft/zu selten (`RUHE` in
+  ambiente.js)? (5) **Punkt 7 Turm-Zuweisung:** wurde vom Sicherheitsfilter gestoppt (2. Mal nach R23) — mit dem Nutzer klären,
+  ob/wie es weitergehen soll; nicht ungefragt neu versuchen.
+- Offen (Soll/Kann): Holo-Tisch im Stromausfall mitflackern; halb verdeckte fremde Tafel liegt ganz über dem Verdecker;
+  Schadenstafel ohne Einschlagstellen (Feld `zentrale.zustand.einschlaege` gehörte zum gestoppten Auftrag).
+
+## Runde 27 (2026-11-28, Team)
+Nutzerliste nach Test R26 (7 Punkte); Protokoll `.claude/team/protokolle/2026-11-28-runde27.md`. **Lokal committet, nicht gepusht.**
+1. **Fadenkreuz = Zeiger** (`src/bruecke/zeiger.js`): Zeigerfang bleibt am Posten, das Fadenkreuz wandert mit der Maus, Klicks/
+   Schieber/Felder/Tisch/Schilder werden an der Kreuz-Stelle nachgestellt (dispatchEvent). Esc löst den Fang = aufstehen;
+   ohne Fang (Alt+Tab) gilt der Browser-Zeiger, nächster Klick fängt wieder. **Rad geht in der Brücke nie an den Browser**
+   (Ursache „Seite verlassen“: Alt/Umschalt+Rad = Verlauf in manchen Browsern); über überlanger Tafel scrollt das Rad sie.
+2. **Sprung zu Stationen:** am Posten Fadenkreuz auf ein anderes Pult/den Tisch → Schild „▶ … — Klick“ + Tafel leuchtet → Klick
+   gleitet hin (`springe`); als Kapitän Klick aufs eigene Pult = Q-Ansicht; im Laufen Klick auf ein Pult (≤ 8 m) = übernehmen.
+3. **Alle Pult-Tafeln immer sichtbar** (`tafeln.js`), nur die eigene bedienbar; Sichtprüfung gegen `raum.verdecker` (10 Hz),
+   Helligkeit = `raum.schirmHell`; CIC-Werte laufen in der Brücke immer (`cic.setzeLive`).
+4. **Kurvenneigung** (Flugsystem, `schiff.js`): bis 10° in die Kurve, nur mit Dämpfer, Rolltaste hat Vorrang, |Rolle| < 35°;
+   `z.neigung`, `neigungAus(rot)`, `neigungsGewicht`; Route + Kurs-Autopilot rechnen im waagerechten Rahmen. Brücke: Kamera kippt
+   um 0,6 × Neigung um die Längsachse.
+5. **Ambiente-Regie** (`src/bruecke/ambiente.js`): Ruhe alle ~12–60 s ein Ereignis (meist EINE Leuchtengruppe flackert, ~10 %
+   kurzer Stromausfall, öfter bei Alarm Rot/Reaktorschaden); Treffer je nach Stärke nur 1–2 Effekte mit Sperrzeiten.
+   Bausteine (Setbauer, `raum.js`): 5 Leuchtgruppen, `flackern(s, dauer, gruppe?)`, `stromausfall(dauer)` (rotes Notlicht,
+   Schirme 15 %, versetztes Anlaufen), `schirmHell`, `stromAus`; `effekte.treffer(s, { funken, rauch, anker })`.
+6. **Lage-Schirme** (Setbauer): Waffen 0,80 × 0,60 m rechts = Lageschirm (Kontakte, Priorität des Kapitäns, nur Anzeige);
+   Technik 1,10 × 0,60 m links = **Schadenstafel** (`src/bruecke/schadensbild.js`, Schiffbauer, BSG-Stimmung, eigener Entwurf):
+   Draufsicht + Seitenansicht des aktuellen Schiffs, Bereiche farbig (rot blinkt < 30 %), Trupps, Türme; Klick auf Bereich =
+   gewählten Trupp schicken. Sitz rahmt Haupt- + Lage-Schirm (`posten[id].schirmfeld`). Technik-Hauptschirm jetzt 0,80 m (4:3).
+7. **Turm-Zuweisung von Hand: GESTOPPT** (Sicherheitsfilter beim Bauauftrag, siehe oben).
+- Debug: `spiel.raum.stromausfall(2)`, `spiel.raum.flackern(1, 1, 'heck')`, `spiel.bruecke.treffer(s)` (geht durch die Regie),
+  `spiel.gefecht.schiff.z.neigung`. Achtung: `spiel.bilder(n)` = EIN Brücken-Schritt mit dt·n → Zeitabläufe mit bilder(1) prüfen.
+
+## Stand davor (2026-11-28, nach Runde 26)
 - **Thema seit R23:** die Gefechtszentrale wird zur **begehbaren Brücke** (Gefecht → **Tab**). R24 Brücke + Lagetisch mit
   Wegpunkten (Deadlock-Bedienung, fortlaufend) · R25 Stationen nah am Tisch, großer Schirm, schlichte Pulte, Schilder,
   Ziel-Priorität, Schub am Tisch, A/D um den Tisch, Treffer-Wackeln/Flackern/Funken/Rauch, **neue Rolle Setbauer** ·
