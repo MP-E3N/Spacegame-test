@@ -206,3 +206,17 @@
   .cic-turm { line-height: 14px; } .cic-turm b { font-size: 12px; } .cic-turm span { font-size: 10px; }
   .cic-buch { min-height: 96px; }
 }
+
+/* R24: Posten in der begehbaren Brücke — nur die Tafel des übernommenen Postens, als Pult-Tafel rechts über dem Raumbild.
+   WARUM display: contents an den Spalten: die Pulte bleiben, wo sie gebaut sind, und werden einzeln fest gesetzt. */
+.cic.posten { display: block; background: none; padding: 0; pointer-events: none; }
+.cic.posten .cic-spalte, .cic.posten .cic-mitte { display: contents; }
+.cic.posten .cic-pult, .cic.posten .cic-schirmrahmen { display: none; }
+.cic.posten .cic-kopfleiste { position: fixed; left: 50%; transform: translateX(-50%); top: 6px; height: 26px; width: min(980px, 96vw);
+  pointer-events: auto; opacity: 0.92; }
+.cic.p-navigator .cic-navigator, .cic.p-technik .cic-technik, .cic.p-waffen .cic-waffen { display: flex; top: 40px; max-height: calc(100vh - 56px); overflow: auto; }
+.cic.p-kapitaen .cic-kapitaen { display: flex; top: 40px; }
+.cic.p-kapitaen .cic-bordbuch { display: flex; bottom: 10px; }
+.cic.p-navigator .cic-navigator, .cic.p-technik .cic-technik, .cic.p-waffen .cic-waffen, .cic.p-kapitaen .cic-kapitaen, .cic.p-kapitaen .cic-bordbuch {
+  position: fixed; right: 10px; width: min(420px, 40vw); pointer-events: auto; box-shadow: 0 0 0 1px #000, 0 6px 24px rgba(0, 0, 0, 0.8); }
+.cic.p-waffen .cic-schirmrahmen { display: block; position: fixed; left: 10px; bottom: 10px; width: min(340px, 28vw); aspect-ratio: 1; pointer-events: auto; }

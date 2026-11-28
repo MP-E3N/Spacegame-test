@@ -1,7 +1,7 @@
 // ZWECK: WebGL-Renderer, Kamera, Licht (eine harte Sonne mit Schatten), Weltraum-Hintergrund, Spiegel-Umgebung,
 //        Nachbearbeitung (HDR → Bloom → AgX-Tonemapping). Seit R21 umschaltbar: Weltall ↔ Designstudio.
 // LIEFERT: erstelleRenderer(leinwand) → { renderer, scene, camera, sonne, streu, himmel, bloom, folgeSchatten(pos),
-//          setzeSchattenRadius(r), zeichnen(), messwerte(), groesse(), setzeStimmung(name, { neu }), stimmung (lesbar) }
+//          setzeSchattenRadius(r), zeichnen(szene?, kamera?), messwerte(), groesse(), setzeStimmung(name, { neu }), stimmung (lesbar) }
 //          · STIMMUNGEN[name] = { himmel, sonne, streu, umgebung, bloom, belichtung, raster } (zum Auslesen, z. B.
 //            STIMMUNGEN.studio.raster für die Bodenraster der Editoren) · name: 'weltall' (Standard) | 'studio'
 //          · wendeStimmungAn(ziele, werte) (reine Wertzuweisung, für node-Tests ohne WebGL)
@@ -121,7 +121,8 @@ export function erstelleRenderer(leinwand) {
   // Nachbearbeitung: HalfFloat-HDR mit MSAA → Bloom → Ausgabe (Tonemapping + sRGB)
   const ziel = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const komponist = new EffectComposer(renderer, ziel);
-  komponist.addPass(new RenderPass(scene, camera));
+  const renderPass = new RenderPass(scene, camera);
+  komponist.addPass(renderPass);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.6, 1.1);
   komponist.addPass(bloom);
   komponist.addPass(new OutputPass());
@@ -176,9 +177,19 @@ export function erstelleRenderer(leinwand) {
     sc.left = -rad; sc.right = rad; sc.top = rad; sc.bottom = -rad; sc.updateProjectionMatrix();
   }
 
-  function zeichnen() {
+  /**
+   * Bild zeichnen. R24: optional eine andere Szene/Kamera (Brücke) durch dieselbe Nachbearbeitung — WARUM derselbe
+   * Komponist: gleicher Bloom/Tonemapping-Look, kein zweites HDR-Ziel. Das Seitenverhältnis der Kamera pflegt der Aufrufer.
+   */
+  function zeichnen(szene = null, kam = null) {
     groesse();
     renderer.info.reset();
+    if (szene) {
+      renderPass.scene = szene; renderPass.camera = kam;
+      komponist.render();
+      renderPass.scene = scene; renderPass.camera = camera;
+      return;
+    }
     himmel.folge(camera.position);
     komponist.render();
   }

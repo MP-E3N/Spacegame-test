@@ -21,8 +21,11 @@ import { formId } from '../sim/form/form.js';
 import { erstelleFormSchiff } from '../grafik/form/schiff.js';
 import { BEISPIEL_SCHIFFE } from '../sim/form/beispiele.js';
 import { erstelleCic } from '../cic/cic.js';
+import { erstelleBruecke } from '../grafik/bruecke/raum.js';
+import { erstelleBrueckenAnsicht } from '../bruecke/bruecke.js';
 
 const SCHRITT = 1 / 60;
+const LEER_BEFEHL = Object.freeze({});
 const KAMERA_NAMEN = { verfolger: 'Verfolger', weit: 'Übersicht', frei: 'Frei — Maus ziehen, Rad zoomt' };
 
 const bild = erstelleRenderer(document.getElementById('leinwand'));
@@ -66,8 +69,11 @@ const feindFeuer = erstelleAngreiferGeschossGrafik(bild.scene, { max: angreifer.
 const flakBefehl = { feuerFrei: true, folgen: true, schirmAbstand: 800, v0: 1100 };
 const zentrale = gefecht.zentrale;
 const cic = erstelleCic({ gefecht, zentrale, flakBefehl, name: SCHIFFSNAME, sende: (b) => zentrale.befehl(b) });
-// Tab = Gefechtszentrale auf/zu (Nutzer R23: „ein CIC … zentral ein Lageplan“)
-addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); cic.umschalten(); } });
+// R24: Tab = begehbare Brücke ↔ Außenansicht (Nutzer: „ein 3D-Raum, in dem die Stationen stehen, an die man laufen kann“).
+// Die CIC-Tafeln erscheinen dort einzeln am übernommenen Posten (cic.zeigePosten).
+const raum = erstelleBruecke({ renderer: bild.renderer });
+const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung });
+addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
 const waffen = () => zentrale.zustand.waffen;
 
 // ---------------- Flak-Tasten (zusätzlich zur Flugsteuerung aus eingabe.js) ----------------
@@ -144,17 +150,24 @@ function frame(jetzt) {
   zuletzt = jetzt;
   const e = leseEingabe();
   flakBedienen();
-  const befehl = window.spiel.befehlErsatz ? { ...e.befehl, ...window.spiel.befehlErsatz } : e.befehl;
-  // Ruder in die Hand nehmen schaltet den Navigator-Autopiloten ab (Vorschlag Netz-Architekt R23) — WARUM: sonst
-  // kämpfen Spieler und Autopilot ums Ruder, und das Schiff „hört nicht“
-  const nav = zentrale.zustand.navigator;
-  if (!cic.aktiv && ((nav.kursAktiv && (befehl.gieren || befehl.nicken || befehl.rollen)) || (nav.fahrtAktiv && befehl.hebel))) {
-    zentrale.befehl({ station: 'navigator', art: 'kursAus' }); zeigeMeldung('Navigator aus — Ruder und Fahrt von Hand');
+  // R24: in der Brücke steuern die Tasten nur den Läufer — außer am Navigator mit Ruder von Hand (bruecke.lenktSelbst)
+  const drinnen = bruecke.aktiv, selbst = bruecke.lenktSelbst;
+  const roh = drinnen && !selbst ? LEER_BEFEHL : e.befehl;
+  const befehl = window.spiel.befehlErsatz ? { ...roh, ...window.spiel.befehlErsatz } : roh;
+  // Ruder in die Hand nehmen schaltet Route/Autopilot ab (Vorschlag Netz-Architekt R23) — WARUM: sonst kämpfen
+  // Spieler und Autopilot ums Ruder, und das Schiff „hört nicht“. R24: gilt auch für die Kapitäns-Route.
+  const nav = zentrale.zustand.navigator, rt = zentrale.zustand.route;
+  const autopilot = nav.kursAktiv || (rt && rt.folgt && rt.anzahl > 0);
+  if ((!drinnen || selbst) && ((autopilot && (befehl.gieren || befehl.nicken || befehl.rollen)) || ((nav.fahrtAktiv || autopilot) && befehl.hebel))) {
+    zentrale.befehl({ station: 'navigator', art: 'kursAus' });
+    zeigeMeldung(rt?.anzahl ? 'Route angehalten — Ruder von Hand (Navigator-Posten: ROUTE FOLGEN)' : 'Navigator aus — Ruder und Fahrt von Hand');
   }
-  if (e.neustart) { gefecht.zuruecksetzen(); gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
-  if (e.hilfe) hilfeUmschalten();
-  if (e.kamera) zeigeMeldung('Kamera: ' + KAMERA_NAMEN[kamera.naechsterModus()]);
-  if ((e.maus.dx || e.maus.dy) && kamera.modus() !== 'frei') { kamera.setzeModus('frei'); zeigeMeldung('Kamera: ' + KAMERA_NAMEN.frei + ' (C = zurück)'); }
+  if (!drinnen) {
+    if (e.neustart) { gefecht.zuruecksetzen(); gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
+    if (e.hilfe) hilfeUmschalten();
+    if (e.kamera) zeigeMeldung('Kamera: ' + KAMERA_NAMEN[kamera.naechsterModus()]);
+    if ((e.maus.dx || e.maus.dy) && kamera.modus() !== 'frei') { kamera.setzeModus('frei'); zeigeMeldung('Kamera: ' + KAMERA_NAMEN.frei + ' (C = zurück)'); }
+  }
   if (befehl.stopp) offen.stopp = true;
   if (befehl.daempferUmschalten) offen.daempfer = !offen.daempfer;
 
@@ -164,9 +177,15 @@ function frame(jetzt) {
   if (trefferImBild > 0) { document.body.classList.add('treffer'); setTimeout(() => document.body.classList.remove('treffer'), 120); trefferImBild = 0; }
   if (sim.z.zerstoert && !wrackGemeldet) { zeigeMeldung(SCHIFFSNAME + ' ZERSTÖRT — N = Neustart'); wrackGemeldet = true; }
   darstellen(dt, rest / SCHRITT);
-  kamera.update(dt, lagePos, lageRot, e);
-  staub.aktualisiere(bild.camera.position, sim.z.vel);
-  bild.zeichnen();
+  if (drinnen) {
+    // WARUM darstellen trotzdem: Flak-Effekte und Turm-Modelle laufen weiter, sonst platzt beim Hinausgehen alles auf einmal
+    bruecke.aktualisiere(dt, zeit);
+    bruecke.zeichne();
+  } else {
+    kamera.update(dt, lagePos, lageRot, drinnen ? null : e);
+    staub.aktualisiere(bild.camera.position, sim.z.vel);
+    bild.zeichnen();
+  }
   gefechtHud(dt);
   cic.aktualisiere(dt);
   requestAnimationFrame(frame);
@@ -174,14 +193,15 @@ function frame(jetzt) {
 
 // ---------------- DEBUG / Testhilfen (Browser-Konsole) ----------------
 window.spiel = {
-  THREE, bild, gefecht, welt, sim, flak, angreifer, grafik, modell, kamera, flakBefehl, SCHRITT, cic, zentrale,
+  THREE, bild, gefecht, welt, sim, flak, angreifer, grafik, modell, kamera, flakBefehl, SCHRITT, cic, zentrale, bruecke, raum,
   befehlErsatz: null,
   /** n ganze Bilder von Hand (verdecktes Pane: requestAnimationFrame läuft nicht). */
   bilder(n = 60, befehl = {}) {
     flakBedienen();
     for (let i = 0; i < n; i++) { simSchritt({ ...befehl, ...(this.befehlErsatz ?? {}) }); zeit += SCHRITT; darstellen(SCHRITT, 1); kamera.update(SCHRITT, lagePos, lageRot, null); }
-    staub.aktualisiere(bild.camera.position, sim.z.vel);
-    bild.zeichnen(); gefechtHud(SCHRITT * n); cic.aktualisiere(SCHRITT * n);
+    if (bruecke.aktiv) { bruecke.aktualisiere(SCHRITT * n, zeit); bruecke.zeichne(); }
+    else { staub.aktualisiere(bild.camera.position, sim.z.vel); bild.zeichnen(); }
+    gefechtHud(SCHRITT * n); cic.aktualisiere(SCHRITT * n);
     return { ...gefecht.zaehler, hp: Math.round(sim.z.hp), welle: angreifer.welle.nr, ...grafik.zaehler };
   },
   taste(code) { flakTasten.add(code); return code; },

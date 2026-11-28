@@ -1,0 +1,16 @@
+/* ZWECK: Anzeige-Elemente der begehbaren Brücke (R24): Bedienhinweis unten, Posten-Ziel in der Bildmitte, Fadenkreuz.
+   In der Brücke verschwindet das Außen-HUD bis auf die Meldungszeile. Geladen per import aus bruecke.js. */
+body.in-bruecke #hud > *:not(#meldung) { display: none !important; }
+body.in-bruecke #zum-menue { display: none !important; }
+#br-hinweis, #br-ziel, #br-kreuz { display: none; }
+body.in-bruecke #br-hinweis { display: block; position: fixed; left: 12px; bottom: 10px; max-width: min(880px, 60vw); z-index: 55;
+  font: 12px/1.6 Consolas, 'Courier New', monospace; color: #c89850; background: rgba(6, 8, 9, 0.72);
+  border: 1px solid #3a4144; padding: 5px 10px; pointer-events: none; }
+body.in-bruecke #br-hinweis b { color: #ffc870; font-weight: normal; border: 1px solid #6a5434; padding: 0 4px; border-radius: 2px; }
+body.in-bruecke #br-ziel { display: block; position: fixed; left: 50%; top: 58%; transform: translateX(-50%); z-index: 55;
+  font: 15px Consolas, 'Courier New', monospace; letter-spacing: 0.12em; color: #8affa8; text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+  pointer-events: none; }
+body.in-bruecke #br-ziel b { color: #ffc870; border: 1px solid #ffc870; padding: 0 6px; margin-right: 6px; }
+body.in-bruecke #br-kreuz.an { display: block; position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+  border-radius: 50%; background: rgba(200, 255, 210, 0.7); z-index: 55; pointer-events: none; }
+body.in-bruecke #meldung { z-index: 56; }

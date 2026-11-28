@@ -4,22 +4,19 @@
 //        Kippschalter-Pulte mit Nietenplatten. EIGENE Begriffe und Gestaltung (E-005).
 //        Aufbau: Mitte = Lageschirm (lageschirm.js) + Kapitäns-Pult darüber + Bordbuch darunter; links Navigator und
 //        Crew/Mechanik; rechts Waffen & Sensorik.
-// LIEFERT: erstelleCic({ gefecht, zentrale, flakBefehl, sende, name? }) → { get aktiv, umschalten(), aktualisiere(dt),
-//          lageschirm, wurzel }
+//        R24: kein Vollbild mehr — in der begehbaren Brücke (src/bruecke/bruecke.js) erscheint nur die Tafel des
+//        übernommenen Postens (zeigePosten). Der Navigator setzt keinen Kurs mehr (das macht der Kapitän am Lagetisch).
+// LIEFERT: erstelleCic({ gefecht, zentrale, flakBefehl, sende, name? }) → { get aktiv, get posten, zeigePosten(id|null),
+//          aktualisiere(dt), lageschirm, wurzel }
 //          sende(befehl) → { ok, grund? } | undefined — JEDE Eingabe geht nur hierüber (Befehle aus stationsbefehle.js);
 //          die Projektleitung leitet sie an zentrale.befehl (und überträgt zustand.waffen in flakBefehl).
-// TASTEN: aktiv → ein Lauscher in der CAPTURE-Phase auf window schluckt ALLE keydown außer Tab (Projektleitung schaltet
-//        damit um) — WARUM alles: Flugsteuerung (eingabe.js), Flak-Tasten (gefecht.js), Menü-Esc (zurueck.js) und
-//        Richtschütze lauschen auf window; ohne Schlucken flöge das Schiff beim Tippen einer Durchsage mit.
-//        Esc schließt die Zentrale (im Eingabefeld: nur Feld verlassen). Tippen in Feldern geht weiter (kein
-//        preventDefault). keyup bleibt durchgelassen; beim Öffnen meldet ein künstliches window-„blur“ an eingabe.js,
-//        dass alle Tasten losgelassen sind (sonst liefe ein gehaltenes W weiter).
+// TASTEN: verteilt seit R24 die Brücke (Einfang-Phase dort); die CIC hat keinen eigenen Tasten-Lauscher mehr.
 // REGEL: liest Sim-Zustand nur. DOM-Texte nur bei Änderung (setze/klasse mit Merkwert), DOM-Takt 10 Hz, Lageschirm ≤ 30 Hz,
 //        Aufbau einmal beim Erstellen (feste Zeilen-/Zellen-Vorräte, keine Neuaufbauten pro Bild).
 import './cic.css';
 import { erstelleLageschirm, MASSSTAEBE } from './lageschirm.js';
 import { zuWelt, zuSchiff } from '../sim/ki/schiffsrahmen.js';
-import { BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, HOEHE_MAX, ANSAGE_MAX, ENERGIE_SUMME, STATIONEN } from '../netz/stationsbefehle.js';
+import { BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, ANSAGE_MAX, ENERGIE_SUMME, STATIONEN } from '../netz/stationsbefehle.js';
 import { ZENTRALE } from '../sim/zentrale.js';
 
 const GRAD = Math.PI / 180;
@@ -28,6 +25,7 @@ const TAKT_DOM = 0.1, TAKT_SCHIRM = 1 / 30;
 const KONTAKT_ZEILEN = 10;
 const ALARM_TEXT = { gruen: ['GRÜN', 'Marschfahrt · Waffen gesichert'], gelb: ['GELB', 'Bereitschaft · ¾ besetzt'], rot: ['ROT', 'Gefechtsstationen'] };
 const ARBEIT_TEXT = { frei: 'frei', unterwegs: 'unterwegs', repariert: 'repariert', bereit: 'bereit' };
+const PHASE_TEXT = { leer: 'keine Route', fahrt: 'in Fahrt', ausrichten: 'richtet aus', halten: 'hält Position' };
 
 // ---------- kleine DOM-Helfer (nur beim Aufbau Objekte anlegen) ----------
 function el(tag, cls, text, eltern) {
@@ -80,7 +78,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   el('span', 'cic-schiff', name, kopfleiste);
   el_.status = el('span', 'cic-status', '', kopfleiste);
   el_.uhr = el('span', 'cic-uhr', '00:00', kopfleiste);
-  el('span', 'cic-hinweis', 'Tab Außenansicht · Esc schließen', kopfleiste);
+  el('span', 'cic-hinweis', 'E / Esc Posten verlassen · Alt halten = umsehen · Tab Außenansicht', kopfleiste);
   const links = el('div', 'cic-spalte cic-links', null, wurzel);
   const mitte = el('div', 'cic-mitte', null, wurzel);
   const rechts = el('div', 'cic-spalte cic-rechts', null, wurzel);
@@ -157,26 +155,18 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   const nav = pult('NAVIGATOR', 'N-1', links, 'cic-navigator');
   const navRoehre = el('div', 'roehre gruen cic-tafel', null, nav.inhalt);
   el_.nav = {};
-  for (const [k, t] of [['ruder', 'RUDER'], ['soll', 'KURS SOLL'], ['ist', 'BUG IST'], ['rolle', 'ROLLE'], ['fahrt', 'FAHRT'], ['tempo', 'TEMPO'], ['antrieb', 'ANTRIEB']]) {
+  // R24 (Nutzer: „der Navigator kann gestrichen werden, das macht der Captain an seinem Lagetisch per Wegpunkte — den
+  // Navigator-Posten trotzdem beibehalten“): kein eigenes Kurssetzen mehr; der Navigator fährt die Kapitäns-Route ab
+  // (Fahrtstufe = Höchstfahrt) oder nimmt das Ruder von Hand — dann fliegt man vom Pult aus mit den Flugtasten.
+  for (const [k, t] of [['ruder', 'RUDER'], ['route', 'ROUTE'], ['naechster', 'NÄCHSTER WP'], ['rest', 'REST'], ['ist', 'BUG IST'], ['rolle', 'ROLLE'], ['fahrt', 'FAHRT'], ['tempo', 'TEMPO'], ['antrieb', 'ANTRIEB']]) {
     const z = el('div', 'cic-tafelzeile', null, navRoehre); el('span', null, t, z); el_.nav[k] = el('b', null, '–', z);
   }
-  /** Ausgangskurs für ±-Tasten: der befohlene, sonst der jetzige Bug (WARUM: „+10“ heißt 10° vom aktuellen Kurs). */
-  function basisKurs() {
-    const N = Zs.navigator;
-    if (N.kursAktiv) return { p: N.peilung, h: N.hoehe };
-    const b = bugIst();
-    return { p: Math.atan2(-b.x, b.z), h: Math.max(-HOEHE_MAX, Math.min(HOEHE_MAX, Math.asin(Math.max(-1, Math.min(1, b.y))))) };
-  }
-  const kursNach = (p, h) => schicke({ station: 'navigator', art: 'kurs', peilung: ((p % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), hoehe: Math.max(-HOEHE_MAX, Math.min(HOEHE_MAX, h)) });
-  const peilReihe = el('div', 'cic-reihe', null, nav.inhalt); el('label', null, 'PEILUNG', peilReihe);
-  for (const d of [-45, -10, -1, 1, 10, 45]) knopf(vz(d), () => { const b = basisKurs(); kursNach(b.p + d * GRAD, b.h); }, peilReihe, 'klein');
-  const hoeheReihe = el('div', 'cic-reihe', null, nav.inhalt); el('label', null, 'HÖHE', hoeheReihe);
-  for (const d of [-10, -5, 0, 5, 10]) knopf(d === 0 ? 'EBEN' : vz(d), () => { const b = basisKurs(); kursNach(b.p, d === 0 ? 0 : b.h + d * GRAD); }, hoeheReihe, 'klein');
   const navReihe = el('div', 'cic-reihe', null, nav.inhalt);
-  knopf('KURS HALTEN', () => { const b = basisKurs(); kursNach(b.p, b.h); }, navReihe).title = 'Autopilot hält den jetzigen Kurs';
-  el_.kursWahl = knopf('AM SCHIRM', () => { schirm.setzeKursWahl(!schirm.kursWahl); zeichneJetzt(); }, navReihe);
-  el_.kursWahl.title = 'Dann einen Punkt auf dem Lageschirm anklicken';
-  knopf('RUDER FREI', () => schicke({ station: 'navigator', art: 'kursAus' }), navReihe, 'rot').title = 'Autopilot und Fahrtvorgabe aus — Steuer wieder von Hand';
+  el_.folgen = knopf('ROUTE FOLGEN', () => schicke({ station: 'navigator', art: 'route', folgen: true }), navReihe);
+  el_.folgen.title = 'Die Wegpunkte des Kapitäns abfliegen (Fahrtstufe = Höchstfahrt)';
+  el_.hand = knopf('RUDER VON HAND', () => schicke({ station: 'navigator', art: 'kursAus' }), navReihe, 'rot');
+  el_.hand.title = 'Route anhalten — am Pult mit W/S, A/D, ↑/↓, Q/E selbst steuern';
+  el_.navHinweis = el('div', 'cic-freigabe', '', nav.inhalt);
   const fahrtReihe = el('div', 'cic-reihe', null, nav.inhalt); el('label', null, 'FAHRT', fahrtReihe);
   el_.fahrt = FAHRTSTUFEN.map((f) => knopf(f.name.toUpperCase(), () => schicke({ station: 'navigator', art: 'fahrt', stufe: f.stufe }), fahrtReihe, 'klein'));
   knopf('STOPP', () => schicke({ station: 'navigator', art: 'stopp' }), fahrtReihe, 'klein rot');
@@ -315,9 +305,19 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
 
     // ----- Navigator -----
     const b = bugIst(), peilIst = Math.atan2(-b.x, b.z), hIst = Math.asin(Math.max(-1, Math.min(1, b.y)));
-    setze(el_.nav.ruder, N.kursAktiv ? 'AUTOPILOT' : N.fahrtAktiv ? 'HAND · Fahrt vorgegeben' : 'HAND');
-    klasse(el_.nav.ruder, 'an', N.kursAktiv);
-    setze(el_.nav.soll, N.kursAktiv ? grad3(N.peilung) + '°  ' + vz(Math.round(N.hoehe / GRAD)) + '°' : '— (Ruder frei)');
+    const Rt = Zs.route, routeAn = !!Rt && Rt.folgt && Rt.anzahl > 0;
+    setze(el_.nav.ruder, routeAn ? 'ROUTE · ' + (PHASE_TEXT[Rt.phase] ?? Rt.phase) : N.kursAktiv ? 'AUTOPILOT (Kurs)' : N.fahrtAktiv ? 'HAND · Fahrt vorgegeben' : 'HAND');
+    klasse(el_.nav.ruder, 'an', routeAn || N.kursAktiv);
+    if (Rt && Rt.anzahl > 0) {
+      setze(el_.nav.route, Rt.anzahl + ' Wegpunkt' + (Rt.anzahl === 1 ? '' : 'e') + (Rt.folgt ? '' : ' · ANGEHALTEN'));
+      const p = Rt.punkte[Math.min(Rt.ziel, Rt.anzahl - 1)];
+      relTmp.x = p.x - z.pos.x; relTmp.y = p.y - z.pos.y; relTmp.z = p.z - z.pos.z;
+      setze(el_.nav.naechster, Rt.ziel < Rt.anzahl ? 'WP' + (Rt.ziel + 1) + ' · ' + grad3(Math.atan2(-relTmp.x, relTmp.z)) + '° · ' +
+        (Math.hypot(relTmp.x, relTmp.y, relTmp.z) / 1000).toFixed(2) + ' km · ' + vz(Math.round(relTmp.y)) + ' m' : 'Ziel erreicht');
+      setze(el_.nav.rest, Number.isFinite(Rt.restWeg) ? (Rt.restWeg / 1000).toFixed(2) + ' km' + (Number.isFinite(Rt.restZeit) && Rt.restZeit > 0 ? ' · ' + Math.ceil(Rt.restZeit) + ' s' : '') + (Rt.drossel < 0.98 ? ' · GEDROSSELT ' + Math.round(Rt.drossel * 100) + ' %' : '') : '–');
+    } else { setze(el_.nav.route, '— (Kapitän setzt Wegpunkte am Lagetisch)'); setze(el_.nav.naechster, '–'); setze(el_.nav.rest, '–'); }
+    klasse(el_.folgen, 'an', routeAn); klasse(el_.hand, 'an', !routeAn && !N.kursAktiv);
+    setze(el_.navHinweis, routeAn || N.kursAktiv ? 'Ruder beim Autopiloten · Fahrtstufe = Höchstfahrt' : 'RUDER VON HAND — am Pult fliegen: W/S Hebel, A/D gieren, ↑/↓ Nase, Q/E rollen');
     setze(el_.nav.ist, grad3(peilIst) + '°  ' + vz(Math.round(hIst / GRAD)) + '°');
     // Rolle: Backbord-Achse (+X) hebt sich bei Rolle nach rechts → seite.y > 0 = rechts gerollt
     const seite = zuWelt(z, LINKS, relTmp);
@@ -328,7 +328,6 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     setze(el_.nav.antrieb, (Wk.nachbrennerFrei ? 'Nachbrenner frei' : 'Nachbrenner GESPERRT') + (Wk.drehFaktor < 0.99 ? ' · Ruder ' + Math.round(Wk.drehFaktor * 100) + ' %' : ''));
     klasse(el_.nav.antrieb, 'warn', !Wk.nachbrennerFrei);
     el_.fahrt.forEach((k, i) => klasse(k, 'an', N.fahrtAktiv && N.stufe === FAHRTSTUFEN[i].stufe));
-    klasse(el_.kursWahl, 'an', schirm.kursWahl);
     el_.massstab.forEach((k, i) => klasse(k, 'an', schirm.massstab === MASSSTAEBE[i]));
 
     // ----- Crew/Mechanik -----
@@ -422,27 +421,18 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   }
   const bordbuchTmp = [];
 
-  // ---------- Tasten (siehe Kopf) ----------
-  addEventListener('keydown', (e) => {
-    if (!aktiv || e.code === 'Tab') return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      if (e.target instanceof HTMLInputElement) e.target.blur(); else umschalten();
-    }
-    e.stopImmediatePropagation();
-  }, true);
-
-  function umschalten() {
-    aktiv = !aktiv;
-    klasse(wurzel, 'an', aktiv);
-    if (aktiv) {
-      dispatchEvent(new Event('blur')); // eingabe.js: alle Tasten gelten als losgelassen
-      zeichneJetzt();
-    } else {
-      schirm.setzeKursWahl(false);
-      // WARUM blur: sonst bleibt ein Knopf fokussiert und die Leertaste „klickt“ ihn in der Außenansicht
-      if (wurzel.contains(document.activeElement)) document.activeElement.blur();
-    }
+  // ---------- Posten zeigen (R24: begehbare Brücke) ----------
+  // Die Tafeln erscheinen nur noch einzeln, wenn man in der Brücke einen Posten übernommen hat (src/bruecke/bruecke.js);
+  // die Tasten verteilt die Brücke (früher fing die CIC hier alle Tasten selbst ab).
+  let posten = null;
+  function zeigePosten(id) {
+    posten = id ?? null;
+    aktiv = posten !== null;
+    klasse(wurzel, 'an', aktiv); klasse(wurzel, 'posten', aktiv);
+    for (const p of ['navigator', 'waffen', 'technik', 'kapitaen']) klasse(wurzel, 'p-' + p, posten === p);
+    if (aktiv) zeichneJetzt();
+    // WARUM blur: sonst bleibt ein Knopf fokussiert und die Leertaste „klickt“ ihn später
+    else if (wurzel.contains(document.activeElement)) document.activeElement.blur();
     return aktiv;
   }
 
@@ -450,9 +440,10 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     zeit += dt;
     schirm.spurTakt(dt);
     if (!aktiv) return;
-    if ((uhrSchirm += dt) >= TAKT_SCHIRM) { uhrSchirm = 0; schirm.zeichne(zeit); }
+    // WARUM nur am Waffen-Posten: nur dort ist der 2D-Schirm in der Tafel sichtbar (Kapitän hat den Lagetisch)
+    if (posten === 'waffen' && (uhrSchirm += dt) >= TAKT_SCHIRM) { uhrSchirm = 0; schirm.zeichne(zeit); }
     if ((uhrDom += dt) >= TAKT_DOM) { const d = uhrDom; uhrDom = 0; aktualisiereDom(d); }
   }
 
-  return { get aktiv() { return aktiv; }, umschalten, aktualisiere, lageschirm: schirm, wurzel };
+  return { get aktiv() { return aktiv; }, get posten() { return posten; }, zeigePosten, aktualisiere, lageschirm: schirm, wurzel };
 }

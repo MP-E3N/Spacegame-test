@@ -2,7 +2,7 @@
 //        eigenes Schiff in der Mitte mit Bugrichtung, Entfernungsringe 500/1000/2000/3000 m, Kompassrose (Weltkurs),
 //        Kontakte mit Typ-Symbol (Boot = Raute, Panzerboot = Vollquadrat mit Rahmen), Spur der letzten Sekunden,
 //        Höhe über/unter, Flak-Räume (ki.lage.schirme), Navigator-Kurslinie, Sensorgrenze, Abtaststrahl.
-// LIEFERT: erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick }) → { zeichne(zeit), spurTakt(dt), massstab (get/set),
+// LIEFERT: erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick, feste? { breite, hoehe } (R24: Textur ohne DOM) }) → { zeichne(zeit), spurTakt(dt), massstab (get/set),
 //          setzeKursWahl(bool), get kursWahl, auswahl (get/set: zielId | null), MASSSTAEBE }
 //          beiKlick({ art: 'kontakt', zielId } | { art: 'kurs', peilung }) — die CIC macht daraus Befehle.
 // REGEL: NORDEN OBEN = Welt +Z, rechts = Welt −X (Draufsicht von oben, Schiff lokal +X = Backbord = links).
@@ -19,7 +19,7 @@ const FARBE = {
   wahl: '#ffe08a', vorgabe: '#ff3a2a', schirm: 'rgba(120, 230, 150, 0.35)', sensor: 'rgba(255, 90, 60, 0.5)', strahl: 'rgb(120, 255, 160)',
 };
 
-export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick }) {
+export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () => {}, feste = null }) {
   const ctx = canvas.getContext('2d');
   let massstab = MASSSTAEBE[2], kursWahl = false, auswahl = null;
   let breite = 0, hoehe = 0, dpr = 1, maus = null;
@@ -29,12 +29,17 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick }) {
   let spurUhr = 0, glanz = null, glanzFuer = -1;
   const tmp = { x: 0, y: 0, z: 0 }, bug = { x: 0, y: 0, z: 0 }, VOR = { x: 0, y: 0, z: 1 };
 
-  // WARUM ResizeObserver: Größe nur bei Änderung lesen — ein clientWidth-Lesen je Bild erzwänge ein Layout
-  new ResizeObserver(() => {
-    dpr = Math.min(2, globalThis.devicePixelRatio || 1);
-    breite = canvas.clientWidth; hoehe = canvas.clientHeight;
-    canvas.width = Math.max(1, Math.round(breite * dpr)); canvas.height = Math.max(1, Math.round(hoehe * dpr));
-  }).observe(canvas);
+  if (feste) {
+    // R24: Schirm als Textur in der Brücke (Leinwand nicht im DOM) — feste Pixelgröße statt Beobachter
+    breite = feste.breite; hoehe = feste.hoehe; canvas.width = breite; canvas.height = hoehe;
+  } else {
+    // WARUM ResizeObserver: Größe nur bei Änderung lesen — ein clientWidth-Lesen je Bild erzwänge ein Layout
+    new ResizeObserver(() => {
+      dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+      breite = canvas.clientWidth; hoehe = canvas.clientHeight;
+      canvas.width = Math.max(1, Math.round(breite * dpr)); canvas.height = Math.max(1, Math.round(hoehe * dpr));
+    }).observe(canvas);
+  }
 
   const radius = () => Math.max(40, Math.min(breite, hoehe) / 2 - 26);
   const k = () => radius() / massstab;
@@ -146,6 +151,19 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick }) {
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + s * R, cy + c * R); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
       ctx.fillStyle = FARBE.kurs; ctx.textAlign = 'center';
       ctx.fillText('KURS ' + grad(N.peilung) + (N.hoehe ? (N.hoehe > 0 ? ' +' : ' ') + Math.round(N.hoehe * 180 / Math.PI) + '°' : ''), cx + s * R * 0.62 + 14, cy + c * R * 0.62 - 10);
+    }
+    // R24: Kapitäns-Route (Wegpunkte ab dem angeflogenen, Linie vom Schiff aus)
+    const Rt = zentrale.zustand.route;
+    if (Rt && Rt.anzahl > Rt.ziel) {
+      ctx.strokeStyle = ctx.fillStyle = FARBE.kurs; ctx.setLineDash([8, 5]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      for (let i = Rt.ziel; i < Rt.anzahl; i++) { const p = Rt.punkte[i]; ctx.lineTo(cx - (p.x - z.pos.x) * kk, cy - (p.z - z.pos.z) * kk); }
+      ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; ctx.textAlign = 'left';
+      for (let i = Rt.ziel; i < Rt.anzahl; i++) {
+        const p = Rt.punkte[i], sx = cx - (p.x - z.pos.x) * kk, sy = cy - (p.z - z.pos.z) * kk;
+        ctx.beginPath(); ctx.moveTo(sx, sy - 5); ctx.lineTo(sx + 5, sy); ctx.lineTo(sx, sy + 5); ctx.lineTo(sx - 5, sy); ctx.closePath(); ctx.fill();
+        ctx.fillText('WP' + (i + 1), sx + 8, sy + 10);
+      }
     }
     if (kursWahl && maus) {
       ctx.strokeStyle = FARBE.kurs; ctx.globalAlpha = 0.5; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(maus.x, maus.y); ctx.stroke(); ctx.globalAlpha = 1;

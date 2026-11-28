@@ -1,0 +1,100 @@
+// ZWECK: Bildschirme an den Pulten der Brücke (R24) — damit der Raum lebt, auch wenn niemand am Posten sitzt:
+//        Übersichtsschirm = 2D-Lageschirm der CIC (lageschirm.js) als Textur; Pult-Schirme mit Röhren-Kennzahlen
+//        (Navigator: Fahrt/Bug/Route · Waffen: kleiner Lageschirm · Crew & Mechanik: Schadensbalken · Kapitän: Bordbuch).
+// LIEFERT: erstelleSchirme({ raum, gefecht, zentrale }) → { aktualisiere(dt, zeit) }
+// REGEL: liest nur. Feste Leinwände, Zeichnen ≤ 5 Hz (Übersicht 10 Hz) und nur, solange die Brücke gezeigt wird.
+import * as THREE from 'three';
+import { erstelleLageschirm } from '../cic/lageschirm.js';
+import { FAHRTSTUFEN, STATIONEN } from '../netz/stationsbefehle.js';
+import { zuWelt } from '../sim/ki/schiffsrahmen.js';
+
+const GRUEN = '#8affa8', MATT = '#4f9a66', BERN = '#e0a040', ROT = '#ff5a3a';
+const VOR = { x: 0, y: 0, z: 1 };
+
+function textur(mesh, breite, hoehe) {
+  const canvas = document.createElement('canvas');
+  canvas.width = breite; canvas.height = hoehe;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (mesh?.material) { mesh.material.map = tex; mesh.material.color.setRGB(1.15, 1.15, 1.15); mesh.material.needsUpdate = true; }
+  return { canvas, ctx: canvas.getContext('2d'), tex };
+}
+const grad3 = (rad) => String(Math.round(((rad * 180 / Math.PI) % 360 + 360) % 360) % 360).padStart(3, '0');
+const uhrzeit = (takt) => { const s = Math.floor(takt / 60); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+
+export function erstelleSchirme({ raum, gefecht, zentrale }) {
+  const Zs = zentrale.zustand, P = raum.posten;
+  const ueber = raum.uebersicht ? textur(raum.uebersicht, 1024, 576) : null;
+  const ueberSchirm = ueber ? erstelleLageschirm({ canvas: ueber.canvas, gefecht, zentrale, feste: { breite: 1024, hoehe: 576 } }) : null;
+  if (ueberSchirm) ueberSchirm.massstab = 3500;
+  const nav = P.navigator?.schirm ? textur(P.navigator.schirm, 512, 320) : null;
+  const waf = P.waffen?.schirm ? textur(P.waffen.schirm, 512, 384) : null;
+  const wafSchirm = waf ? erstelleLageschirm({ canvas: waf.canvas, gefecht, zentrale, feste: { breite: 512, hoehe: 384 } }) : null;
+  if (wafSchirm) wafSchirm.massstab = 2200;
+  const tech = P.technik?.schirm ? textur(P.technik.schirm, 512, 320) : null;
+  const kap = P.kapitaen?.schirm ? textur(P.kapitaen.schirm, 512, 320) : null;
+  let uhrU = 0, uhrP = 0;
+  const bug = { x: 0, y: 0, z: 0 }, buch = [];
+
+  function kopf(ctx, b, h, titel) {
+    ctx.fillStyle = '#030805'; ctx.fillRect(0, 0, b, h);
+    ctx.fillStyle = 'rgba(40, 90, 55, 0.25)'; ctx.fillRect(0, 0, b, 34);
+    ctx.font = 'bold 22px Consolas, monospace'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.fillStyle = BERN; ctx.fillText(titel, 14, 18);
+    ctx.font = '22px Consolas, monospace';
+  }
+  function zeile(ctx, y, links, rechts, farbe = GRUEN) {
+    ctx.fillStyle = MATT; ctx.textAlign = 'left'; ctx.fillText(links, 14, y);
+    ctx.fillStyle = farbe; ctx.textAlign = 'right'; ctx.fillText(rechts, 498, y);
+  }
+
+  function zeichneNavigator() {
+    const { ctx, tex } = nav, z = gefecht.schiff.z, N = Zs.navigator, Rt = Zs.route;
+    kopf(ctx, 512, 320, 'NAVIGATOR · RUDER');
+    zuWelt(z, VOR, bug);
+    const routeAn = Rt && Rt.folgt && Rt.anzahl > 0;
+    zeile(ctx, 62, 'RUDER', routeAn ? 'ROUTE' : N.kursAktiv ? 'AUTOPILOT' : 'HAND', routeAn ? BERN : GRUEN);
+    zeile(ctx, 96, 'BUG', grad3(Math.atan2(-bug.x, bug.z)) + '°');
+    zeile(ctx, 130, 'FAHRT', Math.round(Math.hypot(z.vel.x, z.vel.y, z.vel.z)) + ' m/s');
+    zeile(ctx, 164, 'STUFE', N.fahrtAktiv ? FAHRTSTUFEN[N.stufe + 1].name.toUpperCase() : 'Hand');
+    zeile(ctx, 198, 'HEBEL', Math.round(z.hebel * 100) + ' %');
+    zeile(ctx, 232, 'WEGPUNKTE', Rt && Rt.anzahl ? (Math.min(Rt.ziel + 1, Rt.anzahl)) + ' / ' + Rt.anzahl : '—');
+    zeile(ctx, 266, 'REST', Rt && Rt.anzahl && Number.isFinite(Rt.restWeg) ? (Rt.restWeg / 1000).toFixed(2) + ' km' : '—');
+    tex.needsUpdate = true;
+  }
+  function zeichneTechnik() {
+    const { ctx, tex } = tech;
+    kopf(ctx, 512, 320, 'CREW & MECHANIK');
+    Zs.bereiche.forEach((b, i) => {
+      const y = 52 + i * 42;
+      ctx.fillStyle = MATT; ctx.textAlign = 'left'; ctx.font = '18px Consolas, monospace'; ctx.fillText(b.name.toUpperCase(), 14, y + 10);
+      ctx.strokeStyle = '#2c4a34'; ctx.strokeRect(14, y + 20, 484, 12);
+      ctx.fillStyle = b.stufe === 2 ? ROT : b.stufe === 1 ? BERN : GRUEN;
+      ctx.fillRect(15, y + 21, Math.max(0, 482 * b.zustand), 10);
+    });
+    tex.needsUpdate = true;
+  }
+  function zeichneKapitaen() {
+    const { ctx, tex } = kap;
+    kopf(ctx, 512, 320, 'BORDBUCH · ALARM ' + ({ gruen: 'GRÜN', gelb: 'GELB', rot: 'ROT' })[Zs.alarm]);
+    ctx.font = '17px Consolas, monospace'; ctx.textAlign = 'left';
+    zentrale.ansagen(9, buch).forEach((a, i) => {
+      ctx.fillStyle = MATT; ctx.fillText(uhrzeit(a.takt) + ' ' + (STATIONEN[a.station] ?? a.station).slice(0, 9).toUpperCase(), 14, 56 + i * 29);
+      ctx.fillStyle = /AUSGEFALLEN|ALARM ROT/.test(a.text) ? ROT : GRUEN; ctx.fillText(a.text.slice(0, 30), 190, 56 + i * 29);
+    });
+    tex.needsUpdate = true;
+  }
+
+  function aktualisiere(dt, zeit) {
+    ueberSchirm?.spurTakt(dt); wafSchirm?.spurTakt(dt);
+    if (ueberSchirm && (uhrU += dt) >= 0.1) { uhrU = 0; ueberSchirm.zeichne(zeit); ueber.tex.needsUpdate = true; }
+    if ((uhrP += dt) >= 0.2) {
+      uhrP = 0;
+      if (nav) zeichneNavigator();
+      if (waf) { wafSchirm.zeichne(zeit); waf.tex.needsUpdate = true; }
+      if (tech) zeichneTechnik();
+      if (kap) zeichneKapitaen();
+    }
+  }
+  return { aktualisiere };
+}

@@ -1,0 +1,338 @@
+// ZWECK: Lagetisch des Kapitäns in der Brücke (R24, Nutzer: „das macht der Captain an seinem Lagetisch per Wegpunkte —
+//        das Navigationssystem von BSG Deadlock übernehmen, nur fortlaufend“). Holo-Anzeige über der runden Tischplatte:
+//        Raster-Ebene in Schiffshöhe mit Entfernungsringen, eigenes Schiff in der Mitte, Kontakte mit Höhenstielen zur
+//        Ebene, Kapitäns-Route (Wegpunkte mit Stiel + Ausrichtungspfeil) und die laufend nachgerechnete Bahn
+//        (grün fliegbar · gelb gedrosselt · rot nicht erreicht). Geste zum Setzen (Protokoll R24):
+//          Maus bewegen = Geist auf der Ebene · Umschalt halten + Maus hoch/runter = Höhe ·
+//          linke Taste drücken = Ort fest, ziehen = Endausrichtung, loslassen = gesetzt (Klick = neue Route,
+//          Strg + Klick = anhängen) · Rechtsklick auf einen Wegpunkt = löschen · Entf = letzten löschen · Rad = Maßstab.
+// LIEFERT: erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, leinwand, kamera, meldung? }) →
+//          { gruppe, aktualisiere(dt), setzeEingabe(an), get massstab, get geist, bedienen: { ... Testhilfen } }
+//          tisch = raum.lagetisch { mitte (Vector3, Raum), radius (m), hoehe (m) }
+// REGEL: Tisch WELTFEST ausgerichtet (Welt +Z = Bugseite des Tisches, Welt +X = Raum +X), Mitte = eigenes Schiff, Ebene =
+//        Höhe des Schiffs (Entscheidung E3). Liest Sim-Zustand nur; jede Änderung geht als Befehl über sende().
+//        Leistung: feste Puffer, keine neuen Objekte je Bild; Vorhersage ≤ 2 Hz (Route) bzw. ≤ 5 Hz (Geist).
+import * as THREE from 'three';
+import { MASSSTAEBE } from '../cic/lageschirm.js';
+import { ROUTE_MAX } from '../netz/stationsbefehle.js';
+import { erstelleVorhersage } from '../sim/route.js';
+
+const RINGE = [500, 1000, 2000, 3000];
+const HELL = 1.6; // WARUM > 1: Holo-Linien sollen leicht im Bloom glimmen (Schwelle 1,1), nicht weiß ausbrennen
+const ART_FARBE = [[0.3, 1.0, 0.45], [1.0, 0.75, 0.2], [1.0, 0.22, 0.12]];
+const TAKT = { route: 0.5, geist: 0.2 };
+
+function linienMat(farbe, deck = 0.85) {
+  return new THREE.LineBasicMaterial({ color: new THREE.Color(farbe).multiplyScalar(HELL), transparent: true, opacity: deck,
+    blending: THREE.AdditiveBlending, depthWrite: false });
+}
+function flaechenMat(farbe, deck = 0.9, draht = false) {
+  return new THREE.MeshBasicMaterial({ color: new THREE.Color(farbe).multiplyScalar(HELL), transparent: true, opacity: deck,
+    blending: THREE.AdditiveBlending, depthWrite: false, wireframe: draht });
+}
+function segmente(n, mat) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+  g.setDrawRange(0, 0);
+  const l = new THREE.LineSegments(g, mat); l.frustumCulled = false;
+  return l;
+}
+
+export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, leinwand, kamera, meldung = () => {} }) {
+  const R = tisch.radius, H = tisch.hoehe;
+  const gruppe = new THREE.Group();
+  gruppe.position.copy(tisch.mitte);
+  szene.add(gruppe);
+  let massstabNr = 1, s = R / MASSSTAEBE[massstabNr];
+  let eingabe = false;
+
+  // ---------- Raster ----------
+  const kreis = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => { const a = i / 96 * Math.PI * 2; return new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); }));
+  const ringMat = linienMat(0x2f9a58, 0.55);
+  const ringe = RINGE.map(() => { const l = new THREE.LineLoop(kreis, ringMat); gruppe.add(l); return l; });
+  const rand = new THREE.LineLoop(kreis, linienMat(0x5ae088, 0.9)); rand.scale.setScalar(R); gruppe.add(rand);
+  const speichen = segmente(12, linienMat(0x2f9a58, 0.3));
+  { const p = speichen.geometry.attributes.position.array; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; p.set([0, 0, 0, Math.sin(a) * R, 0, Math.cos(a) * R], i * 6); } speichen.geometry.setDrawRange(0, 24); }
+  gruppe.add(speichen);
+  const scheibe = new THREE.Mesh(new THREE.CircleGeometry(R, 64).rotateX(-Math.PI / 2), flaechenMat(0x0a3018, 0.35));
+  gruppe.add(scheibe);
+  // Bugmarke (Welt +Z = Tischseite zum Bug-Schott): kleines Dreieck am Rand
+  const marke = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.09, 3).rotateX(Math.PI / 2), flaechenMat(0x8affa8, 0.9));
+  marke.position.set(0, 0, R + 0.06); gruppe.add(marke);
+
+  // ---------- Eigenes Schiff ----------
+  const schiffMesh = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.13, 4).rotateX(Math.PI / 2), flaechenMat(0xa8ffc0, 0.95));
+  gruppe.add(schiffMesh);
+  const fahrtLinie = segmente(1, linienMat(0xa8ffc0, 0.7)); gruppe.add(fahrtLinie);
+
+  // ---------- Kontakte ----------
+  const ziele = gefecht.angreifer.ziele;
+  const feindMat = flaechenMat(0xff7a3a, 0.95);
+  const feinde = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.028), feindMat, ziele.length);
+  feinde.frustumCulled = false; feinde.count = 0; gruppe.add(feinde);
+  const feindStiele = segmente(ziele.length * 3, linienMat(0xff7a3a, 0.55)); gruppe.add(feindStiele);
+
+  // ---------- Route + Geist ----------
+  const wpMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.032), flaechenMat(0xffb040, 0.95), ROUTE_MAX);
+  wpMesh.frustumCulled = false; wpMesh.count = 0; gruppe.add(wpMesh);
+  const wpStiele = segmente(ROUTE_MAX * 4, linienMat(0xffb040, 0.7)); gruppe.add(wpStiele); // Stiel + Fußkreuz
+  const wpPfeile = segmente(ROUTE_MAX * 3, linienMat(0xffe08a, 0.95)); gruppe.add(wpPfeile);
+  const geistMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.04), flaechenMat(0xffe08a, 0.9, true)); geistMesh.visible = false; gruppe.add(geistMesh);
+  const geistStiel = segmente(4, linienMat(0xffe08a, 0.8)); gruppe.add(geistStiel);
+  const geistPfeil = segmente(3, linienMat(0xffffff, 0.9)); gruppe.add(geistPfeil);
+
+  function bahnLinie(deck) {
+    const v = erstelleVorhersage(), n = v.art.length + 1;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setDrawRange(0, 0);
+    const l = new THREE.Line(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: deck, blending: THREE.AdditiveBlending, depthWrite: false }));
+    l.frustumCulled = false; gruppe.add(l);
+    return { linie: l, v, uhr: 0, gueltig: false };
+  }
+  const bahn = bahnLinie(0.95), geistBahn = bahnLinie(0.6);
+
+  // ---------- Umrechnung Welt ↔ Holo ----------
+  const sz = () => gefecht.schiff.z;
+  const hx = (wx) => (wx - sz().pos.x) * s, hz = (wz) => (wz - sz().pos.z) * s;
+  const hy = (wy) => Math.max(-H, Math.min(H, (wy - sz().pos.y) * s));
+  const m4 = new THREE.Matrix4(), v3 = new THREE.Vector3(), q0 = new THREE.Quaternion(), eins = new THREE.Vector3(1, 1, 1);
+
+  function stiel(p, o, x, y, z, kreuz = 0.025) {
+    // senkrechter Stiel vom Punkt zur Ebene + kleines Fußkreuz auf der Ebene
+    p.set([x, y, z, x, 0, z, x - kreuz, 0, z, x + kreuz, 0, z, x, 0, z - kreuz, x, 0, z + kreuz], o);
+    return o + 18;
+  }
+  function pfeil(p, o, x, y, z, peil, l = 0.12) {
+    const dx = -Math.sin(peil), dz = Math.cos(peil), ex = x + dx * l, ez = z + dz * l, k = l * 0.35;
+    p.set([x, y, z, ex, y, ez,
+      ex, y, ez, ex - dx * k + dz * k * 0.7, y, ez - dz * k - dx * k * 0.7,
+      ex, y, ez, ex - dx * k - dz * k * 0.7, y, ez - dz * k + dx * k * 0.7], o);
+    return o + 18;
+  }
+
+  // ---------- Geste ----------
+  const geist = { sichtbar: false, x: 0, z: 0, y: 0, ausrichtung: null, zieht: false, anhaengen: false, schmutzig: false };
+  const maus = new THREE.Vector2(), strahl = new THREE.Raycaster(), ebene = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), treffer = new THREE.Vector3();
+  let umschalt = false;
+
+  function aufEbene(e, hoehe) {
+    const r = leinwand.getBoundingClientRect();
+    maus.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    strahl.setFromCamera(maus, kamera);
+    ebene.constant = -(tisch.mitte.y + hoehe);
+    if (!strahl.ray.intersectPlane(ebene, treffer)) return null;
+    treffer.sub(tisch.mitte);
+    return treffer;
+  }
+  /** Rest der aktuellen Route (ab dem angeflogenen Punkt) als Befehlspunkte. */
+  function restRoute() {
+    const Rt = zentrale.zustand.route, aus = [];
+    if (!Rt) return aus;
+    for (let i = Rt.ziel; i < Rt.anzahl; i++) { const p = Rt.punkte[i]; aus.push({ x: p.x, y: p.y, z: p.z, ausrichtung: p.ausrichtung }); }
+    return aus;
+  }
+  function geistPunkt() {
+    const z = sz();
+    return { x: z.pos.x + geist.x / s, y: z.pos.y + geist.y / s, z: z.pos.z + geist.z / s, ausrichtung: geist.ausrichtung };
+  }
+  function vorschlag() {
+    const liste = geist.anhaengen ? restRoute() : [];
+    if (liste.length >= ROUTE_MAX) return null;
+    liste.push(geistPunkt());
+    return liste;
+  }
+  function schicke(punkte, text) {
+    const r = sende({ station: 'kapitaen', art: 'route', punkte });
+    if (r && r.ok === false) meldung('Route abgewiesen: ' + r.grund); else if (text) meldung(text);
+    bahn.uhr = TAKT.route; // gleich neu vorhersagen
+    return r;
+  }
+
+  function beiBewegung(e) {
+    if (!eingabe) return;
+    geist.anhaengen = e.ctrlKey;
+    if (e.shiftKey && !geist.zieht && geist.sichtbar) {
+      // Höhe: Maus hoch = höher (Stiel wächst), Ort bleibt
+      geist.y = Math.max(-H, Math.min(H, geist.y - e.movementY * 0.003));
+      geist.schmutzig = true;
+      return;
+    }
+    const t = aufEbene(e, geist.zieht ? geist.y : 0);
+    if (geist.zieht) {
+      if (t) {
+        const dx = t.x - geist.x, dz = t.z - geist.z;
+        geist.ausrichtung = Math.hypot(dx, dz) > 0.05 ? Math.atan2(-dx, dz) : null;
+        geist.schmutzig = true;
+      }
+      return;
+    }
+    if (!t || Math.hypot(t.x, t.z) > R) { geist.sichtbar = false; return; }
+    geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.ausrichtung = null; geist.schmutzig = true;
+  }
+  function beiDruck(e) {
+    if (!eingabe || e.button !== 0 || !geist.sichtbar) return;
+    geist.zieht = true; geist.anhaengen = e.ctrlKey; geist.ausrichtung = null;
+    leinwand.setPointerCapture?.(e.pointerId);
+  }
+  function beiLoslassen(e) {
+    if (!geist.zieht || e.button !== 0) return;
+    geist.zieht = false;
+    const liste = vorschlag();
+    if (!liste) { meldung('Route voll (' + ROUTE_MAX + ' Wegpunkte) — Rechtsklick löscht einen'); return; }
+    const p = liste[liste.length - 1];
+    const d = Math.hypot(p.x - sz().pos.x, p.z - sz().pos.z);
+    schicke(liste, (geist.anhaengen ? 'Wegpunkt ' + liste.length + ' angehängt' : 'Neues Ziel') + ' · ' + (d / 1000).toFixed(2) + ' km' +
+      (Math.abs(p.y - sz().pos.y) > 20 ? ' · ' + (p.y > sz().pos.y ? '+' : '−') + Math.round(Math.abs(p.y - sz().pos.y)) + ' m' : '') +
+      (p.ausrichtung !== null ? ' · Ausrichtung ' + String(Math.round(((p.ausrichtung * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, '0') + '°' : ''));
+    geist.ausrichtung = null;
+  }
+  const proj = new THREE.Vector3();
+  function wegpunktAm(e) {
+    const Rt = zentrale.zustand.route; if (!Rt) return -1;
+    const r = leinwand.getBoundingClientRect();
+    let best = -1, bestD = 22 * 22;
+    for (let i = Rt.ziel; i < Rt.anzahl; i++) {
+      const p = Rt.punkte[i];
+      proj.set(hx(p.x), hy(p.y), hz(p.z)).add(tisch.mitte).project(kamera);
+      const px = (proj.x + 1) / 2 * r.width + r.left, py = (1 - proj.y) / 2 * r.height + r.top;
+      const d = (px - e.clientX) ** 2 + (py - e.clientY) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+  function loesche(i) {
+    const Rt = zentrale.zustand.route;
+    const liste = restRoute(); liste.splice(i - Rt.ziel, 1);
+    schicke(liste, liste.length ? 'Wegpunkt ' + (i + 1) + ' gelöscht' : 'Route gelöscht');
+  }
+  function beiKontext(e) {
+    if (!eingabe) return;
+    e.preventDefault();
+    if (geist.zieht) { geist.zieht = false; geist.ausrichtung = null; return; }
+    const i = wegpunktAm(e);
+    if (i >= 0) loesche(i);
+  }
+  function beiRad(e) {
+    if (!eingabe) return;
+    massstabNr = Math.max(0, Math.min(MASSSTAEBE.length - 1, massstabNr + Math.sign(e.deltaY)));
+    s = R / MASSSTAEBE[massstabNr]; geist.sichtbar = false;
+    meldung('Lagetisch: Maßstab ' + (MASSSTAEBE[massstabNr] / 1000).toFixed(1) + ' km');
+  }
+  function beiTaste(e) {
+    if (!eingabe) return false;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') umschalt = e.type === 'keydown';
+    if (e.type !== 'keydown') return false;
+    if (e.code === 'Delete' || e.code === 'Backspace') {
+      const Rt = zentrale.zustand.route;
+      if (Rt && Rt.anzahl > Rt.ziel) loesche(Rt.anzahl - 1);
+      return true;
+    }
+    return false;
+  }
+  leinwand.addEventListener('pointermove', beiBewegung);
+  leinwand.addEventListener('pointerdown', beiDruck);
+  addEventListener('pointerup', beiLoslassen);
+  leinwand.addEventListener('contextmenu', beiKontext);
+  leinwand.addEventListener('wheel', beiRad, { passive: true });
+
+  function setzeEingabe(an) {
+    eingabe = !!an;
+    if (!eingabe) { geist.sichtbar = false; geist.zieht = false; }
+  }
+
+  // ---------- Bahn zeichnen ----------
+  function fuelleBahn(b, an) {
+    const g = b.linie.geometry, p = g.attributes.position.array, c = g.attributes.color.array, v = b.v;
+    if (!an || !b.gueltig || v.n === 0) { g.setDrawRange(0, 0); return; }
+    // erster Punkt = Schiff (die Vorhersage beginnt beim zuletzt gesehenen Zustand — WARUM: keine Lücke an der Spitze)
+    p[0] = 0; p[1] = 0; p[2] = 0; { const f = ART_FARBE[v.art[0]] ?? ART_FARBE[0]; c[0] = f[0] * HELL; c[1] = f[1] * HELL; c[2] = f[2] * HELL; }
+    let m = 1;
+    for (let i = 0; i < v.n; i++) {
+      const wx = v.pos[i * 3], wy = v.pos[i * 3 + 1], wz = v.pos[i * 3 + 2];
+      const x = hx(wx), z = hz(wz);
+      if (x * x + z * z > R * R * 1.02) break; // Bahn endet am Tischrand
+      p[m * 3] = x; p[m * 3 + 1] = hy(wy); p[m * 3 + 2] = z;
+      const f = ART_FARBE[v.art[i]] ?? ART_FARBE[0];
+      c[m * 3] = f[0] * HELL; c[m * 3 + 1] = f[1] * HELL; c[m * 3 + 2] = f[2] * HELL;
+      m++;
+    }
+    g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true;
+    g.setDrawRange(0, m);
+  }
+
+  function aktualisiere(dt) {
+    const z = sz(), Rt = zentrale.zustand.route;
+    // Ringe
+    RINGE.forEach((m, i) => { ringe[i].visible = m * s <= R * 1.001; ringe[i].scale.setScalar(m * s); });
+    // Schiff
+    schiffMesh.quaternion.copy(z.rot);
+    { const p = fahrtLinie.geometry.attributes.position.array, k = s * 8; // 8 s Fahrt voraus
+      p[0] = 0; p[1] = 0; p[2] = 0; p[3] = z.vel.x * k; p[4] = Math.max(-H, Math.min(H, z.vel.y * k)); p[5] = z.vel.z * k;
+      fahrtLinie.geometry.attributes.position.needsUpdate = true; fahrtLinie.geometry.setDrawRange(0, 2); }
+    // Kontakte (nur in Sensorreichweite und auf dem Tisch)
+    const rs = zentrale.wirkung.sensorReichweite;
+    let n = 0, o = 0;
+    const sp = feindStiele.geometry.attributes.position.array;
+    for (const g of ziele) {
+      if (!g.aktiv) continue;
+      const dx = g.pos.x - z.pos.x, dy = g.pos.y - z.pos.y, dzw = g.pos.z - z.pos.z;
+      if (Math.hypot(dx, dy, dzw) > rs) continue;
+      const x = dx * s, zz = dzw * s;
+      if (x * x + zz * zz > R * R) continue;
+      const y = hy(g.pos.y);
+      m4.compose(v3.set(x, y, zz), q0, eins); feinde.setMatrixAt(n++, m4);
+      o = stiel(sp, o, x, y, zz, 0.018);
+    }
+    feinde.count = n; feinde.instanceMatrix.needsUpdate = true;
+    feindStiele.geometry.attributes.position.needsUpdate = true; feindStiele.geometry.setDrawRange(0, o / 3);
+    // Wegpunkte
+    let w = 0, ow = 0, op = 0;
+    const ps = wpStiele.geometry.attributes.position.array, pp = wpPfeile.geometry.attributes.position.array;
+    if (Rt) for (let i = Rt.ziel; i < Rt.anzahl; i++) {
+      const p = Rt.punkte[i], x = hx(p.x), y = hy(p.y), zz = hz(p.z);
+      m4.compose(v3.set(x, y, zz), q0, eins); wpMesh.setMatrixAt(w++, m4);
+      ow = stiel(ps, ow, x, y, zz);
+      if (p.ausrichtung !== null && p.ausrichtung !== undefined) op = pfeil(pp, op, x, y, zz, p.ausrichtung);
+    }
+    wpMesh.count = w; wpMesh.instanceMatrix.needsUpdate = true;
+    wpStiele.geometry.attributes.position.needsUpdate = true; wpStiele.geometry.setDrawRange(0, ow / 3);
+    wpPfeile.geometry.attributes.position.needsUpdate = true; wpPfeile.geometry.setDrawRange(0, op / 3);
+    // Geist
+    const zeigeGeist = eingabe && geist.sichtbar;
+    geistMesh.visible = zeigeGeist;
+    if (zeigeGeist) {
+      geistMesh.position.set(geist.x, geist.y, geist.z);
+      geistMesh.rotation.y += dt * 1.5;
+      const gs = geistStiel.geometry.attributes.position.array;
+      geistStiel.geometry.setDrawRange(0, stiel(gs, 0, geist.x, geist.y, geist.z) / 3); geistStiel.geometry.attributes.position.needsUpdate = true;
+      const gp = geistPfeil.geometry.attributes.position.array;
+      geistPfeil.geometry.setDrawRange(0, geist.ausrichtung !== null ? pfeil(gp, 0, geist.x, geist.y, geist.z, geist.ausrichtung, 0.16) / 3 : 0);
+      geistPfeil.geometry.attributes.position.needsUpdate = true;
+    } else { geistStiel.geometry.setDrawRange(0, 0); geistPfeil.geometry.setDrawRange(0, 0); }
+    // Vorhersagen
+    const routeAn = !!Rt && Rt.anzahl > Rt.ziel;
+    if (routeAn && (bahn.uhr += dt) >= TAKT.route) { bahn.uhr = 0; zentrale.vorhersage(bahn.v); bahn.gueltig = true; }
+    if (!routeAn) bahn.gueltig = false;
+    if (zeigeGeist && geist.schmutzig && (geistBahn.uhr += dt) >= TAKT.geist) {
+      geistBahn.uhr = 0; geist.schmutzig = false;
+      const liste = vorschlag();
+      if (liste) { zentrale.vorhersage(geistBahn.v, liste); geistBahn.gueltig = true; } else geistBahn.gueltig = false;
+    }
+    fuelleBahn(bahn, true);
+    fuelleBahn(geistBahn, zeigeGeist);
+  }
+
+  return {
+    gruppe, aktualisiere, setzeEingabe, beiTaste,
+    get massstab() { return MASSSTAEBE[massstabNr]; },
+    get geist() { return geist; },
+    get umschalt() { return umschalt; },
+    /** Testhilfe: Ziel in Holo-Metern setzen wie mit der Maus (x, z, y, ausrichtung rad | null, anhaengen). */
+    setzeTest(x, zz, y = 0, ausrichtung = null, anhaengen = false) {
+      Object.assign(geist, { sichtbar: true, x, z: zz, y, ausrichtung, anhaengen });
+      const liste = vorschlag(); return liste ? schicke(liste) : null;
+    },
+  };
+}
