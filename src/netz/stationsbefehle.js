@@ -73,6 +73,7 @@ export const ANWEISUNGEN = {
 };
 
 export const ENERGIE_SUMME = 100;
+export const ROLLE_MAX = Math.PI / 2; // rad — R29 Drehregler „Roll“ am Navigator (+ = rechts/Steuerbord tiefer)
 export const HOEHE_MAX = 1.05;  // rad ≈ 60° — WARUM: steiler wird die Rollrichtung (Welt-oben) unbestimmt
 export const ANSAGE_MAX = 80;   // Zeichen — passt in eine Zeile des Protokolls
 export const TRUPPS = 3;
@@ -102,7 +103,7 @@ const punkteFeld = Object.assign((ps) => {
  */
 export const BEFEHLE = {
   navigator: {
-    kurs: { peilung: zahl, hoehe: (h) => zahl(h) && Math.abs(h) <= HOEHE_MAX },
+    kurs: { peilung: zahl, hoehe: (h) => zahl(h) && Math.abs(h) <= HOEHE_MAX, rolle: Object.assign((r) => zahl(r) && Math.abs(r) <= ROLLE_MAX, { optional: true }) }, // R29: rolle optional
     fahrt: { stufe: (s) => ganz(s) && s >= -1 && s <= 3 },
     kursAus: {},
     stopp: {},
@@ -147,7 +148,7 @@ export function pruefeBefehl(b) {
   for (const k of Object.keys(b)) if (!RAHMEN.has(k) && !Object.hasOwn(schema, k)) return { ok: false, grund: 'unbekanntes Feld „' + k + '“' };
   const aus = { station: b.station, art: b.art };
   for (const [feld, pruefer] of Object.entries(schema)) {
-    if (!Object.hasOwn(b, feld)) return { ok: false, grund: 'Feld „' + feld + '“ fehlt' };
+    if (!Object.hasOwn(b, feld)) { if (pruefer.optional) continue; return { ok: false, grund: 'Feld „' + feld + '“ fehlt' }; }
     if (!pruefer(b[feld], b)) return { ok: false, grund: 'Feld „' + feld + '“ ungültig: ' + JSON.stringify(b[feld]) };
     aus[feld] = pruefer.kopie ? pruefer.kopie(b[feld]) : b[feld];
   }

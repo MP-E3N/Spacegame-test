@@ -19,7 +19,7 @@
 //     feuerFrei (Waffen-Freigabe UND Alarmstufe) · tuermeAus [Indizes in flak.tuerme] · turmGrund [je Turm 0 ok,
 //     1 Batterie beschädigt, 2 keine Energie/Besatzung] · reparatur (HP/s an den Rumpf) · sensorReichweite (m, Bugschaden)
 //   zustand = { takt, alarm, energie {antrieb, waffen, reparatur}, waffen {frei, modus, munition, zielVorgabe},
-//              navigator {kursAktiv, peilung, hoehe, fahrtAktiv, stufe}, bereiche [{ id, name, punkte, max, zustand 0..1,
+//              navigator {kursAktiv, peilung, hoehe, rolle (R29), fahrtAktiv, stufe}, bereiche [{ id, name, punkte, max, zustand 0..1,
 //              rumpfSchaden, treffer }], trupps [{ nr, bereich, weg, arbeit ('frei'|'unterwegs'|'repariert'|'bereit') }],
 //              route (R24, src/sim/route.js: { anzahl, punkte, ziel, folgt, phase, restWeg, restZeit, drossel, … }),
 //              ansagen { liste (Ring, ANSAGE_PLAETZE feste Objekte { nr, takt, station, text }), anzahl },
@@ -124,7 +124,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     takt: 0, alarm: Z.alarmStart,
     energie: { ...Z.energieStandard },
     waffen: { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null },
-    navigator: { kursAktiv: false, peilung: 0, hoehe: 0, fahrtAktiv: false, stufe: 0 },
+    navigator: { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 },
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
     ansagen: { liste: Array.from({ length: Z.ansagePlaetze }, () => ({ nr: 0, takt: 0, station: '', text: '' })), anzahl: 0 },
@@ -163,7 +163,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     zustand.takt = 0; zustand.alarm = Z.alarmStart;
     Object.assign(zustand.energie, Z.energieStandard);
     Object.assign(zustand.waffen, { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null });
-    Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, fahrtAktiv: false, stufe: 0 });
+    Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 });
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
     for (const e of zustand.ansagen.liste) { e.nr = 0; e.takt = 0; e.station = ''; e.text = ''; }
@@ -214,7 +214,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       case 'navigator.kurs': {
         // peilung auf [0, 2π) bringen — WARUM: Anzeige und Prüfsumme sehen denselben Wert, egal wie er kam
         const tau = 2 * Math.PI;
-        N.peilung = ((b.peilung % tau) + tau) % tau; N.hoehe = b.hoehe; N.kursAktiv = true;
+        N.peilung = ((b.peilung % tau) + tau) % tau; N.hoehe = b.hoehe; N.rolle = b.rolle ?? 0; N.kursAktiv = true;
         zustand.route.folgt = false; // R24: der letzte Befehl gewinnt — ein Navigator-Kurs nimmt der Route das Ruder
         break;
       }
@@ -336,9 +336,10 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       const fR = Math.atan2(u.x, u.y);                    // > 0: Schiff nach rechts gerollt → links zurückrollen
       // R27 (Flugsystem): mit Kurvenneigung Peilung und Drehraten im zurückgerollten (waagerechten) Rahmen rechnen und die
       // Rolle der Neigungshilfe in schiff.js überlassen — sonst nickt das Schiff in der Kurve (gemessen +3,9° an der Route)
-      const neigt = neigungsGewicht(z, werte) >= 0.999, /* nur volle Hilfe — im Übergang (steiler Bug) regelt der Autopilot selbst */ dr0 = z.dreh ?? NULL3;
+      // R29: Soll-Rolle vom Drehregler (≠ 0) → der Autopilot regelt die Rolle selbst, keine Kurvenneigung
+      const neigt = N.rolle === 0 && neigungsGewicht(z, werte) >= 0.999, /* nur volle Hilfe — im Übergang (steiler Bug) regelt der Autopilot selbst */ dr0 = z.dreh ?? NULL3;
       let dx = d.x, dy = d.y, rx = dr0.x, ry = dr0.y;
-      if (neigt) { const lu = Math.hypot(u.x, u.y) || 1, c = u.y / lu, sn = -u.x / lu;
+      if (neigt || N.rolle !== 0) { const lu = Math.hypot(u.x, u.y) || 1, c = u.y / lu, sn = -u.x / lu;
         dx = d.x * c + d.y * sn; dy = d.y * c - d.x * sn; rx = dr0.x * c + dr0.y * sn; ry = dr0.y * c - dr0.x * sn; }
       const fG = Math.atan2(dx, d.z);                     // > 0: Ziel links (+X) → gieren +
       const fN = Math.atan2(dy, Math.hypot(dx, d.z));     // > 0: Ziel oben → nicken + (Nase hoch)
@@ -347,7 +348,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       // Vorzeichen schiff.js: dreh.y > 0 = Nase links; nicken +1 → dreh.x negativ; dreh.z > 0 = Rolle rechts
       steuer.gieren = achse(fG, ry, M.gieren, B.gieren);
       steuer.nicken = achse(fN, -rx, M.nicken, B.nicken);
-      steuer.rollen = neigt ? 0 : achse(-fR, dr0.z, M.rollen, B.rollen);
+      steuer.rollen = neigt ? 0 : achse(-(fR - N.rolle), dr0.z, M.rollen, B.rollen);
     }
     if (N.fahrtAktiv) {
       const soll = Math.min(FAHRTSTUFEN[N.stufe + 1].hebel, wirkung.hebelMax);
@@ -457,7 +458,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     const N = zustand.navigator, W = zustand.waffen, E = zustand.energie;
     let s = zustand.takt * 0.001 + ALARM_CODE[zustand.alarm] * 3 + E.antrieb * 1.1 + E.waffen * 1.3 + E.reparatur * 1.7;
     s += (W.frei ? 5 : 0) + MODUS_CODE[W.modus] * 7 + MUN_CODE[W.munition] * 11 + (W.zielVorgabe ?? 0) * 13;
-    s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31;
+    s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31 + N.rolle * 37;
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });
     s += zustand.ansagen.anzahl * 0.71 + wirkung.reparatur * 0.53 + wirkung.hebelMax * 41 + wirkung.tuermeAus.length * 43;
