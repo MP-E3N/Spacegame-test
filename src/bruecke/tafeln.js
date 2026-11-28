@@ -3,18 +3,22 @@
 //        Stationen nur Schmuck“). Die vorhandenen Tafeln der CIC (cic.pulte) werden in je einen Rahmen in Schirmgröße
 //        umgehängt und per 4-Punkt-Projektion (Homographie als CSS matrix3d) genau auf die Schirmfläche des Pults gelegt —
 //        echte DOM-Knöpfe in der Perspektive des Raums (auch beim Umsehen mit Alt und beim Treffer-Stoß).
-// LIEFERT: erstelleTafeln({ raum, cic }) → { zeige(id | null), aktualisiere(kamera), rahmen(id, kamera) → { stand, blick },
-//          wurzel, get sichtbar }
-//   rahmen(): Augpunkt vor dem Schirm, so dass er ~85 % des Bildes füllt (Bedienen = über das Pult gebeugt).
+//        R27 (Nutzer: „die Bildschirme zeigen erst das richtige Bild, wenn ich an der Station sitze — sie sollen schon
+//        das richtige Bild zeigen“): ALLE Tafeln sind immer zu sehen, sobald man ihren Schirm sieht; bedienbar ist nur
+//        die des übernommenen Postens. Sichtprüfung grob gegen raum.verdecker (kein Tiefentest in der DOM-Ebene),
+//        Helligkeit folgt raum.schirmHell (Stromausfall/Flackern).
+// LIEFERT: erstelleTafeln({ raum, cic }) → { zeige(id | null) (bedienbare Tafel), aktualisiere(kamera, an), rahmen(id, kamera)
+//          → { stand, blick }, markiere(id | null), wurzel, get sichtbar }
+//   rahmen(): Augpunkt vor dem Schirm, so dass er (bei Waffen/Technik mitsamt Lage-Schirm daneben) das Bild füllt.
 // WARUM Homographie statt CSS3DRenderer: Chrome traf bei schräg stehenden Pulten (Waffen/Technik) im verschachtelten
 //        preserve-3d die Knöpfe nicht (elementsFromPoint lieferte nur die Leinwand); ein flaches Element mit EINER
 //        projektiven matrix3d wird zuverlässig getroffen.
-// REGEL: Die Ebene liegt über der Leinwand (kein Tiefentest) — darum nur die Tafel des übernommenen Postens; im Laufen
-//        zeigen die Schirme ihre Leinwand-Textur (schirme.js). Keine neuen Objekte je Bild (feste Vektoren).
+// REGEL: Keine neuen Objekte je Bild (feste Vektoren). Sichtprüfung ≤ 10 Hz.
 import * as THREE from 'three';
 
 const BREITE = 640;                   // CSS-Pixel je Tafel (Breite); Höhe nach Seitenverhältnis des Schirms
 const FUELLEN = { breite: 0.88, hoehe: 0.86 };
+const MIN_PX = 36;                    // kleiner im Bild → nicht als DOM zeigen (die Schirm-Textur genügt)
 
 export function erstelleTafeln({ raum, cic }) {
   const wurzel = document.createElement('div');
@@ -23,75 +27,142 @@ export function erstelleTafeln({ raum, cic }) {
   const tafeln = {};
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
 
-  for (const id of Object.keys(raum.posten)) {
-    const schirm = raum.posten[id].schirm, pulte = cic.pulte?.[id];
-    if (!schirm || !pulte?.length) continue;
+  /** Welt-Mitte, Achsen und Maße eines Schirm-Meshes (PlaneGeometry). */
+  function flaeche(schirm) {
     schirm.updateWorldMatrix(true, false);
     schirm.matrixWorld.decompose(p, q, s);
     schirm.geometry.computeBoundingBox();
     const bb = schirm.geometry.boundingBox;
-    const w = (bb.max.x - bb.min.x) * s.x, h = (bb.max.y - bb.min.y) * s.y;
+    return { mitte: p.clone(), q: q.clone(), w: (bb.max.x - bb.min.x) * s.x, h: (bb.max.y - bb.min.y) * s.y };
+  }
+
+  for (const id of Object.keys(raum.posten)) {
+    const schirm = raum.posten[id].schirm, pulte = cic.pulte?.[id];
+    if (!schirm || !pulte?.length) continue;
+    const f = flaeche(schirm), { w, h } = f;
     const W = BREITE, H = Math.round(BREITE * h / w);
     const el = document.createElement('div');
     el.className = 'cic-schirmtafel tafel-' + id;
     el.style.width = W + 'px'; el.style.height = H + 'px';
     for (const e of pulte) el.append(e); // umhängen: Lauscher bleiben erhalten
     wurzel.append(el);
-    const rechts = new THREE.Vector3(1, 0, 0).applyQuaternion(q), oben = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-    const mitte = p.clone().addScaledVector(normal, 0.004); // 4 mm vor dem Glas
+    const rechts = new THREE.Vector3(1, 0, 0).applyQuaternion(f.q), oben = new THREE.Vector3(0, 1, 0).applyQuaternion(f.q);
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(f.q);
+    const mitte = f.mitte.addScaledVector(normal, 0.004); // 4 mm vor dem Glas
     // Ecken in der Reihenfolge der Homographie: oben-links, oben-rechts, unten-rechts, unten-links (Bild-Oberseite = +Y)
     const ecken = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => mitte.clone().addScaledVector(rechts, a * w / 2).addScaledVector(oben, b * h / 2));
-    tafeln[id] = { el, W, H, w, h, mitte, normal, ecken, an: false, m: '' };
+    // Rahmen zum Bedienen: Hauptschirm + (falls vorhanden) Lage-Schirm daneben zusammen (R27)
+    let rM = mitte.clone(), rW = w, rH = h;
+    const lage = raum.posten[id].lage;
+    if (lage) {
+      const g = flaeche(lage), d = g.mitte.clone().sub(mitte);
+      const lx = d.dot(rechts), ly = d.dot(oben);
+      const minX = Math.min(-w / 2, lx - g.w / 2), maxX = Math.max(w / 2, lx + g.w / 2);
+      const minY = Math.min(-h / 2, ly - g.h / 2), maxY = Math.max(h / 2, ly + g.h / 2);
+      rM = mitte.clone().addScaledVector(rechts, (minX + maxX) / 2).addScaledVector(oben, (minY + maxY) / 2);
+      rW = maxX - minX; rH = maxY - minY;
+    }
+    // Proben für die Sichtprüfung: Mitte + 4 Ecken (leicht nach innen)
+    const proben = [mitte.clone(), ...ecken.map((e) => e.clone().lerp(mitte, 0.15))];
+    tafeln[id] = { el, W, H, w, h, mitte, normal, ecken, proben, rahmen: { mitte: rM, w: rW, h: rH }, an: false, m: '', frei: true, uhr: Math.random() * 0.1, hell: -1, bedien: false };
     el.style.display = 'none';
   }
 
   let sichtbar = null;
+  /** Bedienbare Tafel (übernommener Posten) — die anderen bleiben sichtbar, aber ohne Maus. */
   function zeige(id) {
     sichtbar = tafeln[id] ? id : null;
-    for (const t of Object.keys(tafeln)) { const T = tafeln[t]; if (t !== sichtbar && T.an) { T.el.style.display = 'none'; T.an = false; } }
+    for (const t of Object.keys(tafeln)) {
+      const T = tafeln[t], b = t === sichtbar;
+      if (T.bedien !== b) { T.el.classList.toggle('bedienbar', b); T.bedien = b; }
+    }
+  }
+  let markiert = null;
+  function markiere(id) {
+    if (id === markiert) return;
+    if (markiert && tafeln[markiert]) tafeln[markiert].el.classList.remove('sprung');
+    markiert = id; if (id && tafeln[id]) tafeln[id].el.classList.add('sprung');
   }
 
   const ziel = { stand: new THREE.Vector3(), blick: new THREE.Vector3() };
-  /** Augpunkt + Blickziel, damit der Schirm des Postens das Bild füllt. */
+  /** Augpunkt + Blickziel, damit der Schirm (mit Lage-Schirm) des Postens das Bild füllt. */
   function rahmen(id, kamera) {
     const t = tafeln[id];
     if (!t) return null;
+    const R = t.rahmen;
     const tv = Math.tan(THREE.MathUtils.degToRad(kamera.fov) / 2), th = tv * kamera.aspect;
-    const d = Math.max((t.w / 2 / FUELLEN.breite) / th, (t.h / 2 / FUELLEN.hoehe) / tv);
-    ziel.stand.copy(t.mitte).addScaledVector(t.normal, d);
-    ziel.blick.copy(t.mitte);
+    const d = Math.max((R.w / 2 / FUELLEN.breite) / th, (R.h / 2 / FUELLEN.hoehe) / tv);
+    ziel.stand.copy(R.mitte).addScaledVector(t.normal, d);
+    ziel.blick.copy(R.mitte);
     return ziel;
   }
 
-  const v = new THREE.Vector3(), vor = new THREE.Vector3(), zu = new THREE.Vector3();
-  const X = [0, 0, 0, 0], Y = [0, 0, 0, 0];
-  function aktualisiere(kamera) {
-    if (!sichtbar) return;
-    const t = tafeln[sichtbar];
-    // Nur zeigen, wenn alle Ecken VOR der Kamera liegen und man ungefähr hinschaut (beim Umsehen mit Alt)
-    kamera.getWorldDirection(vor); zu.copy(t.mitte).sub(kamera.position);
-    let ok = vor.dot(zu) > zu.length() * 0.26;
-    const bw = innerWidth, bh = innerHeight;
-    for (let i = 0; ok && i < 4; i++) {
-      v.copy(t.ecken[i]).applyMatrix4(kamera.matrixWorldInverse);
-      if (v.z > -kamera.near) { ok = false; break; }
-      v.applyMatrix4(kamera.projectionMatrix);
-      X[i] = (v.x + 1) / 2 * bw; Y[i] = (1 - v.y) / 2 * bh;
+  // ---------- Sichtprüfung gegen grobe Kästen ----------
+  const strahl = new THREE.Ray(), hit = new THREE.Vector3(), dir = new THREE.Vector3();
+  const verdecker = raum.verdecker ?? [];
+  // Kästen, die den eigenen Schirm enthalten (das eigene Pult), zählen für diese Tafel nicht
+  const eigene = {};
+  for (const id of Object.keys(tafeln)) {
+    const T = tafeln[id], prob = new THREE.Box3().setFromCenterAndSize(T.mitte, new THREE.Vector3(0.12, 0.12, 0.12));
+    eigene[id] = verdecker.map((b) => b.intersectsBox(prob));
+  }
+  function frei(id, kamera) {
+    if (!verdecker.length) return true;
+    const T = tafeln[id], ohne = eigene[id];
+    let zu = 0;
+    for (const pr of T.proben) {
+      dir.copy(pr).sub(kamera.position); const l = dir.length() - 0.05; dir.normalize();
+      strahl.set(kamera.position, dir);
+      for (let i = 0; i < verdecker.length; i++) {
+        if (ohne[i] || verdecker[i].containsPoint(kamera.position)) continue;
+        if (strahl.intersectBox(verdecker[i], hit) && hit.distanceTo(kamera.position) < l) { zu++; break; }
+      }
+      if (zu >= 3) return false;
     }
-    if (ok !== t.an) { t.el.style.display = ok ? '' : 'none'; t.an = ok; }
-    if (!ok) return;
-    // Einheitsquadrat → Viereck (Heckbert), dann auf W × H Pixel des Elements skaliert
-    const dx1 = X[1] - X[2], dx2 = X[3] - X[2], dx3 = X[0] - X[1] + X[2] - X[3];
-    const dy1 = Y[1] - Y[2], dy2 = Y[3] - Y[2], dy3 = Y[0] - Y[1] + Y[2] - Y[3];
-    const det = dx1 * dy2 - dx2 * dy1 || 1e-9;
-    const g = (dx3 * dy2 - dx2 * dy3) / det, hh = (dx1 * dy3 - dx3 * dy1) / det;
-    const a = X[1] - X[0] + g * X[1], b = X[3] - X[0] + hh * X[3], c = X[0];
-    const d = Y[1] - Y[0] + g * Y[1], e = Y[3] - Y[0] + hh * Y[3], f = Y[0];
-    const W = t.W, H = t.H;
-    const m = 'matrix3d(' + (a / W) + ',' + (d / W) + ',0,' + (g / W) + ',' + (b / H) + ',' + (e / H) + ',0,' + (hh / H) + ',0,0,1,0,' + c + ',' + f + ',0,1)';
-    if (m !== t.m) { t.el.style.transform = m; t.m = m; }
+    return true;
   }
 
-  return { zeige, aktualisiere, rahmen, wurzel, get sichtbar() { return sichtbar; } };
+  const v = new THREE.Vector3(), zu = new THREE.Vector3();
+  const X = [0, 0, 0, 0], Y = [0, 0, 0, 0];
+  function setzeAn(T, ok) { if (ok !== T.an) { T.el.style.display = ok ? '' : 'none'; T.an = ok; } }
+  /** Je Bild. an = Brücke wird gezeigt. */
+  function aktualisiere(kamera, an = true, dt = 1 / 60) {
+    const hell = raum.schirmHell ?? 1;
+    const bw = innerWidth, bh = innerHeight;
+    for (const id in tafeln) {
+      const t = tafeln[id];
+      if (!an) { setzeAn(t, false); continue; }
+      // Bildseite zur Kamera?
+      zu.copy(kamera.position).sub(t.mitte);
+      let ok = zu.dot(t.normal) > 0.05;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = 0; ok && i < 4; i++) {
+        v.copy(t.ecken[i]).applyMatrix4(kamera.matrixWorldInverse);
+        if (v.z > -kamera.near) { ok = false; break; }
+        v.applyMatrix4(kamera.projectionMatrix);
+        X[i] = (v.x + 1) / 2 * bw; Y[i] = (1 - v.y) / 2 * bh;
+        minX = Math.min(minX, X[i]); maxX = Math.max(maxX, X[i]); minY = Math.min(minY, Y[i]); maxY = Math.max(maxY, Y[i]);
+      }
+      if (ok) ok = maxX > 0 && minX < bw && maxY > 0 && minY < bh && (maxX - minX) > MIN_PX;
+      // Verdeckung nur für fremde Tafeln und ≤ 10 Hz (die eigene sieht man am Posten immer frei)
+      if (ok && id !== sichtbar) { if ((t.uhr += dt) >= 0.1) { t.uhr = 0; t.frei = frei(id, kamera); } ok = t.frei; }
+      setzeAn(t, ok);
+      if (!ok) continue;
+      // Einheitsquadrat → Viereck (Heckbert), dann auf W × H Pixel des Elements skaliert
+      const dx1 = X[1] - X[2], dx2 = X[3] - X[2], dx3 = X[0] - X[1] + X[2] - X[3];
+      const dy1 = Y[1] - Y[2], dy2 = Y[3] - Y[2], dy3 = Y[0] - Y[1] + Y[2] - Y[3];
+      const det = dx1 * dy2 - dx2 * dy1 || 1e-9;
+      const g = (dx3 * dy2 - dx2 * dy3) / det, hh = (dx1 * dy3 - dx3 * dy1) / det;
+      const a = X[1] - X[0] + g * X[1], b = X[3] - X[0] + hh * X[3], c = X[0];
+      const d = Y[1] - Y[0] + g * Y[1], e = Y[3] - Y[0] + hh * Y[3], f = Y[0];
+      const W = t.W, H = t.H;
+      const m = 'matrix3d(' + (a / W) + ',' + (d / W) + ',0,' + (g / W) + ',' + (b / H) + ',' + (e / H) + ',0,' + (hh / H) + ',0,0,1,0,' + c + ',' + f + ',0,1)';
+      if (m !== t.m) { t.el.style.transform = m; t.m = m; }
+      // Helligkeit wie die Schirme (Stromausfall/Flackern) — Stufen, damit nicht jedes Bild Stil geschrieben wird
+      const hs = Math.round(Math.max(0.08, Math.min(1, hell)) * 20) / 20;
+      if (hs !== t.hell) { t.el.style.opacity = String(hs); t.hell = hs; }
+    }
+  }
+
+  return { zeige, aktualisiere, rahmen, markiere, wurzel, get sichtbar() { return sichtbar; }, tafeln };
 }

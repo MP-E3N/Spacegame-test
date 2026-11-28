@@ -233,7 +233,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     }
     if (!geist.sichtbar) return;
     geist.zieht = true; geist.anhaengen = e.ctrlKey; geist.ausrichtung = null;
-    leinwand.setPointerCapture?.(e.pointerId);
+    try { leinwand.setPointerCapture?.(e.pointerId); } catch { /* R27: nachgestellter Klick am Fadenkreuz — kein Fang nötig */ }
   }
   function beiLoslassen(e) {
     if (!geist.zieht || e.button !== 0) return;

@@ -17,6 +17,8 @@ import './bruecke.css';
 import { erstelleLagetisch } from './lagetisch.js';
 import { erstelleSchirme } from './schirme.js';
 import { erstelleTafeln } from './tafeln.js';
+import { erstelleZeiger } from './zeiger.js';
+import { erstelleAmbiente } from './ambiente.js';
 import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
 import { RAUM } from '../grafik/bruecke/raum.js';
 import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
@@ -30,6 +32,7 @@ const KOPF = { gier: 1.9, nick: 1.1, zurueck: 6 }; // Umsehen am Posten: Grenzen
 const FLUGTASTEN = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyX', 'KeyT', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 const LAUFTASTEN = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
+const LAENGS = new THREE.Vector3(0, 0, 1), qNeig = new THREE.Quaternion(), NEIG_ANTEIL = 0.6, vLinks = new THREE.Vector3();
 const winkelDiff = (a, b) => { let d = (a - b) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return d; };
 /** Blickrichtung → Kamera-Gier/Nick (Three-Kamera schaut nach −Z; rotation.y = g schaut nach (−sin g, 0, −cos g)). */
 function blickWinkel(von, nach, aus) {
@@ -73,8 +76,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const bildhoehe = () => effekte.bildhoehe?.(bild.renderer.domElement.height || innerHeight);
   addEventListener('resize', bildhoehe); bildhoehe();
   let fov = 70, ruck = 0, schrittPhase = 0;
-  const schirme = erstelleSchirme({ raum, gefecht, zentrale });
+  const schirme = erstelleSchirme({ raum, gefecht, zentrale, sende, meldung });
   const tafeln = erstelleTafeln({ raum, cic });
+  const ambiente = erstelleAmbiente({ raum, effekte, zentrale });
   // Knopf „ROUTE PLANEN“ auf dem Kapitänspult (R26) — gleiche Wirkung wie Taste R
   const navKnopf = document.createElement('button');
   navKnopf.type = 'button'; navKnopf.className = 'cic-knopf'; navKnopf.textContent = 'ROUTE PLANEN (R)';
@@ -158,6 +162,14 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const Rt = zentrale.zustand.route, N = zentrale.zustand.navigator;
     return !(Rt && Rt.folgt && Rt.anzahl > 0) && !N.kursAktiv;
   };
+  /** Ist-Rolle des Schiffs gegen die Welt-Waagerechte (rad, + = Backbord tiefer): z.neigung (Flugsystem R27) oder aus rot. */
+  function neigung() {
+    const z = gefecht.schiff.z;
+    if (Number.isFinite(z.neigung)) return z.neigung;
+    const q = z.rot; if (!q) return 0;
+    const ly = 2 * (q.x * q.y + q.w * q.z); // Welt-Höhe der Backbord-Achse (+X lokal)
+    return -Math.asin(Math.max(-1, Math.min(1, ly)));
+  }
   function gleite(nachPos, nachBlick, danach) {
     glt.t = 0; glt.von.copy(pos); glt.nach.copy(nachPos);
     glt.vonG = kopf.gier + versatz.gier; glt.vonN = kopf.nick + versatz.nick;
@@ -176,7 +188,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const p = sitzFuer(id);
     for (const c of tasten) gesperrt.add(c);
     tasten.clear(); vel.set(0, 0);
-    if (document.pointerLockElement) document.exitPointerLock();
+    // R27: Zeigerfang bleibt — am Posten wird das Fadenkreuz zum Mauszeiger (zeiger.js)
+    zeiger.mitte();
     gleite(p.stand, p.blick, () => {
       modus = 'posten'; posten = id; pos.copy(p.stand);
       blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0;
@@ -185,6 +198,21 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       lagetisch.setzeEingabe(id === 'kapitaen' && kapAnsicht !== 2);
       meldung(STATIONEN[id] + ' übernommen');
     });
+  }
+  /** R27 (Nutzer: „am Kapitänstisch per Hover-Klick schnell zu den Stationen springen“): vom Posten direkt zum nächsten. */
+  function springe(id) {
+    if (modus === 'gleiten') return;
+    if (modus === 'posten') {
+      if (id === posten) return;
+      cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false;
+      tafeln.zeige(null); if (lagetisch.navModus) schalteNav(false);
+      if (kapAnsicht === 2) kapAnsicht = 0;
+      fov = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
+      kopf.gier += versatz.gier; kopf.nick += versatz.nick; versatz.gier = versatz.nick = 0;
+      posten = null; modus = 'laufen';
+    }
+    setzeSprung(null);
+    uebernehme(id);
   }
   /** V: gebeugt ↔ Draufsicht · Q: Kapitänspult ↔ zurück (R26). */
   function wechsleAnsicht(ziel = kapAnsicht === 1 ? 0 : 1) {
@@ -278,20 +306,118 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const r = sende({ station: 'navigator', art: 'fahrt', stufe: neu });
     if (r && r.ok === false) meldung('Fahrt abgewiesen: ' + r.grund); else meldung('Fahrt: ' + FAHRTSTUFEN[neu + 1].name.toUpperCase());
   }
-  // Rad am Posten = Kamera-Zoom (Bildwinkel) — R25 (Nutzer: „per Scrollen auch etwas zoomen“)
-  leinwand.addEventListener('wheel', (e) => {
-    if (!aktiv || modus !== 'posten') return;
+  // Rad am Posten = Kamera-Zoom (Bildwinkel) — R25 (Nutzer: „per Scrollen auch etwas zoomen“).
+  // R27 (Nutzer: „wenn man Alt drückt, frei schaut und hereinzoomt, will der Browser die Seite verlassen“): das Rad geht in
+  // der Brücke NIE an den Browser (Alt/Umschalt+Rad = Verlauf zurück/vor in manchen Browsern; Kipp-Rad = Wischgeste).
+  addEventListener('wheel', (e) => {
+    if (!aktiv) return;
+    e.preventDefault();
+    if (modus !== 'posten' || !e.deltaY) return;
     fov = Math.max(28, Math.min(75, fov * (e.deltaY > 0 ? 1.08 : 1 / 1.08)));
     kamera.fov = fov; kamera.updateProjectionMatrix();
-  }, { passive: true });
+  }, { passive: false, capture: true });
+
+  // ---------- Zeiger (R27) + Sprung zu Stationen ----------
+  const zeiger = erstelleZeiger({ leinwand, istAktiv: () => aktiv, imPosten: () => modus === 'posten', umsehen: () => umsehen, beiLeinwand });
+  const sprungSchild = document.createElement('div'); sprungSchild.id = 'br-sprung'; document.body.append(sprungSchild);
+  let sprung = null;
+  function setzeSprung(id, x = 0, y = 0) {
+    if (id !== sprung) {
+      sprung = id;
+      sprungSchild.classList.toggle('an', !!id);
+      if (id) setzeHtml(sprungSchild, '▶ ' + (id === 'kapitaen' && posten !== 'kapitaen' ? 'KAPITÄN · LAGETISCH' : id === 'kapitaen' ? 'KAPITÄNSPULT' : STATIONEN[id].toUpperCase()) + ' — Klick');
+      tafeln.markiere(id); zeiger.zeigeZiel(!!id);
+    }
+    if (id) sprungSchild.style.transform = 'translate(' + Math.round(x + 16) + 'px,' + Math.round(y + 12) + 'px)';
+  }
+  const strahl = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitP = new THREE.Vector3(), tischEbene = new THREE.Plane(new THREE.Vector3(0, 1, 0), -holoY);
+  const lageMeshes = [], lageVon = new Map();
+  for (const id of POSTEN_IDS_ALLE()) { const m = raum.posten[id].lage; if (m) { lageMeshes.push(m); lageVon.set(m, id); } }
+  function POSTEN_IDS_ALLE() { return Object.keys(raum.posten); }
+  /** Huelle je Station (Setbauer R27); Ersatz: Kasten um den Schirm bis zum Boden. */
+  const huellen = {};
+  for (const id of POSTEN_IDS_ALLE()) {
+    const p = raum.posten[id];
+    if (p.huelle) { huellen[id] = p.huelle; continue; }
+    if (!p.schirm) continue;
+    const b = new THREE.Box3().setFromObject(p.schirm); b.min.y = 0.6; b.expandByScalar(0.25); huellen[id] = b;
+  }
+  function strahlBei(x, y) {
+    const r = leinwand.getBoundingClientRect();
+    ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    strahl.setFromCamera(ndc, kamera);
+    return strahl.ray;
+  }
+  /** Was liegt unter (x, y)? → { art: 'lage', id, u, v } | { art: 'station', id } | null (Tisch/Leere → Lagetisch). */
+  const was = { art: '', id: '', u: 0, v: 0 };
+  function trifft(x, y) {
+    const ray = strahlBei(x, y);
+    let best = Infinity, art = null, id = null;
+    // eigener Lage-Schirm (UV)
+    if (lageMeshes.length) {
+      const h = strahl.intersectObjects(lageMeshes, false)[0];
+      if (h && lageVon.get(h.object) === posten && h.uv) { best = h.distance; art = 'lage'; id = posten; was.u = h.uv.x; was.v = h.uv.y; }
+    }
+    // Tisch: als Kapitän gehört er dem Lagetisch, sonst ist er ein Sprungziel
+    let tTisch = Infinity;
+    if (ray.intersectPlane(tischEbene, hitP) && Math.hypot(hitP.x - T.mitte.x, hitP.z - T.mitte.z) <= T.radius + 0.15) tTisch = hitP.distanceTo(ray.origin);
+    if (tTisch < best) { best = tTisch; art = posten === 'kapitaen' ? null : 'station'; id = posten === 'kapitaen' ? null : 'kapitaen'; }
+    for (const sid in huellen) {
+      if (sid === posten && sid !== 'kapitaen') continue;
+      if (sid === 'kapitaen' && posten === 'kapitaen' && kapAnsicht === 2) continue;
+      if (!ray.intersectBox(huellen[sid], hitP)) continue;
+      const d = hitP.distanceTo(ray.origin);
+      if (d < best - 0.05) { best = d; art = 'station'; id = sid; }
+    }
+    if (!art) return null;
+    // Kapitänspult als Kapitän = Q-Ansicht, sonst Station übernehmen
+    was.art = art; was.id = id; was.d = best;
+    return was;
+  }
+  function beiLeinwand(art, x, y, taste, mods) {
+    if (!aktiv || modus !== 'posten') return false;
+    if (umsehen && art === 'bewegung') { setzeSprung(null); return false; }
+    const w = trifft(x, y);
+    if (art === 'bewegung') {
+      setzeSprung(w && w.art === 'station' ? w.id : null, x, y);
+      if (w && w.art === 'lage') schirme.zeiger?.(w.id, w.u, w.v);
+      else schirme.zeiger?.(posten, null, null);
+      return !!(w && w.art === 'station');
+    }
+    if (art === 'druck') {
+      if (!w) return false;
+      if (w.art === 'lage') return !!schirme.klick?.(w.id, w.u, w.v, taste, mods, { truppNr: cic.truppWahl });
+      if (taste !== 0) return true;
+      if (w.id === 'kapitaen' && posten === 'kapitaen') wechsleAnsicht(2); else springe(w.id);
+      return true;
+    }
+    return false;
+  }
+  // Ohne Zeigerfang (Alt+Tab, Fang abgelehnt): dieselbe Logik mit dem Browser-Zeiger, VOR dem Lagetisch
+  leinwand.addEventListener('pointermove', (e) => { if (e.isTrusted && !zeiger.gefangen) beiLeinwand('bewegung', e.clientX, e.clientY, -1, {}); }, true);
+  leinwand.addEventListener('pointerdown', (e) => {
+    if (!e.isTrusted || zeiger.gefangen || !aktiv) return;
+    if (modus === 'posten' && beiLeinwand('druck', e.clientX, e.clientY, e.button, { strg: e.ctrlKey, umschalt: e.shiftKey })) e.stopImmediatePropagation();
+    if (modus === 'posten') zeiger.fange(e); // R27: ab jetzt wieder das Fadenkreuz
+  }, true);
 
   // ---------- Maus ----------
   leinwand.addEventListener('pointerdown', (e) => {
     if (!aktiv || modus !== 'laufen' || e.button !== 0) return;
+    // R27: Fadenkreuz auf einer Station (Laufen) → Klick übernimmt sie
+    if (zeiger.gefangen && laufSprung) { uebernehme(laufSprung); return; }
     // Zeiger fangen (Maus = Kopf); WARUM zusätzlich Ziehen: im verdeckten Fenster / bei Automatisierung gibt es keinen Fang
     zieht = true;
-    try { const r = leinwand.requestPointerLock?.(); r?.catch?.(() => {}); } catch { /* kein Fang möglich */ }
+    zeiger.fange();
   });
+  // Esc gibt den Fang im Browser frei (die Taste kommt oft gar nicht an) — am Posten gilt das als „aufstehen“
+  let eigenesLoesen = false;
+  document.addEventListener('pointerlockchange', () => {
+    document.body.classList.toggle('zeiger-fang', document.pointerLockElement === leinwand);
+    if (document.pointerLockElement || eigenesLoesen) { eigenesLoesen = false; return; }
+    if (aktiv && modus === 'posten' && document.hasFocus()) stehAuf();
+  });
+  let laufSprung = null;
   addEventListener('pointerup', () => { zieht = false; });
   addEventListener('mousemove', (e) => {
     if (!aktiv) return;
@@ -331,11 +457,13 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (aktiv) {
       dispatchEvent(new Event('blur')); // eingabe.js: gehaltene Flugtasten gelten als losgelassen
       if (modus === 'posten') { cic.zeigePosten(posten); tafeln.zeige(tafelFuer()); }
+      cic.setzeLive(true);
       meldung('Brücke · W A S D laufen · Maus umsehen (Klick) · E Posten übernehmen · Tab Außenansicht');
     } else {
       if (modus === 'gleiten') { glt.t = 1; glt.danach?.(); }
       cic.zeigePosten(null); tafeln.zeige(null); lagetisch.setzeEingabe(false); umsehen = false; tasten.clear();
-      if (document.pointerLockElement) document.exitPointerLock();
+      cic.setzeLive(false); setzeSprung(null); tafeln.aktualisiere(kamera, false);
+      if (document.pointerLockElement) { eigenesLoesen = true; document.exitPointerLock(); }
     }
     return aktiv;
   }
@@ -381,27 +509,37 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       rn = Math.sin(t * 47) * 0.021 * ruck; rg = Math.sin(t * 59 + 1) * 0.015 * ruck; rr = Math.sin(t * 37 + 2) * 0.012 * ruck;
     }
     kamera.rotation.set(kopf.nick + versatz.nick + rn, kopf.gier + versatz.gier + rg, rr);
+    // R27 (Nutzer: „wenn das Schiff eine Kurve fliegt, soll es sich etwas neigen — das soll man auch im CIC mitbekommen“):
+    // der Kopf bleibt halb waagerecht, der Raum (= Schiff, Bug +Z) kippt sichtbar um die Längsachse
+    const neig = neigung();
+    if (Math.abs(neig) > 1e-4) { qNeig.setFromAxisAngle(LAENGS, -NEIG_ANTEIL * neig); kamera.quaternion.premultiply(qNeig); }
     // Befund Prüfer R25 (Soll 2): project() nutzt matrixWorldInverse — sonst hängen die Schilder ein Bild nach (beim Stoß sichtbar)
     kamera.updateMatrixWorld();
-    tafeln.aktualisiere(kamera);
+    tafeln.aktualisiere(kamera, true, dt);
     effekte.aktualisiere(dt, kamera);
+    ambiente.aktualisiere(dt);
+    zeiger.aktualisiere();
     lagetisch.setzeSchilder(modus === 'posten' && posten === 'kapitaen' && !umsehen && kapAnsicht !== 2);
     lagetisch.aktualisiere(dt);
     schirme.aktualisiere(dt, zeit);
 
     // Hinweise
     kandidat = modus === 'laufen' ? sucheKandidat() : null;
-    setzeHtml(ziel, kandidat ? '<b>E</b> ' + STATIONEN[kandidat].toUpperCase() + ' übernehmen' : '');
+    // R27: im Laufen auch per Fadenkreuz + Klick (bis 8 m)
+    laufSprung = null;
+    if (modus === 'laufen' && !kandidat && zeiger.gefangen) { const w = trifft(innerWidth / 2, innerHeight / 2); if (w && w.art === 'station' && w.d < 8) laufSprung = w.id; }
+    if (modus !== 'posten' && sprung) setzeSprung(null);
+    setzeHtml(ziel, kandidat ? '<b>E</b> ' + STATIONEN[kandidat].toUpperCase() + ' übernehmen' : laufSprung ? '<b>Klick</b> ' + (laufSprung === 'kapitaen' ? 'KAPITÄN · LAGETISCH' : STATIONEN[laufSprung].toUpperCase()) + ' übernehmen' : '');
     kreuz.classList.toggle('an', modus === 'laufen');
     const fang = document.pointerLockElement === leinwand, selbstJetzt = lenktSelbst();
     const schluessel = modus + '|' + posten + '|' + fang + '|' + kapAnsicht + '|' + selbstJetzt + '|' + lagetisch.navModus;
     if (schluessel === hinweisFuer) return;
     hinweisFuer = schluessel;
     let h;
-    if (modus === 'laufen') h = '<b>W A S D</b> laufen · <b>Umschalt</b> schneller · ' + (fang ? '<b>Maus</b> umsehen · <b>Esc</b> Zeiger frei' : '<b>Klick</b> = mit der Maus umsehen') + ' · <b>E</b> am Pult übernehmen · <b>Tab</b> Außenansicht';
+    if (modus === 'laufen') h = '<b>W A S D</b> laufen · <b>Umschalt</b> schneller · ' + (fang ? '<b>Maus</b> umsehen · <b>Esc</b> Zeiger frei' : '<b>Klick</b> = mit der Maus umsehen') + ' · <b>E</b> oder <b>Klick</b> auf ein Pult = übernehmen · <b>Tab</b> Außenansicht';
     else if (modus === 'posten') {
       const auf = selbstJetzt ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
-      h = '<b>Alt halten</b> = Kopf drehen · ' + auf + ' · <b>Tab</b> Außenansicht';
+      h = (fang ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';
       if (posten === 'kapitaen' && kapAnsicht === 2) h += '<br><b>Q</b> zurück an den Tisch · Pult mit der Maus bedienen';
       else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen)') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Maßstab · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
       else h += ' · <b>Rad</b> Zoom';
@@ -415,9 +553,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     /** Treffer am Schiff (gefecht.js, je Bild): Stärke 0..1 → Kamera-Stoß, Licht-Störung (Raum), Funken + Rauch. */
     treffer(staerke) {
       if (!aktiv || !(staerke > 0)) return;
-      ruck = Math.min(1, ruck + staerke); // Kann R25: Deckel = Protokollgrenze 4 cm / 1,2°
-      raum.stoerung?.(staerke);
-      effekte.treffer(staerke);
+      // R27: welche Effekte kommen, entscheidet die Regie (ambiente.js) — nicht mehr alles gleichzeitig
+      const f = ambiente.treffer(staerke);
+      ruck = Math.min(1, ruck + staerke * f); // Kann R25: Deckel = Protokollgrenze 4 cm / 1,2°
     },
     get lenktSelbst() { return aktiv && lenktSelbst(); },
     get modus() { return modus; }, get posten() { return posten; },

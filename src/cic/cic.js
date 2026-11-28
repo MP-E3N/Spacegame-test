@@ -430,7 +430,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   // ---------- Posten zeigen (R24: begehbare Brücke) ----------
   // Die Tafeln erscheinen nur noch einzeln, wenn man in der Brücke einen Posten übernommen hat (src/bruecke/bruecke.js);
   // die Tasten verteilt die Brücke (früher fing die CIC hier alle Tasten selbst ab).
-  let posten = null;
+  let posten = null, live = false;
   function zeigePosten(id) {
     posten = id ?? null;
     aktiv = posten !== null;
@@ -445,13 +445,17 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   function aktualisiere(dt) {
     zeit += dt;
     schirm.spurTakt(dt);
-    if (!aktiv) return;
+    // R27: in der Brücke zeigen ALLE Pult-Schirme ihre Tafel (setzeLive) — dann laufen die DOM-Werte auch ohne Posten
+    if (!aktiv && !live) return;
     // WARUM nur am Waffen-Posten: nur dort ist der 2D-Schirm in der Tafel sichtbar (Kapitän hat den Lagetisch)
     if (posten === 'waffen' && (uhrSchirm += dt) >= TAKT_SCHIRM) { uhrSchirm = 0; schirm.zeichne(zeit); }
     if ((uhrDom += dt) >= TAKT_DOM) { const d = uhrDom; uhrDom = 0; aktualisiereDom(d); }
   }
 
-  return { get aktiv() { return aktiv; }, get posten() { return posten; }, zeigePosten, aktualisiere, lageschirm: schirm, wurzel,
+  return { get aktiv() { return aktiv; }, get posten() { return posten; }, zeigePosten, aktualisiere,
+    setzeLive(an) { live = !!an; if (live) zeichneJetzt(); },
+    /** R27: gewählter Reparaturtrupp (Klick auf die Schadenstafel schickt ihn) */
+    get truppWahl() { return gewaehlterTrupp; }, lageschirm: schirm, wurzel,
     // R26: die Tafeln je Posten — src/bruecke/tafeln.js hängt sie auf die Pult-Schirme der Brücke um
     pulte: { navigator: [nav.wurzel], waffen: [waf.wurzel], technik: [tech.wurzel], kapitaen: [kap.wurzel, buch.wurzel] } };
 }

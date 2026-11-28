@@ -27,3 +27,31 @@ body:not(.in-bruecke) #holo-schilder { display: none; }
 .holo-schild.feind { color: #ffa060; }
 .holo-schild.feind.prio { color: #ff5a3a; font-weight: bold; background: rgba(40, 4, 2, 0.75); }
 .holo-schild.wp { color: #ffd27a; }
+/* R27: Fadenkreuz = Mauszeiger (Nutzer: „nur mein Fadenkreuz sehen und auch verwenden“). Im Laufen Bildmitte, am Posten
+   wandert es mit der Maus; klickbare Stellen färben es bernstein, ein möglicher Stationssprung grün-hell. */
+#br-zeiger { display: none; position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 60; pointer-events: none; }
+body.in-bruecke #br-zeiger.an { display: block; }
+#br-zeiger i { position: absolute; background: rgba(200, 255, 210, 0.85); box-shadow: 0 0 2px rgba(0, 0, 0, 0.9); }
+#br-zeiger i:nth-child(1) { left: -11px; top: -1px; width: 7px; height: 2px; }
+#br-zeiger i:nth-child(2) { left: 4px; top: -1px; width: 7px; height: 2px; }
+#br-zeiger i:nth-child(3) { left: -1px; top: -11px; width: 2px; height: 7px; }
+#br-zeiger i:nth-child(4) { left: -1px; top: 4px; width: 2px; height: 7px; }
+#br-zeiger b { position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; border-radius: 50%; background: rgba(220, 255, 230, 0.95); }
+#br-zeiger.laufen i { opacity: 0.55; }
+#br-zeiger.klickbar i, #br-zeiger.klickbar b { background: #ffc870; }
+#br-zeiger.ziel i, #br-zeiger.ziel b { background: #7affb0; box-shadow: 0 0 6px rgba(120, 255, 170, 0.9); }
+/* Das alte Punkt-Kreuz nur ohne Zeigerfang (dann zeigt der Browser seinen eigenen Zeiger) */
+body.in-bruecke.zeiger-fang #br-kreuz.an { display: none; }
+/* Hover-Ersatz für nachgestellte Ereignisse (CSS :hover sieht den gefangenen Zeiger nicht) */
+.cic-knopf.zeiger-ueber { color: var(--bern-hell, #ffd890); border-color: #6a6040; }
+.cic-kontakt.zeiger-ueber, .cic-bereich.zeiger-ueber, .cic-turm.zeiger-ueber { background: rgba(120, 255, 160, 0.10); outline: 1px solid rgba(255, 200, 112, 0.6); }
+.holo-schild.feind.zeiger-ueber { background: rgba(60, 20, 4, 0.85); }
+/* R27: Sprungziel (Hover vom Tisch auf eine Station) */
+#br-sprung { display: none; position: fixed; left: 0; top: 0; z-index: 58; pointer-events: none; white-space: nowrap;
+  font: 13px Consolas, 'Courier New', monospace; letter-spacing: 0.1em; color: #7affb0; background: rgba(4, 12, 8, 0.82);
+  border: 1px solid #3a8a5a; padding: 2px 8px; }
+body.in-bruecke #br-sprung.an { display: block; }
+.cic-schirmtafel.sprung { outline: 3px solid rgba(122, 255, 176, 0.85); box-shadow: 0 0 24px rgba(122, 255, 176, 0.5); }
+/* Tafeln fremder Posten: nur anzeigen, nicht bedienbar */
+#tafel-ebene > .cic-schirmtafel { pointer-events: none; }
+#tafel-ebene > .cic-schirmtafel.bedienbar { pointer-events: auto; }
