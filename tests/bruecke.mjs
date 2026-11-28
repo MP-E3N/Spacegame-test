@@ -16,14 +16,68 @@
 //      innerhalb der Wangen, beide zusammen im Bild vom Stand und gebeugt), 10) huelle enthält Pult + Schirme,
 //      verdecker gegen Raycaster (Kapitän gebeugt + Ring), 11) Ambiente: stoerung = Teilmenge, flackern = eine Gruppe,
 //      stromausfall (Notlicht rot, Schirme gedimmt, Anlauf versetzt) — alles kehrt auf die Grundwerte zurück.
+//   R28 (Schnittstelle G): beide Varianten (A „Hufeisen“, B „Gefechtsstand“) laufen durch ALLE Prüfungen; dazu
+//      gleiche Schlüssel in beiden, navigator.lage (≈ 2,2:1, ≥ 1,0 m), B-Hängeschirme mit Übersichts-Material,
+//      Augpunkte hinter den Pulten, von denen etwas verdeckt sein MUSS.
 //   Jede Gegenprobe füttert die Prüfung mit absichtlich falschen Daten und MUSS anschlagen.
-// LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
+// LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“ je Variante; Exit-Code 1 bei FEHLER.
+//   `node tests/bruecke.mjs` = Vergleich + beide Varianten (je ein Kindprozess) · `node tests/bruecke.mjs b` = nur B ·
+//   `node tests/bruecke.mjs --vorschau <ordner>` = Grundriss + zwei Blicke je Variante als PNG (Raycast, three-mesh-bvh).
 import * as THREE from 'three';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const START = performance.now();
 let M;
 try { M = await import('../src/grafik/bruecke/raum.js'); }
 catch (e) { console.error('tests/bruecke.mjs — src/grafik/bruecke/raum.js lädt nicht: ' + String(e.message).split('\n')[0]); process.exit(1); }
+/** Fester Zufall (LCG) → reproduzierbare Gruppenwahl. */
+const lcg = (saat) => () => ((saat = (Math.imul(saat, 1664525) + 1013904223) >>> 0) / 4294967296);
+
+if (process.argv[2] === '--vorschau') {
+  await vorschau(M, process.argv[3] ?? '.', lcg);
+  process.exit(0);
+}
+if (!process.argv[2]) {
+  // ---------- Elternlauf: Varianten-Liste + gleiche Schlüssel, dann jede Variante als eigener Prozess ----------
+  const V = M.BRUECKEN_VARIANTEN, fehl = [];
+  if (!Array.isArray(V) || V.map((v) => v.id).join() !== 'a,b' || !V.every((v) => typeof v.name === 'string' && v.name)) fehl.push('BRUECKEN_VARIANTEN ≠ [{a,…},{b,…}]');
+  const R = Object.fromEntries(['a', 'b'].map((id) => [id, M.erstelleBruecke({ zufall: lcg(27), variante: id })]));
+  /** Schlüssel-Gerüst (Funktionen/Box3/Vector3/Mesh als Typ, Objekte rekursiv bis Tiefe 3). */
+  const geruest = (o, tiefe = 0) => {
+    if (o === null) return 'null';
+    if (typeof o === 'function') return 'fn';
+    if (o?.isVector3) return 'v3'; if (o?.isBox3) return 'box3'; if (o?.isMesh) return 'mesh'; if (o?.isScene) return 'scene';
+    if (Array.isArray(o)) return 'array';
+    if (typeof o !== 'object' || tiefe >= 3) return typeof o;
+    return '{' + Object.keys(o).sort().map((k) => k + ':' + (k === 'netze' ? 'obj' : geruest(o[k], tiefe + 1))).join(',') + '}';
+  };
+  const gA = geruest(R.a).replace('haengeschirme:null', 'haengeschirme:mesh'), gB = geruest(R.b);
+  if (gA !== gB) {
+    const a = gA.split(','), b = gB.split(',');
+    fehl.push('Schlüssel ungleich: nur A ' + a.filter((x) => !b.includes(x)).join(' ') + ' · nur B ' + b.filter((x) => !a.includes(x)).join(' '));
+  }
+  const unbekannt = M.erstelleBruecke({ zufall: lcg(27), variante: 'xyz' });
+  if (unbekannt.variante !== 'a') fehl.push('unbekannte Variante ≠ a');
+  if (R.a.variante !== 'a' || R.b.variante !== 'b') fehl.push('variante-Feld falsch');
+  if (R.a.haengeschirme !== null || R.b.haengeschirme?.material !== R.b.uebersicht.material) fehl.push('haengeschirme: A null, B Material der Übersicht');
+  // Gegenprobe: ein fehlender Schlüssel MUSS auffallen
+  const kaputt = { ...R.b, posten: { ...R.b.posten, navigator: { ...R.b.posten.navigator, lage: undefined } } };
+  const gegen = geruest(kaputt) !== gB;
+  for (const r of [...Object.values(R), unbekannt]) r.entsorge();
+  console.log(`\nVarianten: ${V?.map((v) => v.id + ' „' + v.name + '“').join(' · ')} · Schlüssel-Gerüst ${gA === gB ? 'gleich' : 'UNGLEICH'} (${gB.length} Zeichen) · Gegenprobe fehlendes navigator.lage ${gegen ? 'erkannt' : 'NICHT erkannt'}`);
+  if (fehl.length || !gegen) console.log('FEHLER: ' + fehl.join('; '));
+  let code = fehl.length || !gegen ? 1 : 0;
+  const datei = fileURLToPath(import.meta.url);
+  for (const v of ['a', 'b']) {
+    const r = spawnSync(process.execPath, [datei, v], { encoding: 'utf8' });
+    process.stdout.write(r.stdout); process.stderr.write(r.stderr);
+    if (r.status !== 0) code = 1;
+  }
+  console.log(`bruecke.mjs gesamt: ${code ? 'FEHLER' : 'alles ok'} · ${((performance.now() - START) / 1000).toFixed(1)} s`);
+  process.exit(code);
+}
+const VARIANTE = process.argv[2];
 
 const zeilen = [];
 let harte = 0;
@@ -34,11 +88,10 @@ const zeile = (groesse, ziel, wert, ok, hart = true) => {
 const f2 = (v) => v.toArray().map((x) => x.toFixed(2)).join(' ');
 const grad = (r) => (r * 180 / Math.PI).toFixed(0) + '°';
 
-/** Fester Zufall (LCG) → reproduzierbare Gruppenwahl. */
-const lcg = (saat) => () => ((saat = (Math.imul(saat, 1664525) + 1013904223) >>> 0) / 4294967296);
 const t0 = performance.now();
-const B = M.erstelleBruecke({ zufall: lcg(27) });
+const B = M.erstelleBruecke({ zufall: lcg(27), variante: VARIANTE });
 const bauMs = performance.now() - t0;
+if (B.variante !== VARIANTE) { console.error('Variante ' + VARIANTE + ' nicht gebaut (' + B.variante + ')'); process.exit(1); }
 
 // ---------------- 1) Form ----------------
 const POSTEN = ['navigator', 'waffen', 'technik', 'kapitaen'];
@@ -64,7 +117,7 @@ if (!KR?.mitte?.isVector3 || !(KR.radius > 0) || !(KR.winkelMax > KR.winkelMin))
 if (typeof B.stoerung !== 'function') formFehler.push('stoerung keine Funktion');
 zeile('Rückgabe nach Protokoll D/D\'', 'vollständig', formFehler.length ? formFehler.join('; ') : 'ok', !formFehler.length);
 // R27 Schnittstelle B
-const LAGE = ['waffen', 'technik'];
+const LAGE = ['navigator', 'waffen', 'technik']; // R28: navigator.lage = Fluglage
 const bFehler = [];
 for (const p of LAGE) {
   const s = B.posten[p]?.lage;
@@ -85,7 +138,7 @@ if (B.stromAus !== false) bFehler.push('stromAus in Ruhe nicht false');
 if (B.gruppen?.length !== 5) bFehler.push('gruppen ≠ 5');
 zeile('R27 B: lage-Schirme, huelle, schirmfeld, verdecker, flackern/stromausfall/schirmHell/stromAus', 'vollständig', bFehler.length ? bFehler.join('; ') : `ok · ${B.verdecker.length} Verdecker · Gruppen ${B.gruppen.join('/')}`, !bFehler.length);
 const schirmMats = new Set([...POSTEN.map((p) => B.posten[p].schirm.material), ...LAGE.map((p) => B.posten[p].lage.material), B.uebersicht.material]);
-zeile('Jeder Schirm eigenes Material (map einzeln setzbar)', '7', schirmMats.size, schirmMats.size === 7);
+zeile('Jeder Schirm eigenes Material (map einzeln setzbar)', '8', schirmMats.size, schirmMats.size === 8);
 
 // ---------------- 2) Leistung ----------------
 const zaehle = () => {
@@ -102,7 +155,8 @@ const zaehle = () => {
   return { dc, dreiecke, objekte, lichter: lichter.sort().join(',') };
 };
 const z0 = zaehle();
-zeile('Draw-Calls (ohne Holo, keine Schatten; R26: 24)', '≤ 40', z0.dc, z0.dc <= 40);
+const DC_MAX = VARIANTE === 'a' ? 40 : 60;
+zeile('Draw-Calls (ohne Holo, keine Schatten; R26: 24, R27: 28)', '≤ ' + DC_MAX, z0.dc, z0.dc <= DC_MAX);
 zeile('Dreiecke (Instanzen mitgezählt)', '≤ 60 000', z0.dreiecke, z0.dreiecke <= 60000, false);
 zeile('Bauzeit erstelleBruecke (node, ohne Umgebung)', '< 1500 ms', bauMs.toFixed(0) + ' ms', bauMs < 1500, false);
 zeile('Lichter', '1 Halbkugel + 4 Punkt, ohne Schatten', z0.lichter,
@@ -420,12 +474,13 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     const mH = H.getWorldPosition(new THREE.Vector3()), mS = S.getWorldPosition(new THREE.Vector3()), f = P.schirmfeld;
     const abstand = Math.abs(r.dot(mS.clone().sub(mH))), luecke = abstand - (g.width + gh.width) / 2 - 0.06;
     const aussen = Math.max(Math.abs(r.dot(mS.clone().sub(f.mitte))) + g.width / 2, Math.abs(r.dot(mH.clone().sub(f.mitte))) + gh.width / 2) + 0.03;
-    const format = g.width / g.height, okF = p === 'waffen' ? Math.abs(format - 4 / 3) < 0.05 && g.width >= 0.6 : format >= 16 / 9 - 0.01 && format <= 2.01 && g.width >= 0.7;
+    const format = g.width / g.height, okF = p === 'waffen' ? Math.abs(format - 4 / 3) < 0.05 && g.width >= 0.6
+      : p === 'navigator' ? Math.abs(format - 2.2) < 0.1 && g.width >= 1.0 : format >= 16 / 9 - 0.01 && format <= 2.01 && g.width >= 0.7;
     const gleich = nH.dot(nS) > 0.9999 && Math.abs(mH.y - mS.y) < 0.001;
     text.push(`${p} ${g.width.toFixed(2)}×${g.height.toFixed(2)} (${format.toFixed(2)}:1) Normale·Blick ${l.zumBediener.toFixed(2)} ${v} · Neigung gleich ${gleich ? 'ja' : 'NEIN'} · Rahmenlücke ${(luecke * 100).toFixed(0)} cm · außen ${aussen.toFixed(3)} m`);
     if (!okF || !gleich || l.zumBediener < 0.7 || !l.obenOk || v !== 'frei' || luecke < 0.02 || aussen > 1.1) fehl.push(p);
   }
-  zeile('Lageschirme: Format, gleiche Neigung/Höhe wie Haupt, Sicht frei, Rahmen nicht über den Wangen (≤ 1,10)', 'Waffen 4:3 ≥ 0,6 · Technik 16:9–2:1 ≥ 0,7', text.join(' | '), !fehl.length);
+  zeile('Lageschirme: Format, gleiche Neigung/Höhe wie Haupt, Sicht frei, Rahmen nicht über den Wangen (≤ 1,10)', 'Navigator 2,2:1 ≥ 1,0 · Waffen 4:3 ≥ 0,6 · Technik 16:9–2:1 ≥ 0,7', text.join(' | '), !fehl.length);
   // Bildanteil beider Schirme (mit Rahmen): vom Stand und gebeugt (Abstand wie tafeln.rahmen: 88 % × 86 % füllen)
   const kam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 50);
   const ecken = (m, w, h) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => new THREE.Vector3(a * (w / 2 + 0.03), b * (h / 2 + 0.03), 0).applyMatrix4(m.matrixWorld));
@@ -437,7 +492,7 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
   };
   const tv = Math.tan(35 * Math.PI / 180), th = tv * 16 / 9;
   const bild = [], bFehl = [];
-  for (const p of ['navigator', ...LAGE]) {
+  for (const p of LAGE) {
     const P = B.posten[p], f = P.schirmfeld, gh = P.schirm.geometry.parameters;
     const pts = [...ecken(P.schirm, gh.width, gh.height)];
     if (P.lage) { const g = P.lage.geometry.parameters; pts.push(...ecken(P.lage, g.width, g.height)); }
@@ -483,7 +538,15 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
   }
   // Gegenseite: Eingang, die Stände, Punkte hinter/neben den Pulten (dort MUSS etwas verdecken)
   augen.push(['eingang', B.eingang.pos.clone()], ...STATIONEN.map((s) => [s + '-stand', stande[s].clone()]));
-  for (const [x, z] of [[4.9, 1.6], [-4.9, 1.6], [0, 4.7], [4.6, 3.8], [-4.6, 3.8], [5.3, -0.5]]) augen.push([`(${x}|${z})`, new THREE.Vector3(x, 1.7, z)]);
+  if (VARIANTE === 'a') for (const [x, z] of [[4.9, 1.6], [-4.9, 1.6], [0, 4.7], [4.6, 3.8], [-4.6, 3.8], [5.3, -0.5]]) augen.push([`(${x}|${z})`, new THREE.Vector3(x, 1.7, z)]);
+  // R28 (Lehre R27): je Station ein Augpunkt 15 cm HINTER der Pult-Rückwand auf 1,2 m (unter der Haube) — von dort MUSS
+  // mindestens ein Schirm verdeckt sein (Strahl UND Box), sonst prüft die Sichtprüfung nichts
+  const hinter = STATIONEN.map((s) => {
+    const d = new THREE.Vector3(stande[s].x - tischM.x, 0, stande[s].z - tischM.z), r = d.length() + 0.6 + 1.0 + 0.15;
+    return ['hinter-' + s, tischM.clone().addScaledVector(d.normalize(), r).setY(1.2)];
+  });
+  augen.push(...hinter);
+  const zuJe = {};
   const ziele2 = [];
   for (const p of POSTEN) { ziele2.push([p, B.posten[p].schirm, B.posten[p].huelle]); if (B.posten[p].lage) ziele2.push([p + '.lage', B.posten[p].lage, B.posten[p].huelle]); }
   let beideFrei = 0, beideZu = 0, fehlalarm = 0; const durch = [];
@@ -493,14 +556,49 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     const n = new THREE.Vector3(0, 0, 1).transformDirection(s.matrixWorld);
     if (n.dot(a.clone().sub(m).normalize()) < 0.1) continue; // Rückseite: zeigt die Projektleitung ohnehin nicht
     const bz = boxZu(a, m, h), rz = sichtAuf(a, m, s) !== 'frei';
-    if (!bz && !rz) beideFrei++; else if (bz && rz) beideZu++; else if (bz) fehlalarm++; else durch.push(`${an}→${zn} (${sichtAuf(a, m, s)})`);
+    if (!bz && !rz) beideFrei++; else if (bz && rz) { beideZu++; zuJe[an] = (zuJe[an] ?? 0) + 1; } else if (bz) fehlalarm++; else durch.push(`${an}→${zn} (${sichtAuf(a, m, s)})`);
   }
-  zeile('verdecker gegen Raycaster (Kapitän gebeugt, Ring alle 20°, Eingang, Stände, 6 Punkte hinter den Pulten; Schirm-Mitten)', 'Durchscheinen 0',
+  zeile('verdecker gegen Raycaster (Kapitän gebeugt, Ring alle 20°, Eingang, Stände, Punkte hinter den Pulten; Schirm-Mitten)', 'Durchscheinen 0',
     `frei ${beideFrei} · beide zu ${beideZu} · nur Box zu ${fehlalarm} · nur Strahl zu ${durch.length}${durch.length ? ': ' + durch.join(', ') : ''}`, !durch.length);
+  const ohneZu = hinter.filter(([an]) => !(zuJe[an] >= 1)).map(([an]) => an);
+  zeile('Augpunkte hinter den Pulten (1,2 m): je ≥ 1 Schirm verdeckt (Strahl + Box)', 'alle 3', hinter.map(([an, p]) => `${an} (${p.x.toFixed(2)}|${p.z.toFixed(2)}) ${zuJe[an] ?? 0}`).join(' · '), !ohneZu.length);
   const mW = B.posten.waffen.lage.getWorldPosition(new THREE.Vector3());
   const kisteB = new THREE.Box3().setFromCenterAndSize(auge.gebeugt.clone().lerp(mW, 0.5), new THREE.Vector3(0.5, 0.5, 0.5));
   const vorher = boxZu(auge.gebeugt, mW, B.posten.waffen.huelle), mitKiste = boxZu(auge.gebeugt, mW, B.posten.waffen.huelle, [...B.verdecker, kisteB]);
   zeile('Gegenprobe: Kiste zwischen Kapitän und Waffen-Lageschirm', 'vorher frei, mit Kiste zu', `${vorher ? 'zu' : 'frei'} → ${mitKiste ? 'zu' : 'frei'}`, !vorher && mitKiste);
+}
+
+// ---------------- 12) Variante B: Hängeschirme, Galerie (R28) ----------------
+if (VARIANTE === 'b') {
+  const K = B.haengeschirme, pos = K?.geometry?.attributes?.position;
+  const flaechen = [];
+  for (let i = 0; pos && i + 5 < pos.count; i += 6) { // je Ebene 2 Dreiecke = 6 Ecken
+    const p = [...Array(6).keys()].map((j) => new THREE.Vector3().fromBufferAttribute(pos, i + j).applyMatrix4(K.matrixWorld));
+    const mitte = p.reduce((s, q) => s.add(q), new THREE.Vector3()).divideScalar(6);
+    const n = new THREE.Vector3().subVectors(p[1], p[0]).cross(new THREE.Vector3().subVectors(p[2], p[0])).normalize();
+    flaechen.push({ mitte, n, unten: Math.min(...p.map((q) => q.y)) });
+  }
+  const kFehl = [];
+  if (!K?.isMesh || K.parent !== B.szene) kFehl.push('kein Mesh in der Szene');
+  else if (K.material !== B.uebersicht.material) kFehl.push('Material ≠ uebersicht.material');
+  if (flaechen.length !== 3) kFehl.push(flaechen.length + ' Flächen');
+  const unten = Math.min(...flaechen.map((f) => f.unten));
+  if (!(unten >= 3.5)) kFehl.push('Unterkante ' + unten.toFixed(2));
+  if (!flaechen.every((f) => f.n.y < -0.2 && Math.hypot(f.n.x, f.n.z) > 0.8)) kFehl.push('Bildseite nicht nach außen-unten');
+  const kb = new THREE.Box3().setFromObject(K);
+  if (!B.verdecker.some((b) => b.containsBox(kb))) kFehl.push('kein Verdecker um den Kranz');
+  // sichtbar: Heck-Schirm vom Eingang, Backbord-Schirm vom Waffen-Stand, Steuerbord-Schirm vom Technik-Stand
+  const von = (fl) => (fl.n.z < -0.5 ? ['eingang', B.eingang.pos] : fl.n.x > 0.5 ? ['waffen-stand', stande.waffen] : ['technik-stand', stande.technik]);
+  const sichtK = flaechen.map((fl) => { const [an, a] = von(fl); return an + ' ' + sichtAuf(a, fl.mitte, K); });
+  if (sichtK.some((t) => !t.endsWith(' frei'))) kFehl.push('verdeckt');
+  zeile('B: Hängeschirme (3 Flächen, Material der Übersicht, ≥ 3,5 m, nach außen-unten, sichtbar, im Verdecker)', 'alle',
+    kFehl.length ? kFehl.join('; ') : `Unterkante ${unten.toFixed(2)} m · ${sichtK.join(' · ')}`, !kFehl.length);
+  // Galerie: auf r 5,3 je Seite (außer Heck) nicht begehbar · Senke an den Heck-Diagonalen (r 4,1) frei
+  const seite = (k, d) => { const f = k * Math.PI / 4; return [d * Math.sin(f), d * Math.cos(f)]; };
+  const galerieFrei = [0, 1, 2, 3, 5, 6, 7].filter((k) => { const [x, z] = seite(k, 5.3); return freiheit(x, z) >= RADIUS; });
+  const senke = [3, 5].map((k) => { const [x, z] = seite(k, 4.1); return freiheit(x, z); });
+  zeile('B: Galerie (r 5,3, 7 Seiten) gesperrt · Senke (Heck-Diagonalen r 4,1) frei', '0 begehbar · ≥ 0,3 m',
+    `${galerieFrei.length ? 'begehbar: Seite ' + galerieFrei.join(',') : '0 begehbar'} · ${senke.map((d) => d.toFixed(2)).join(' / ')} m`, !galerieFrei.length && senke.every((d) => d >= RADIUS));
 }
 
 // ---------------- 8) Funken/Rauch-Anker ----------------
@@ -514,7 +612,7 @@ const fAb = B.funken.map(aufFlaeche), rAb = B.rauch.map(aufFlaeche);
 const fehlAnker = [...fAb.map((d, i) => d > 0.03 ? 'funken' + i + ' ' + d.toFixed(2) : null), ...rAb.map((d, i) => d > 0.03 ? 'rauch' + i + ' ' + d.toFixed(2) : null)].filter(Boolean);
 zeile('Funken ≥ 8 / Rauch ≥ 4, je ≤ 3 cm über einer Fläche', 'alle', `${B.funken.length} / ${B.rauch.length}` + (fehlAnker.length ? ' · ' + fehlAnker.join(', ') : ' · alle auf Fläche'),
   B.funken.length >= 8 && B.rauch.length >= 4 && !fehlAnker.length);
-const schwebt = aufFlaeche({ pos: new THREE.Vector3(0, 2.5, 0.55), normal: new THREE.Vector3(0, -1, 0) });
+const schwebt = aufFlaeche({ pos: new THREE.Vector3(L.mitte.x, 2.5, L.mitte.z), normal: new THREE.Vector3(0, -1, 0) });
 zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', isFinite(schwebt) ? schwebt.toFixed(2) : 'kein Treffer', !(schwebt <= 0.03));
 
 // ---------------- Ausgabe ----------------
@@ -527,3 +625,104 @@ for (const z of zeilen) console.log(z.groesse.padEnd(w1) + ' | ' + z.ziel.padEnd
 B.entsorge?.();
 console.log(`\nbruecke.mjs: ${harte ? harte + ' FEHLER' : 'alles ok'} · ${((performance.now() - START) / 1000).toFixed(1)} s`);
 process.exit(harte ? 1 : 0);
+
+// ---------------- Vorschau (nur mit --vorschau): Grundriss + Blicke als PNG, ohne Browser ----------------
+/** PNG (RGB, 8 bit) aus Float-Bild 0..1 schreiben. */
+async function schreibePng(datei, b, h, rgb) {
+  const { deflateSync } = await import('node:zlib'), fs = await import('node:fs');
+  const roh = Buffer.alloc((b * 3 + 1) * h);
+  for (let y = 0; y < h; y++) { roh[y * (b * 3 + 1)] = 0; for (let i = 0; i < b * 3; i++) roh[y * (b * 3 + 1) + 1 + i] = Math.max(0, Math.min(255, Math.round(rgb[y * b * 3 + i] * 255))); }
+  const crcT = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+  const crc = (buf) => { let c = -1; for (const x of buf) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+  const block = (typ, daten) => { const l = Buffer.alloc(4); l.writeUInt32BE(daten.length); const td = Buffer.concat([Buffer.from(typ), daten]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const kopf = Buffer.alloc(13); kopf.writeUInt32BE(b, 0); kopf.writeUInt32BE(h, 4); kopf[8] = 8; kopf[9] = 2;
+  fs.writeFileSync(datei, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), block('IHDR', kopf), block('IDAT', deflateSync(roh)), block('IEND', Buffer.alloc(0))]));
+}
+
+/** Vorschau je Variante: Blick vom Eingang, vom gebeugten Kapitän, aus einer hohen Ecke + Grundriss (Schnitt 2,3 m).
+ *  Licht wie im Spiel (feste Lichter, Lambert, ohne Schatten/Texturdetail) — zum Beurteilen der FORM, nicht der Optik. */
+async function vorschau(MOD, ordner, zuf) {
+  const bvh = await import('three-mesh-bvh'), fs = await import('node:fs'), path = await import('node:path');
+  THREE.BufferGeometry.prototype.computeBoundsTree = bvh.computeBoundsTree;
+  THREE.Mesh.prototype.raycast = bvh.acceleratedRaycast;
+  fs.mkdirSync(ordner, { recursive: true });
+  const lin = (u) => { const c = u / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const mittel = (tex) => { // Durchschnittsfarbe einer DataTexture (linear)
+    const d = tex?.image?.data; if (!d) return [1, 1, 1];
+    const s = [0, 0, 0]; let n = 0; for (let i = 0; i < d.length; i += 16) { s[0] += lin(d[i]); s[1] += lin(d[i + 1]); s[2] += lin(d[i + 2]); n++; }
+    return s.map((v) => v / n);
+  };
+  for (const id of ['a', 'b']) {
+    const R = MOD.erstelleBruecke({ zufall: zuf(27), variante: id });
+    R.setzeAlarm('gruen'); for (let i = 0; i < 120; i++) R.aktualisiere(i / 60, 1 / 60);
+    R.szene.updateMatrixWorld(true);
+    const netze = [], farbe = new Map();
+    R.szene.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh) return;
+      o.geometry.computeBoundsTree(); netze.push(o);
+      const m = o.material, c = m.color ? [m.color.r, m.color.g, m.color.b] : [1, 1, 1], t = mittel(m.map);
+      const schirm = /^(schirm|lage|uebersicht)/.test(o.name);
+      const em = m.emissive ? mittel(m.emissiveMap).map((v, i) => v * [m.emissive.r, m.emissive.g, m.emissive.b][i] * m.emissiveIntensity) : [0, 0, 0];
+      farbe.set(o, { basis: c.map((v, i) => v * t[i]), unbeleuchtet: m.isMeshBasicMaterial, schirm, em });
+    });
+    const L = R.lichter, punkt = L.filter((l) => l.isPointLight), himmel = L.find((l) => l.isHemisphereLight);
+    const ray = new THREE.Raycaster(); ray.firstHitOnly = true;
+    const nrm = new THREE.Vector3(), hp = new THREE.Vector3(), zl = new THREE.Vector3();
+    /** Farbe am ersten Treffer (Lambert aus den festen Lichtern + Halbkugel, Schirme leuchten grün). */
+    const schattiere = (treffer, richtung) => {
+      const f = farbe.get(treffer.object);
+      if (f.schirm) return [0.05, 0.42, 0.16];
+      if (f.unbeleuchtet) return f.basis;
+      nrm.copy(treffer.face.normal).transformDirection(treffer.object.matrixWorld);
+      if (nrm.dot(richtung) > 0) nrm.negate();
+      hp.copy(treffer.point);
+      const k = 0.5 + 0.5 * nrm.y, hi = himmel.intensity;
+      let r = (himmel.color.r * k + himmel.groundColor.r * (1 - k)) * hi, g = (himmel.color.g * k + himmel.groundColor.g * (1 - k)) * hi, b = (himmel.color.b * k + himmel.groundColor.b * (1 - k)) * hi;
+      for (const l of punkt) {
+        zl.copy(l.position).sub(hp); const d = zl.length(); zl.divideScalar(d);
+        let w = l.intensity / (d * d) * Math.max(0, nrm.dot(zl));
+        if (l.distance > 0) w *= Math.max(0, 1 - (d / l.distance) ** 4) ** 2;
+        r += w * l.color.r; g += w * l.color.g; b += w * l.color.b;
+      }
+      return [f.basis[0] * r + f.em[0], f.basis[1] * g + f.em[1], f.basis[2] * b + f.em[2]];
+    };
+    const ton = (v) => Math.pow(Math.max(0, 1 - Math.exp(-v * 1.6)), 1 / 2.2);
+    const blick = async (name, auge, ziel, B = 480, H = 270) => {
+      const kam = new THREE.PerspectiveCamera(70, B / H, 0.05, 60); kam.position.copy(auge); kam.lookAt(ziel); kam.updateMatrixWorld(); kam.updateProjectionMatrix();
+      const bild = new Float32Array(B * H * 3), v = new THREE.Vector2();
+      ray.far = Infinity;
+      for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) {
+        v.set((x + 0.5) / B * 2 - 1, 1 - (y + 0.5) / H * 2); ray.setFromCamera(v, kam);
+        const t = ray.intersectObjects(netze, false)[0], o = (y * B + x) * 3;
+        const c = t ? schattiere(t, ray.ray.direction) : [0, 0, 0];
+        bild[o] = ton(c[0]); bild[o + 1] = ton(c[1]); bild[o + 2] = ton(c[2]);
+      }
+      await schreibePng(path.join(ordner, `bruecke-${id}-${name}.png`), B, H, bild);
+    };
+    const T = R.lagetisch.mitte, kap = R.posten.kapitaen.stand;
+    await blick('eingang', R.eingang.pos, R.eingang.blick);
+    await blick('kapitaen', new THREE.Vector3(kap.x, 2.02, kap.z + 0.45), new THREE.Vector3(T.x, 2.2, T.z + 3));
+    await blick('ecke', new THREE.Vector3(id === 'a' ? 4.4 : 3.7, id === 'a' ? 3.4 : 3.0, id === 'a' ? -3.9 : -3.7), new THREE.Vector3(T.x - 0.5, 0.9, T.z + 0.8));
+    // Grundriss: Schnitt in 2,3 m Höhe, senkrecht von oben; Hindernisse rot, Stände blau, Kapitänsring gelb, Eingang weiß
+    const PX = 40, S = 7, N = 2 * S * PX, bild = new Float32Array(N * N * 3), unten = new THREE.Vector3(0, -1, 0), start = new THREE.Vector3();
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = S - (i + 0.5) / PX, z = S - (j + 0.5) / PX; // Bug oben, Backbord (+X) links
+      ray.set(start.set(x, 2.3, z), unten); ray.far = 3;
+      const t = ray.intersectObjects(netze, false)[0], o = (j * N + i) * 3;
+      const c = t ? schattiere(t, unten) : [0.02, 0.02, 0.03], h = t ? 0.55 + 0.45 * Math.min(1, t.point.y / 1.9) : 1;
+      bild[o] = ton(c[0]) * h; bild[o + 1] = ton(c[1]) * h; bild[o + 2] = ton(c[2]) * h;
+    }
+    const setze = (x, z, f) => { const i = Math.round((S - x) * PX), j = Math.round((S - z) * PX); if (i >= 0 && j >= 0 && i < N && j < N) bild.set(f, (j * N + i) * 3); };
+    for (const k of R.begehbar.hindernisse) for (let s = 0; s <= 1; s += 1 / 80) {
+      setze(k.minX + (k.maxX - k.minX) * s, k.minZ, [0.9, 0.15, 0.1]); setze(k.minX + (k.maxX - k.minX) * s, k.maxZ, [0.9, 0.15, 0.1]);
+      setze(k.minX, k.minZ + (k.maxZ - k.minZ) * s, [0.9, 0.15, 0.1]); setze(k.maxX, k.minZ + (k.maxZ - k.minZ) * s, [0.9, 0.15, 0.1]);
+    }
+    const KR = R.kapitaenRing, pp = new THREE.Vector3();
+    for (let w = KR.winkelMin; w <= KR.winkelMax; w += 0.01) { KR.punkt(w, pp); setze(pp.x, pp.z, [1, 0.85, 0.1]); }
+    for (const p of Object.values(R.posten)) for (let a = 0; a < 6.3; a += 0.3) for (const r of [0.05, 0.1]) setze(p.stand.x + r * Math.cos(a), p.stand.z + r * Math.sin(a), [0.2, 0.5, 1]);
+    for (let a = 0; a < 6.3; a += 0.3) setze(R.eingang.pos.x + 0.1 * Math.cos(a), R.eingang.pos.z + 0.1 * Math.sin(a), [1, 1, 1]);
+    await schreibePng(path.join(ordner, `bruecke-${id}-grundriss.png`), N, N, bild);
+    console.log(`Vorschau ${id}: ${netze.length} Netze → ${path.join(ordner, 'bruecke-' + id + '-{eingang,kapitaen,ecke,grundriss}.png')}`);
+    R.entsorge();
+  }
+}
