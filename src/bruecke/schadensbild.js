@@ -6,6 +6,10 @@
 //        jeder Abschnitt leuchtet in seiner Zustandsfarbe (grün ≥ 60 % · bernstein ≥ 30 % · rot, blinkt), Einschläge an
 //        der Trefferstelle (frisch glühend → nach ~20 s dunkler Brandfleck), Reparaturtrupps als nummerierte Marken im
 //        Bereich, Türme als Punkte (oben gefüllt, unten Ring; aus = rot). Rechts die Bereichsliste mit Balken.
+//        R28 (Nutzer: „ich kann Treffer nicht wirklich von Geschützen unterscheiden“): Türme als Turm-Symbol (Sockel +
+//        Rohrstrich in Rohrrichtung, neutral-hell / Batteriefarbe, aus = rot durchgestrichen), Treffer als Stern mit Glut
+//        (frisch pulsierend) → Brandfleck mit dunklem Rost-Stern; frischester Treffer 4 s mit Ring + Bereichsname; Legende mit
+//        genau diesen Symbolen. Einschläge aus dem Ring zentrale.zustand.einschlaege (R28, Sim).
 // LIEFERT: erstelleSchadensbild({ canvas, gefecht, zentrale }) → { zeichne(zeit), bereichAm(u, v) → id | null,
 //          uvVon(lx, ly, lz, sicht = 'oben') → { u, v } | null, get ansicht }  (Schnittstelle E, Protokoll R27)
 //          u, v ∈ 0..1, v = 1 OBEN (Textur-UV). bereichAm: Bereichsliste rechts, Turm-Punkt (→ dessen Batterie),
@@ -20,7 +24,8 @@
 //        nur Farben und Marken: 4 Rechtecke + 1 Maskenschnitt färben den Rumpf, Glut/Brand als vorgerenderte Sprites.
 //        Keine neuen Objekte in den Schleifen von zeichne() (Texte aus festen Tabellen). Schrift ≥ 18 px (Ich-Sicht aus
 //        ~1 m), Farben ≤ 1 (kein HDR, Bloom). Baut sich neu, wenn sich Leinwandgröße oder gefecht.daten ändern.
-import { masse, alleTeile } from '../sim/schiffe/rumpf.js';
+import { masse } from '../sim/schiffe/rumpf.js';
+import { neueLeinwand, quelleVon, grenzenVon } from './umriss.js';
 import { BEREICHE } from '../netz/stationsbefehle.js';
 import { ZENTRALE } from '../sim/zentrale.js';
 
@@ -37,6 +42,7 @@ export const TAFEL = {
   krit: 0.3,              // Zustand < krit → rot, blinkt (Nutzerauftrag „rot blinkt < 30 %“)
   blinkHz: 1.5,
   kante: 0.9,             // m Höhen-/Tiefensprung zwischen Nachbarpixeln → Strukturlinie (Panzerplatten, Decks, Wangen)
+  markeDauer: 4,          // s: so lange trägt der frischeste Treffer Ring + Bereichsname (R28)
   frisch: 1.5, brand: 20, // s: so lange glüht ein Einschlag hell bzw. bis er ganz zum Brandfleck abgekühlt ist
   pickTurm: 10, pickRand: 4, pickBatterie: 24, // px Fangradien für bereichAm (bei basisH)
 };
@@ -52,52 +58,35 @@ const NUMMER = Array.from({ length: 10 }, (_, i) => String(i));
 const OHNE_STRICH = []; // fest — kein neues Feld je Bild
 const klemme = (x, a, b) => (x < a ? a : x > b ? b : x);
 
-/** Offscreen-Leinwand: im Browser über das Dokument der Vorlage, sonst OffscreenCanvas (Worker, Node-Attrappe). */
-function neueLeinwand(vorlage, b, h) {
-  let c = null;
-  const doc = vorlage?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
-  if (doc?.createElement) c = doc.createElement('canvas');
-  else if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(b, h);
-  if (!c) throw new Error('schadensbild: keine Offscreen-Leinwand (weder Dokument noch OffscreenCanvas)');
-  c.width = b; c.height = h;
-  return c;
-}
+// R28 (Nutzer: „ich kann Treffer nicht wirklich von Geschützen unterscheiden“): zwei Formensprachen.
+//   Turm    = eckiger Sockel + kurzer Rohrstrich (in Rohrrichtung), neutral-hell bzw. Batteriefarbe, aus = rot durchgestrichen
+//   Treffer = achtstrahliger Stern mit Glut (frisch, pulsierend) → kleiner werdender Stern → dunkler Brandfleck mit Rost-Stern
+//           (WARUM Stern auch im Brand: „Stern = Treffer“ gilt in jedem Alter; das Kreuz × bleibt allein „Turm aus“)
+// WARUM so: Ecken/Striche gegen Strahlen/Flecken unterscheiden sich schon in der Form, nicht nur in der Farbe — die
+// Batteriefarbe (grün) lag bisher auf grünem Rumpf, und Glut-Punkte sahen aus wie gefüllte Turm-Punkte.
+const TURM = '#e4f2e8', HEISS = '#fff0b0', ORANGE = '#ffa040', ROST = '#b4532a';
+const STERN = new Float32Array(32); // 16 Ecken (x, y): 8 lange und 8 kurze Strahlen im Wechsel, Einheitsradius
+for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8 - Math.PI / 2, r = k % 4 === 0 ? 1 : k % 2 === 0 ? 0.62 : 0.26; STERN[2 * k] = Math.cos(a) * r; STERN[2 * k + 1] = Math.sin(a) * r; }
 
-/** Umriss-Quelle des Schiffs (siehe Kopf QUELLEN). */
-function quelleVon(gefecht) {
-  const d = gefecht.daten ?? {};
-  if (d.teile) {
-    const teile = alleTeile(d.teile).filter((t) => t?.ab?.length >= 2);
-    if (teile.length) return { art: 'teile', teile };
-  }
-  if (gefecht.hoehenfeld?.oben) return { art: 'feld', feld: gefecht.hoehenfeld };
-  return { art: 'kugeln', kugeln: d.kugeln ?? [] };
+/** Einschlag-Stern (gefüllt) um (x, y) mit Radius r. */
+function stern(c, x, y, r, farbe) {
+  c.fillStyle = farbe; c.beginPath(); c.moveTo(x + STERN[0] * r, y + STERN[1] * r);
+  for (let k = 1; k < 16; k++) c.lineTo(x + STERN[2 * k] * r, y + STERN[2 * k + 1] * r);
+  c.closePath?.(); c.fill();
 }
-
-/** Achsgrenzen (Schiffs-Lokal) aus Quelle + Türmen. */
-function grenzenVon(q, lafetten) {
-  const g = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
-  const nimm = (x, y, z) => {
-    if (x < g.x0) g.x0 = x; if (x > g.x1) g.x1 = x; if (y < g.y0) g.y0 = y; if (y > g.y1) g.y1 = y;
-    if (z < g.z0) g.z0 = z; if (z > g.z1) g.z1 = z;
-  };
-  if (q.art === 'teile') {
-    for (const t of q.teile) for (const a of t.ab) { const x = a.x ?? 0, y = a.y ?? 0; nimm(x - a.w, y - a.h, a.z); nimm(x + a.w, y + a.h, a.z); }
-  } else if (q.art === 'feld') {
-    const F = q.feld;
-    let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let k = 0; k < F.nz; k++) for (let i = 0; i < F.nx; i++) {
-      const o = F.oben[k * F.nx + i]; if (!Number.isFinite(o)) continue;
-      const u = F.unten[k * F.nx + i], x = F.x0 + i * F.zelle, z = F.z0 + k * F.zelle;
-      if (o > y1) y1 = o; if (u < y0) y0 = u; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
-    }
-    if (y1 > y0) { nimm(x0, y0, z0); nimm(x1, y1, z1); }
-  } else {
-    for (const k of q.kugeln) { nimm(k.x - k.r, k.y - k.r, k.z - k.r); nimm(k.x + k.r, k.y + k.r, k.z + k.r); }
-  }
-  for (const l of lafetten) nimm(l.x, l.y + (l.oben === false ? -3 : 3), l.z);
-  if (!(g.z1 > g.z0)) { g.x0 = -10; g.x1 = 10; g.y0 = -8; g.y1 = 8; g.z0 = -60; g.z1 = 60; }
-  return g;
+/** Schräges Kreuz (×) um (x, y), halbe Kantenlänge r. */
+function kreuz(c, x, y, r, farbe, lw) {
+  c.strokeStyle = farbe; c.lineWidth = lw; c.beginPath();
+  c.moveTo(x - r, y - r); c.lineTo(x + r, y + r); c.moveTo(x - r, y + r); c.lineTo(x + r, y - r); c.stroke();
+}
+/** Turm-Symbol: Sockel (Quadrat, halbe Kante q) + Rohr (Länge l, Richtung (dx, dy) Einheitsvektor über rw = Winkel). */
+function turmSymbol(c, x, y, q, l, rw, farbe, gefuellt, aus, f) {
+  const dx = Math.cos(rw), dy = Math.sin(rw), lw = Math.max(2, 2.5 * f);
+  c.strokeStyle = farbe; c.lineWidth = lw; c.beginPath(); c.moveTo(x + dx * q * 0.6, y + dy * q * 0.6); c.lineTo(x + dx * (q + l), y + dy * (q + l)); c.stroke();
+  c.fillStyle = GRUND; c.fillRect(x - q - 1.5, y - q - 1.5, 2 * q + 3, 2 * q + 3); // dunkler Saum: hebt den Sockel vom Rumpf ab
+  if (gefuellt) { c.fillStyle = farbe; c.fillRect(x - q, y - q, 2 * q, 2 * q); }
+  else { c.strokeStyle = farbe; c.lineWidth = Math.max(1.5, 2 * f); c.strokeRect(x - q + 1, y - q + 1, 2 * q - 2, 2 * q - 2); }
+  if (aus) kreuz(c, x, y, q + 3 * f, ROT, Math.max(2, 2.5 * f));
 }
 
 export function erstelleSchadensbild({ canvas, gefecht, zentrale }) {
@@ -269,6 +258,16 @@ export function erstelleSchadensbild({ canvas, gefecht, zentrale }) {
     }
     gc.strokeStyle = RAHMEN; gc.lineWidth = 2; gc.strokeRect(Lx + 1, Ly + 1, Lw - 2, R.h - 2);
 
+    // ---------- Sprites: Glut (frischer Einschlag) und Brandfleck ----------
+    const sprite = (stops) => {
+      const k = neueLeinwand(canvas, 64, 64), c2 = k.getContext('2d'), gr = c2.createRadialGradient(32, 32, 0, 32, 32, 32);
+      for (const [p, farbe] of stops) gr.addColorStop(p, farbe);
+      c2.fillStyle = gr; c2.fillRect(0, 0, 64, 64);
+      return k;
+    };
+    const glut = sprite([[0, 'rgba(255, 250, 225, 1)'], [0.22, 'rgba(255, 205, 95, 0.95)'], [0.55, 'rgba(255, 110, 30, 0.45)'], [1, 'rgba(255, 60, 10, 0)']]);
+    const brand = sprite([[0, 'rgba(6, 3, 2, 0.95)'], [0.5, 'rgba(22, 9, 4, 0.9)'], [0.78, 'rgba(130, 38, 10, 0.55)'], [1, 'rgba(70, 20, 5, 0)']]);
+
     // ---------- Beschriftung über dem Rumpf (Schotten, Achsen, Liste, Legende, Zeilenraster) ----------
     const ober = neueLeinwand(canvas, W, H), oc = ober.getContext('2d');
     oc.strokeStyle = MATT; oc.lineWidth = Math.max(2, Math.round(2 * f)); oc.setLineDash([6 * f, 4 * f]);
@@ -293,29 +292,27 @@ export function erstelleSchadensbild({ canvas, gefecht, zentrale }) {
     listenIds.forEach((id, k) => { oc.fillStyle = MATT; oc.fillText(LISTE_NAME[id] ?? id, Lx + 10 * f, Ly + k * Lzh + Lzh * 0.32); });
     // Legende (Fußzeile)
     const fy = H - TAFEL.fuss * f / 2;
+    // R28: jedes Symbol genau so gezeichnet wie auf dem Riss (Turm = Sockel + Rohr, Treffer = Stern, Brand = Fleck + Kreuz)
+    const LEGENDE = [[GRUEN, 'INTAKT', 'q'], [BERN, 'BESCHÄDIGT', 'q'], [ROT, 'KRITISCH', 'q'], [TURM, 'TURM', 'turm'],
+      [ROT, 'TURM AUS', 'aus'], [HEISS, 'TREFFER', 'stern'], [ROST, 'BRAND', 'brand'], [TRUPP, 'TRUPP', 't']];
+    let summe = 0;
+    for (const [, text] of LEGENDE) summe += 20 * f + oc.measureText(text).width;
+    const luft = Math.max(6 * f, Math.min(16 * f, (W - R.x - 6 * f - summe) / LEGENDE.length)); // passt in die Breite
     let lx = R.x + 2;
-    const punkt = (farbe, text, form) => {
+    for (const [farbe, text, form] of LEGENDE) {
+      const mx = lx + 7 * f;
       oc.fillStyle = farbe; oc.strokeStyle = farbe; oc.lineWidth = 2;
       if (form === 'q') oc.fillRect(lx, fy - 7 * f, 14 * f, 14 * f);
       else if (form === 't') oc.strokeRect(lx + 1, fy - 7 * f, 14 * f, 14 * f);
-      else { oc.beginPath(); oc.arc(lx + 7 * f, fy, 5 * f, 0, Math.PI * 2); oc.fill(); }
-      lx += 20 * f; oc.fillStyle = MATT; oc.fillText(text, lx, fy); lx += oc.measureText(text).width + 16 * f;
-    };
-    punkt(GRUEN, 'INTAKT', 'q'); punkt(BERN, 'BESCHÄDIGT', 'q'); punkt(ROT, 'KRITISCH', 'q');
-    punkt('#ffd070', 'TREFFER', 'o'); punkt('#6a2a12', 'BRAND', 'o'); punkt(TRUPP, 'TRUPP', 't'); punkt(ROT, 'TURM AUS', 'o');
+      else if (form === 'turm') turmSymbol(oc, mx - 2 * f, fy, 5 * f, 8 * f, 0, farbe, true, false, f);
+      else if (form === 'aus') turmSymbol(oc, mx - 2 * f, fy, 5 * f, 8 * f, 0, farbe, true, true, f);
+      else if (form === 'stern') { oc.globalCompositeOperation = 'lighter'; oc.drawImage(glut, mx - 11 * f, fy - 11 * f, 22 * f, 22 * f); oc.globalCompositeOperation = 'source-over'; stern(oc, mx, fy, 8 * f, HEISS); }
+      else { oc.drawImage(brand, mx - 9 * f, fy - 9 * f, 18 * f, 18 * f); stern(oc, mx, fy, 7 * f, ROST); }
+      lx += 20 * f; oc.fillStyle = MATT; oc.fillText(text, lx, fy); lx += oc.measureText(text).width + luft;
+    }
     // Zeilenraster des Röhrenschirms (fest, sehr schwach)
     oc.fillStyle = 'rgba(0, 0, 0, 0.12)';
     for (let y = 0; y < H; y += 3) oc.fillRect(0, y, W, 1);
-
-    // ---------- Sprites: Glut (frischer Einschlag) und Brandfleck ----------
-    const sprite = (stops) => {
-      const k = neueLeinwand(canvas, 64, 64), c2 = k.getContext('2d'), gr = c2.createRadialGradient(32, 32, 0, 32, 32, 32);
-      for (const [p, farbe] of stops) gr.addColorStop(p, farbe);
-      c2.fillStyle = gr; c2.fillRect(0, 0, 64, 64);
-      return k;
-    };
-    const glut = sprite([[0, 'rgba(255, 250, 225, 1)'], [0.22, 'rgba(255, 205, 95, 0.95)'], [0.55, 'rgba(255, 110, 30, 0.45)'], [1, 'rgba(255, 60, 10, 0)']]);
-    const brand = sprite([[0, 'rgba(6, 3, 2, 0.95)'], [0.5, 'rgba(22, 9, 4, 0.9)'], [0.78, 'rgba(130, 38, 10, 0.55)'], [1, 'rgba(70, 20, 5, 0)']]);
 
     // ---------- Farbschnitt-Leinwand (je Bild neu bemalt, nie neu erzeugt) ----------
     const farbe = neueLeinwand(canvas, Rw, Rh);
@@ -360,52 +357,82 @@ export function erstelleSchadensbild({ canvas, gefecht, zentrale }) {
     ctx.font = fs + SCHRIFT; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     for (let k = 0; k < A.abschnitte.length; k++) { const a = A.abschnitte[k]; if (a.kurz) { ctx.fillStyle = farbeVon(a.b, true); ctx.fillText(a.kurz, a.mitte, T.y - TAFEL.bandZeile * f / 2); } }
 
-    // 3) Einschläge: erst Brandflecken, dann Glut (additiv)
+    // 3) Türme (R28): Sockel + Rohr in Rohrrichtung — Draufsicht oben gefüllt / unten offen, Seite Sockel über bzw. unter
+    //    dem Rumpf; neutral-hell (Batterie ≥ 60 %), bernstein, rot (blinkt); aus = rot durchgestrichen
+    A.tAus.fill(0);
+    const aus = zentrale.wirkung?.tuermeAus;
+    if (aus) for (let k = 0; k < aus.length; k++) if (aus[k] < A.n) A.tAus[aus[k]] = 1;
+    const bO = bereichNach.waffenOben, bU = bereichNach.waffenUnten, q = 4.5 * f, rl = 7 * f;
+    for (let i = 0; i < A.n; i++) {
+      const b = A.tOben[i] ? bO : bU, istAus = A.tAus[i] === 1;
+      const fb = istAus ? (an ? ROT : ROT_AUS) : !b || b.zustand >= TAFEL.gut ? TURM : farbeVon(b, an);
+      const t = A.tuerme[i], gier = t.gier ?? 0, nick = t.nick ?? 0;
+      // Rohr im Schiffsrahmen: oben (sin g, ·, cos g) · unten montiert (−x, −y, z) — wie flak.js muendungLokal
+      const rx = (A.tOben[i] ? 1 : -1) * Math.sin(gier), rz = Math.cos(gier);
+      // Draufsicht: +z → rechts, +x → oben; Seite (von Steuerbord): +z → rechts, +y → oben
+      turmSymbol(ctx, A.tX[i], A.tYo[i], q, rl, Math.atan2(-rx, rz), fb, A.tOben[i] === 1, istAus, f);
+      const sy = (A.tOben[i] ? 1 : -1) * Math.sin(nick), sz = Math.cos(nick) * rz;
+      turmSymbol(ctx, A.tX[i], A.tYs[i], q * 0.8, rl * 0.8, Math.atan2(-sy, sz), fb, true, istAus, f);
+    }
+
+    // 4) Einschläge (R28): Brandfleck + Rost-Stern (abgekühlt), darüber additiv Glut + Stern (frisch pulsierend → kleiner)
     const E = Zs.einschlaege ?? null;
     const liste = Array.isArray(E) ? E : E?.liste ?? null;
+    let neu = null;
     if (liste) {
       for (let p = 0; p < 2; p++) {
         if (p === 1) ctx.globalCompositeOperation = 'lighter';
         for (let i = 0; i < liste.length; i++) {
           const e = liste[i]; if (!e || !e.nr) continue;
           const alter = (Zs.takt - e.takt) / 60; if (alter < 0) continue;
-          const r0 = (5 + 1.1 * Math.sqrt(Math.max(0, e.schaden ?? 10))) * f;
+          if (p === 0 && (!neu || e.nr > neu.nr)) neu = e;
+          const r0 = (6 + 1.2 * Math.sqrt(Math.max(0, e.schaden ?? 10))) * f;
           const kalt = klemme((alter - TAFEL.frisch) / (TAFEL.brand - TAFEL.frisch), 0, 1);
-          let a, r;
+          const x = A.pxZ(e.lz), yo = A.pyX(e.lx), ys = A.pyY(e.ly);
+          if (!(x > R.x && x < R.x + A.Rw)) continue;
+          const inO = yo > T.y && yo < T.y + Th, inS = ys > S.y && ys < S.y + Sh;
           if (p === 0) {
             if (kalt <= 0) continue;
             // Instand gesetzter Bereich → Fleck verblasst (verschweißt), sonst bleibt die Narbe sichtbar
             const b = typeof e.bereich === 'number' ? Zs.bereiche[e.bereich] : bereichNach[e.bereich];
-            a = kalt * (b && b.zustand >= 0.999 && b.rumpfSchaden <= 0 ? 0.3 : 0.92); r = r0 * 0.9;
+            const a = kalt * (b && b.zustand >= 0.999 && b.rumpfSchaden <= 0 ? 0.3 : 0.92), r = r0 * 0.9;
+            ctx.globalAlpha = a;
+            if (inO) { ctx.drawImage(A.brand, x - r, yo - r, 2 * r, 2 * r); stern(ctx, x, yo, r * 0.6, ROST); }
+            if (inS) { ctx.drawImage(A.brand, x - r * 0.8, ys - r * 0.8, 1.6 * r, 1.6 * r); stern(ctx, x, ys, r * 0.5, ROST); }
           } else {
             if (kalt >= 1) continue;
-            a = alter < TAFEL.frisch ? 1 : 1 - kalt;
-            r = r0 * (alter < TAFEL.frisch ? 1.9 - 0.5 * alter + 0.15 * Math.sin(zeit * 18 + i) : 1.1 - 0.4 * kalt);
-          }
-          ctx.globalAlpha = a;
-          const bildSpr = p === 0 ? A.brand : A.glut, x = A.pxZ(e.lz);
-          const yo = A.pyX(e.lx), ys = A.pyY(e.ly);
-          if (x > R.x && x < R.x + A.Rw) {
-            if (yo > T.y && yo < T.y + Th) ctx.drawImage(bildSpr, x - r, yo - r, 2 * r, 2 * r);
-            if (ys > S.y && ys < S.y + Sh) ctx.drawImage(bildSpr, x - r * 0.8, ys - r * 0.8, 1.6 * r, 1.6 * r);
+            const heiss = alter < TAFEL.frisch;
+            const puls = heiss ? 1.9 - 0.5 * alter + 0.18 * Math.sin(zeit * 18 + i) : 1.1 - 0.4 * kalt;
+            const r = r0 * puls, rs = r0 * (heiss ? 1.05 + 0.12 * Math.sin(zeit * 18 + i) : 0.9 - 0.4 * kalt);
+            ctx.globalAlpha = heiss ? 1 : 1 - kalt;
+            const sf = heiss ? HEISS : ORANGE;
+            if (inO) { ctx.drawImage(A.glut, x - r, yo - r, 2 * r, 2 * r); stern(ctx, x, yo, rs, sf); }
+            if (inS) { ctx.drawImage(A.glut, x - r * 0.8, ys - r * 0.8, 1.6 * r, 1.6 * r); stern(ctx, x, ys, rs * 0.8, sf); }
           }
         }
       }
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     }
-
-    // 4) Türme (oben gefüllt, unten Ring; Batteriefarbe, aus = rot)
-    A.tAus.fill(0);
-    const aus = zentrale.wirkung?.tuermeAus;
-    if (aus) for (let k = 0; k < aus.length; k++) if (aus[k] < A.n) A.tAus[aus[k]] = 1;
-    const bO = bereichNach.waffenOben, bU = bereichNach.waffenUnten, rt = 4.5 * f;
-    ctx.lineWidth = Math.max(2, 2 * f);
-    for (let i = 0; i < A.n; i++) {
-      const fb = A.tAus[i] ? (an ? ROT : ROT_AUS) : farbeVon(A.tOben[i] ? bO : bU, an);
-      ctx.fillStyle = fb; ctx.strokeStyle = fb;
-      ctx.beginPath(); ctx.arc(A.tX[i], A.tYo[i], rt, 0, Math.PI * 2);
-      if (A.tOben[i]) ctx.fill(); else ctx.stroke();
-      ctx.beginPath(); ctx.arc(A.tX[i], A.tYs[i], rt * 0.8, 0, Math.PI * 2); ctx.fill();
+    // Frischester Treffer: Ring + Bereichsname für TAFEL.markeDauer s (Draufsicht)
+    A.neuester = null;
+    if (neu) {
+      const alter = (Zs.takt - neu.takt) / 60, x = A.pxZ(neu.lz), yo = A.pyX(neu.lx);
+      if (alter < TAFEL.markeDauer && x > R.x && x < R.x + A.Rw && yo > T.y && yo < T.y + Th) {
+        A.neuester = neu;
+        const rr = (16 + 5 * Math.sin(zeit * 9)) * f, ga = alter < TAFEL.markeDauer - 1 ? 1 : TAFEL.markeDauer - alter;
+        ctx.globalAlpha = ga; ctx.strokeStyle = HEISS; ctx.lineWidth = Math.max(2, 2 * f);
+        ctx.beginPath(); ctx.arc(x, yo, rr, 0, Math.PI * 2); ctx.stroke();
+        const name = LISTE_NAME[neu.bereich] ?? '';
+        if (name) {
+          ctx.font = 'bold ' + fs + SCHRIFT; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+          const w = ctx.measureText(name).width + 10 * f, hy = yo - rr - 25 * f < T.y ? yo + rr + 14 * f : yo - rr - 14 * f;
+          const hx = klemme(x, R.x + w / 2 + 2, R.x + A.Rw - w / 2 - 2);
+          ctx.fillStyle = GRUND; ctx.fillRect(hx - w / 2, hy - 11 * f, w, 22 * f);
+          ctx.strokeStyle = HEISS; ctx.lineWidth = 1; ctx.strokeRect(hx - w / 2 + 0.5, hy - 11 * f + 0.5, w - 1, 22 * f - 1);
+          ctx.fillStyle = HEISS; ctx.fillText(name, hx, hy + 1);
+        }
+        ctx.globalAlpha = 1;
+      }
     }
     // Batterie-Kürzel in der Seitenansicht (Zustandsfarbe)
     ctx.font = fs + SCHRIFT; ctx.textAlign = 'right';

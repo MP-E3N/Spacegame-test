@@ -7,6 +7,8 @@
 //      (KI baut es parallel), eine Attrappe im vereinbarten Format; zeichne() ohne Fehler, frisch / nach 25 s, mit
 //      Einschlägen null; Gefecht 20 s echt laufen lassen und zeichnen.
 //   3) Silberlanze (Form, Umriss aus gefecht.hoehenfeld): bereichAm Bug/Heck; Notlösung nur Kugeln.
+//   R28: Einschlag-Ring der Zentrale (Lage/Bereich/Nummern, nicht in pruefsumme, zuruecksetzen leert, Gefecht: anzahl =
+//      Bereichstreffer, alle am Rumpf) · Formen: Treffer = Sterne, Türme = Sockel-Rechtecke, kein Punkt-Bogen; Bereichsname.
 //   4) Regeln: Schrift ≥ 18 px, gleiche Aufrufzahl je Bild (keine wachsenden Listen), Zeichnen < 2 ms (JS-Anteil).
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import { performance } from 'node:perf_hooks';
@@ -25,7 +27,7 @@ const zeile = (groesse, ziel, wert, ok, hart = true) => {
 };
 
 // ---------- Attrappe: Leinwand + 2D-Kontext ----------
-const statistik = { aufrufe: 0, minSchrift: Infinity, masken: [] };
+const statistik = { aufrufe: 0, minSchrift: Infinity, masken: [], fuellungen: [], rechtecke: [], boegen: 0, texte: [] };
 function kontext(leinwand) {
   let font = '10px sans-serif';
   const c = {
@@ -37,10 +39,17 @@ function kontext(leinwand) {
     putImageData(img) { statistik.masken.push({ leinwand, img }); },
     createRadialGradient() { return { addColorStop() {} }; },
     measureText(t) { const px = Number(/(\d+)px/.exec(font)?.[1] ?? 10); return { width: t.length * px * 0.55 }; },
-    fillText() { statistik.aufrufe++; const px = Number(/(\d+)px/.exec(font)?.[1] ?? 0); if (px < statistik.minSchrift) statistik.minSchrift = px; },
+    fillText(t) { statistik.aufrufe++; const px = Number(/(\d+)px/.exec(font)?.[1] ?? 0); if (px < statistik.minSchrift) statistik.minSchrift = px; if (leinwand.haupt) statistik.texte.push(t); },
   };
-  for (const n of ['fillRect', 'strokeRect', 'clearRect', 'drawImage', 'beginPath', 'moveTo', 'lineTo', 'arc', 'fill', 'stroke', 'setLineDash', 'save', 'restore'])
+  for (const n of ['strokeRect', 'clearRect', 'drawImage', 'moveTo', 'stroke', 'setLineDash', 'save', 'restore', 'closePath'])
     c[n] = () => { statistik.aufrufe++; };
+  // R28: Formen der Hauptleinwand merken (Pfad-Ecken je fill, Rechteck-Farben, Bögen) — Turm ≠ Treffer prüfen
+  let ecken = 0;
+  c.beginPath = () => { statistik.aufrufe++; ecken = 0; };
+  c.lineTo = () => { statistik.aufrufe++; ecken++; };
+  c.arc = () => { statistik.aufrufe++; if (leinwand.haupt) statistik.boegen++; };
+  c.fill = () => { statistik.aufrufe++; if (leinwand.haupt) statistik.fuellungen.push({ ecken, farbe: c.fillStyle }); };
+  c.fillRect = () => { statistik.aufrufe++; if (leinwand.haupt) statistik.rechtecke.push(c.fillStyle); };
   return c;
 }
 class Leinwand {
@@ -54,7 +63,7 @@ const { erstelleSchadensbild } = await import('../src/bruecke/schadensbild.js');
 // ---------- Hilfen ----------
 const tafelFuer = (g, w = 896, h = 448) => {
   statistik.masken.length = 0;
-  const canvas = new Leinwand(w, h);
+  const canvas = new Leinwand(w, h); canvas.haupt = true;
   const t0 = performance.now();
   const tafel = erstelleSchadensbild({ canvas, gefecht: g, zentrale: g.zentrale });
   return { canvas, tafel, bauMs: performance.now() - t0, maske: statistik.masken.find((m) => m.img.width === Math.round(tafel.ansicht.oben.w)) };
@@ -175,9 +184,42 @@ const zustaende = g.zentrale.zustand.bereiche.map((b) => b.id + ' ' + Math.round
 zeile('Bereiche nach Beschuss (Info)', 'Info', zustaende, true);
 
 function zeichneSicher(tafel, zeit) { try { tafel.zeichne(zeit); return null; } catch (e) { return e; } }
+// ---------- R28: Einschlag-Ring der Zentrale ----------
+const LISTE_NAME = { bug: 'BUG/SENSOREN', mitte: 'MITTE/REAKTOR', heck: 'HECK/STEUERUNG', antrieb: 'ANTRIEB', waffenOben: 'BATTERIE OBEN', waffenUnten: 'BATTERIE UNTEN' };
+const TURM_FARBE = '#e4f2e8', TURM_FARBEN = [TURM_FARBE, '#e0a040', '#ff5a3a', '#5a1a10'], STERN_FARBEN = ['#fff0b0', '#ffa040'];
+if (!attrappe) {
+  const R = g.zentrale.zustand.einschlaege;
+  let lageOk = 0, bereichOk = 0, nrOk = true;
+  for (let i = 0; i < R.anzahl; i++) {
+    const e = R.liste[i], [x, y, zz] = trefferListe[Math.floor(i / 6)];
+    if (Math.abs(e.lx - x) < 1e-9 && Math.abs(e.ly - y) < 1e-9 && Math.abs(e.lz - zz) < 1e-9) lageOk++;
+    if (e.bereich === g.zentrale.ordneZu(x, y, zz, tuerme).bereich) bereichOk++;
+    if (e.nr !== i + 1) nrOk = false;
+  }
+  zeile('Ring: anzahl | Lage = Treffer (Schiff im Ursprung) | Bereich = ordneZu | nr fortlaufend', '42 | 42 | 42 | ja', `${R.anzahl} | ${lageOk} | ${bereichOk} | ${nrOk}`, R.anzahl === 42 && lageOk === 42 && bereichOk === 42 && nrOk);
+  const s1 = g.zentrale.pruefsumme(), alt = { lz: R.liste[0].lz, n: R.anzahl };
+  R.liste[0].lz = 999; R.anzahl = 0;
+  const s2 = g.zentrale.pruefsumme();
+  R.liste[0].lz = alt.lz; R.anzahl = alt.n;
+  zeile('Ring geht nicht in pruefsumme() ein (Ring verändert → Summe gleich)', 'gleich', `${s1 === s2}`, s1 === s2);
+}
 {
   statistik.minSchrift = Infinity;
-  const f1 = zeichneSicher(B.tafel, 0.1), f2 = zeichneSicher(B.tafel, 0.45);
+  statistik.fuellungen.length = 0; statistik.rechtecke.length = 0; statistik.boegen = 0; statistik.texte.length = 0;
+  const f1 = zeichneSicher(B.tafel, 0.1);
+  {
+    // Turm ≠ Treffer: Treffer = 16-eckiger Stern (15 lineTo) in Glutfarbe, Türme = Rechtecke (Sockel) in Turmfarbe, keine Bögen
+    const sterne = statistik.fuellungen.filter((x) => x.ecken === 15 && STERN_FARBEN.includes(x.farbe)).length;
+    const sockel = statistik.rechtecke.filter((x) => TURM_FARBEN.includes(x)).length; // Batterie getroffen → bernstein/rot
+    const sternInTurmFarbe = statistik.fuellungen.some((x) => x.ecken === 15 && x.farbe === TURM_FARBE);
+    const nT = tuerme.length, nOben = tuerme.filter((t) => t.lafette.oben !== false).length;
+    zeile('Formen frisch: Sterne (Treffer) | Turm-Sockel (gefüllt) | Bögen (nur Ring des frischesten)', `≥ 42 | ≥ ${nOben + nT} | 1`,
+      `${sterne} | ${sockel} | ${statistik.boegen}`, sterne >= 42 && sockel >= nOben + nT && statistik.boegen === 1 && !sternInTurmFarbe);
+    const R = g.zentrale.zustand.einschlaege, neu = R.liste[(R.anzahl - 1) % R.liste.length];
+    const name = LISTE_NAME[neu.bereich];
+    zeile('Frischester Treffer: Bereichsname auf der Tafel', name, statistik.texte.includes(name) ? name : '—', statistik.texte.includes(name), !attrappe);
+  }
+  const f2 = zeichneSicher(B.tafel, 0.45);
   zeile('Bollwerk: zeichne frisch (zwei Blinkphasen)', 'ohne Fehler', f1 || f2 ? String((f1 || f2).stack).split('\n').slice(0, 2).join(' ') : 'ok', !f1 && !f2);
   for (let k = 0; k < 25 * 60; k++) g.zentrale.schritt(DT, lage([])); // 25 s → Brandflecken, Trupps vor Ort
   statistik.aufrufe = 0; const f3 = zeichneSicher(B.tafel, 30.1); const n1 = statistik.aufrufe;
@@ -206,7 +248,19 @@ function zeichneSicher(tafel, zeit) { try { tafel.zeichne(zeit); return null; } 
     g2.schritt(DT, { hebel: k < 120 ? 1 : 0, gieren: 0 }, fb);
     if (k % 6 === 0) { const e = zeichneSicher(T2.tafel, k * DT); if (e && !fehler) fehler = e; }
   }
+  {
+    const R = g2.zentrale.zustand.einschlaege, sum = g2.zentrale.zustand.bereiche.reduce((s, b) => s + b.treffer, 0);
+    const { zMin, zMax } = g2.zentrale.rumpf; let drin = 0;
+    const n = Math.min(R.anzahl, R.liste.length);
+    for (let i = 0; i < n; i++) { const e = R.liste[i]; if (e.lz > zMin - 20 && e.lz < zMax + 20 && Math.abs(e.lx) < 45 && Math.abs(e.ly) < 40) drin++; }
+    zeile('Gefecht 60 s: Ring anzahl = Treffer der Bereiche | Einschläge am Rumpf (lokal)', `gleich, > 5 | alle ${n}`, `${R.anzahl} / ${sum} | ${drin}/${n}`, R.anzahl === sum && sum > 5 && drin === n);
+  }
   zeile('Gefecht 60 s mit zeichne() alle 0,1 s', 'ohne Fehler', fehler ? fehler.message : `ok (Treffer ${g2.zentrale.zustand.bereiche.reduce((s, b) => s + b.treffer, 0)})`, !fehler);
+  {
+    const R = g2.zentrale.zustand.einschlaege;
+    g2.zentrale.zuruecksetzen();
+    zeile('zuruecksetzen() leert den Ring', 'anzahl 0, alle nr 0', `${R.anzahl} ${R.liste.every((e) => e.nr === 0 && e.bereich === '')}`, R.anzahl === 0 && R.liste.every((e) => e.nr === 0 && e.bereich === ''));
+  }
   // Andere Leinwandgröße → Neuaufbau
   T2.canvas.width = 1024; T2.canvas.height = 512;
   const e = zeichneSicher(T2.tafel, 1);
