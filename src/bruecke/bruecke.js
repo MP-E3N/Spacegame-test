@@ -5,7 +5,7 @@
 // LIEFERT: erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende, leinwand, meldung }) →
 //          { get aktiv, umschalten(), aktualisiere(dt, zeit), zeichne(), get lenktSelbst, kamera, lagetisch, test }
 // BEDIENUNG: Laufen: W A S D (Umschalt = schneller), Maus = Kopf (Klick fängt den Zeiger, Esc gibt ihn frei),
-//        E am Pult = Posten übernehmen. Am Posten: Maus bedient Tafel/Tisch, Alt HALTEN = Kopf frei drehen (loslassen →
+//        F am Pult = Posten übernehmen (R31, vorher E). Am Posten: Maus bedient Tafel/Tisch, Alt HALTEN = Kopf frei drehen (loslassen →
 //        Blick zurück), E oder Esc = aufstehen, Rad = Zoom. Am Lagetisch (R25): A/D = um den Tisch gehen, W/S = Fahrtstufe,
 //        V = Draufsicht ↔ über den Tisch gebeugt. Laufen wackelt leicht; Treffer stoßen die Kamera (treffer(staerke)). Navigator mit „Ruder von Hand“: Flugtasten steuern das Schiff (E = rollen,
 //        darum dort nur Esc zum Aufstehen). Tab = zurück in die Außenansicht (gefecht.js).
@@ -29,8 +29,14 @@ const TEMPO = { gehen: 2.2, laufen: 4.2, anlauf: 10 };
 const MAUS = 0.0022;
 const NAH = { abstand: 1.5, winkel: 75 * Math.PI / 180 };
 const GLEITEN = 0.45;            // s zum Pult und zurück
-const KOPF = { gier: 1.9, nick: 1.1, zurueck: 6 }; // Umsehen am Posten: Grenzen (rad) und Rückkehr (1/s)
-const FLUGTASTEN = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyX', 'KeyT', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+// R31 (Nutzer: „wenn man Alt gedrückt hält zum Freischauen bitte 360 Grad erlauben“): gier ohne Grenze, nick ±1,35 wie beim Laufen
+const KOPF = { nick: 1.35, zurueck: 6 }; // Umsehen am Posten: Nick-Grenze (rad) und Rückkehr (1/s)
+const umPi = (w) => w - Math.round(w / (2 * Math.PI)) * 2 * Math.PI; // Winkel nach (−π, π] — Rückkehr auf dem kurzen Weg
+// R31 (Nutzer: „Interaktion von E auf F setzen — Fehler, wenn man vom Pilotensitz weg möchte, weil man da mit E lenkt“):
+// F = Interaktion (übernehmen/aufstehen) und gehört IMMER der Brücke — darum nicht in FLUGTASTEN; Sinken am Navigator-Pult
+// geht in der Brücke über Y (dt. Tastatur, Code KeyZ, eingabe.js)
+const INTERAKTION = 'KeyF';
+const FLUGTASTEN = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyZ', 'KeyX', 'KeyT', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 const LAUFTASTEN = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
 const LAENGS = new THREE.Vector3(0, 0, 1), qNeig = new THREE.Quaternion(), NEIG_ANTEIL = 0.6, vLinks = new THREE.Vector3();
@@ -95,7 +101,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const bildhoehe = () => effekte.bildhoehe?.(bild.renderer.domElement.height || innerHeight);
   addEventListener('resize', bildhoehe); bildhoehe();
   let fov = 70, ruck = 0, schrittPhase = 0;
-  const schirme = erstelleSchirme({ raum, gefecht, zentrale, sende, meldung });
+  const schirme = erstelleSchirme({ raum, gefecht, zentrale, sende, meldung, beiKontakt: (id) => cic.waehleKontakt?.(id) }); // R31: Radar-Klick am Waffen-Pult
   const tafeln = erstelleTafeln({ raum, cic });
   const ambiente = erstelleAmbiente({ raum, effekte, zentrale, ton });
   // R29: Drehregler unter der Fluglage am Navigator (Kurs, Nick, Roll → Autopilot)
@@ -112,6 +118,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   navKnopf.type = 'button'; navKnopf.className = 'cic-knopf'; navKnopf.textContent = 'ROUTE PLANEN (R)';
   navKnopf.title = 'Navigationsmodus: erst dann setzt ein Klick auf den Tisch Wegpunkte';
   navKnopf.addEventListener('click', () => schalteNav());
+  lagetisch.setzeNavUmschalter(() => schalteNav());
   cic.pulte?.kapitaen?.[0]?.querySelector('.cic-inhalt')?.prepend(navKnopf);
   function schalteNav(an = !lagetisch.navModus) {
     lagetisch.setzeNavModus(an);
@@ -192,6 +199,16 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const Rt = zentrale.zustand.route, N = zentrale.zustand.navigator;
     return !(Rt && Rt.folgt && Rt.anzahl > 0) && !N.kursAktiv;
   };
+  // R31 (Nutzer: „ab einer gewissen Schadensstufe bitte eine Licht-Sirene auslösen, rot, die sich dreht“): an, sobald der
+  // Rumpf unter SIRENE_AB.rumpf fällt ODER ein Bereich ausgefallen ist (stufe 2); aus erst über rumpf + huelle (kein Flattern)
+  const SIRENE_AB = { rumpf: 0.5, huelle: 0.05 };
+  let sireneAn = false;
+  function sireneSoll(jetzt) {
+    const z = gefecht.schiff.z, hp = z.hp / (gefecht.welt.werte.hpMax || 1);
+    let ausgefallen = false; for (const b of zentrale.zustand.bereiche) if (b.stufe === 2) { ausgefallen = true; break; }
+    if (z.zerstoert || ausgefallen || hp < SIRENE_AB.rumpf) return true;
+    return jetzt && hp < SIRENE_AB.rumpf + SIRENE_AB.huelle;
+  }
   /** Ist-Rolle des Schiffs gegen die Welt-Waagerechte (rad, + = Backbord tiefer): z.neigung (Flugsystem R27) oder aus rot. */
   function neigung() {
     const z = gefecht.schiff.z;
@@ -294,6 +311,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     // WARUM: taste() hängt in der Einfang-Phase am window und ist VOR den Lauschern in gefecht.js/konsole.js angemeldet;
     // das stopImmediatePropagation() unten schluckte F8 (CIC-Variante), ^ (Konsole), M (Ton) und sogar Enter im Konsolen-Feld
     if (DURCHLASSEN.has(e.code) || e.target?.closest?.('#konsole')) return;
+    if (e.code === 'Escape' && document.getElementById('konsole')?.classList.contains('an')) return; // R31: Esc schließt erst das Cheat-Menü
     const runter = e.type === 'keydown';
     // Fokus nur in der Tafel behalten, die gerade bedienbar ist (R28) — sonst Fokus weg und die Taste normal verarbeiten
     const ae = document.activeElement;
@@ -308,7 +326,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     }
     if (e.code === 'AltLeft' || e.code === 'AltRight') {
       e.preventDefault(); // WARUM: sonst springt der Fokus beim Loslassen in die Menüleiste des Browsers
-      if (modus === 'posten') { umsehen = runter; lagetisch.setzeEingabe(!umsehen && posten === 'kapitaen'); }
+      if (modus === 'posten' && umsehen !== runter) {
+        umsehen = runter; lagetisch.setzeEingabe(!umsehen && posten === 'kapitaen');
+        // R31 (Nutzer: „immer den Cursor in der Mitte des Bildschirms zentrieren, wenn man Alt gedrückt hält“)
+        if (umsehen) zeiger.mitte(); else versatz.gier = umPi(versatz.gier);
+      }
       e.stopImmediatePropagation(); return;
     }
     const selbst = lenktSelbst();
@@ -327,9 +349,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (e.repeat) return;
     if (modus === 'laufen') {
       tasten.add(e.code);
-      if (e.code === 'KeyE' && kandidat) uebernehme(kandidat);
+      if (e.code === INTERAKTION && kandidat) uebernehme(kandidat);
     } else if (modus === 'posten') {
-      if (e.code === 'KeyE') stehAuf();
+      if (e.code === INTERAKTION) stehAuf();
       else if (posten !== 'kapitaen' && e.code === 'KeyG') schalteNah();
       else if (posten === 'kapitaen' && e.code === 'KeyV') wechsleAnsicht();
       else if (posten === 'kapitaen' && e.code === 'KeyQ') wechsleAnsicht(kapAnsicht === 2 ? 0 : 2);
@@ -343,7 +365,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   addEventListener('keyup', taste, true);
   // Befund Prüfer R24 (Soll 1): nach Alt+Tab kommt das Alt-Keyup nie an → hier ALLES zurückstellen, was Alt abschaltet
   addEventListener('blur', () => {
-    tasten.clear(); gesperrt.clear(); umsehen = false; zieht = false;
+    tasten.clear(); gesperrt.clear(); umsehen = false; zieht = false; versatz.gier = umPi(versatz.gier);
     if (modus === 'posten') lagetisch.setzeEingabe(posten === 'kapitaen');
   });
 
@@ -505,7 +527,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (modus === 'laufen' && (document.pointerLockElement === leinwand || zieht)) {
       kopf.gier -= e.movementX * MAUS; kopf.nick = Math.max(-1.35, Math.min(1.35, kopf.nick - e.movementY * MAUS));
     } else if (modus === 'posten' && umsehen) {
-      versatz.gier = Math.max(-KOPF.gier, Math.min(KOPF.gier, versatz.gier - e.movementX * MAUS));
+      versatz.gier = umPi(versatz.gier - e.movementX * MAUS);
       versatz.nick = Math.max(-KOPF.nick, Math.min(KOPF.nick, versatz.nick - e.movementY * MAUS));
     }
   });
@@ -540,7 +562,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       dispatchEvent(new Event('blur')); // eingabe.js: gehaltene Flugtasten gelten als losgelassen
       if (modus === 'posten') { cic.zeigePosten(posten); tafeln.zeige(tafelFuer()); }
       cic.setzeLive(true);
-      meldung('Brücke · W A S D laufen · Maus umsehen (Klick) · E Posten übernehmen · Tab Außenansicht');
+      meldung('Brücke · W A S D laufen · Maus umsehen (Klick) · F Posten übernehmen · Tab Außenansicht');
     } else {
       if (modus === 'gleiten') { glt.t = 1; glt.danach?.(); }
       cic.zeigePosten(null); tafeln.zeige(null); lagetisch.setzeEingabe(false); umsehen = false; tasten.clear();
@@ -555,6 +577,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (!aktiv) return;
     { const a = (leinwand.clientWidth || innerWidth) / (leinwand.clientHeight || innerHeight); if (Number.isFinite(a) && a > 0 && Math.abs(a - kamera.aspect) > 1e-4 || !Number.isFinite(kamera.aspect)) passeAn(); }
     if (zentrale.zustand.alarm !== alarmAlt) { const erst = alarmAlt === ''; alarmAlt = zentrale.zustand.alarm; raum.setzeAlarm(alarmAlt); if (!erst) ton?.ereignis('alarm', ALARM_NR[alarmAlt] ?? 0); }
+    // R31 (Setbauer, E-R31-1): Leuchten pendeln mit der Schiffsneigung; rote Drehsirene ab SIRENE_AB
+    raum.setzeNeigung?.(neigung());
+    sireneAn = sireneSoll(sireneAn); raum.sirene?.(sireneAn);
     raum.aktualisiere(zeit, dt);
     if (modus === 'laufen') laufe(dt);
     if (modus === 'gleiten') {
@@ -619,19 +644,19 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     laufSprung = null;
     if (modus === 'laufen' && !kandidat && zeiger.gefangen) { const w = trifft(innerWidth / 2, innerHeight / 2); if (w && w.art === 'station' && w.d < 8) laufSprung = w.id; }
     if (modus !== 'posten' && sprung) setzeSprung(null);
-    setzeHtml(ziel, kandidat ? '<b>E</b> ' + STATIONEN[kandidat].toUpperCase() + ' übernehmen' : laufSprung ? '<b>Klick</b> ' + (laufSprung === 'kapitaen' ? 'KAPITÄN · LAGETISCH' : STATIONEN[laufSprung].toUpperCase()) + ' übernehmen' : '');
+    setzeHtml(ziel, kandidat ? '<b>F</b> ' + STATIONEN[kandidat].toUpperCase() + ' übernehmen' : laufSprung ? '<b>Klick</b> ' + (laufSprung === 'kapitaen' ? 'KAPITÄN · LAGETISCH' : STATIONEN[laufSprung].toUpperCase()) + ' übernehmen' : '');
     kreuz.classList.toggle('an', modus === 'laufen');
     const fang = document.pointerLockElement === leinwand, selbstJetzt = lenktSelbst();
     const schluessel = modus + '|' + posten + '|' + fang + '|' + kapAnsicht + '|' + selbstJetzt + '|' + lagetisch.navModus + '|' + nah;
     if (schluessel === hinweisFuer) return;
     hinweisFuer = schluessel;
     let h;
-    if (modus === 'laufen') h = '<b>W A S D</b> laufen · <b>Umschalt</b> schneller · ' + (fang ? '<b>Maus</b> umsehen · <b>Esc</b> Zeiger frei' : '<b>Klick</b> = mit der Maus umsehen') + ' · <b>E</b> oder <b>Klick</b> auf ein Pult = übernehmen · <b>Tab</b> Außenansicht · <b>F8</b> CIC-Raum · <b>^</b> Konsole · <b>M</b> Ton';
+    if (modus === 'laufen') h = '<b>W A S D</b> laufen · <b>Umschalt</b> schneller · ' + (fang ? '<b>Maus</b> umsehen · <b>Esc</b> Zeiger frei' : '<b>Klick</b> = mit der Maus umsehen') + ' · <b>F</b> oder <b>Klick</b> auf ein Pult = übernehmen · <b>Tab</b> Außenansicht · <b>F8</b> CIC-Raum · <b>^</b> Cheat-Menü · <b>M</b> Ton';
     else if (modus === 'posten') {
-      const auf = selbstJetzt ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
+      const auf = selbstJetzt ? '<b>F</b>/<b>Esc</b> aufstehen · Flugtasten steuern das Schiff (<b>R</b>/<b>Y</b> steigen/sinken)' : '<b>F</b>/<b>Esc</b> aufstehen';
       h = (fang ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';
       if (posten === 'kapitaen' && kapAnsicht === 2) h += '<br><b>Q</b> zurück an den Tisch · Pult mit der Maus bedienen';
-      else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen)') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Bereich · <b>K</b> Kurs/Nord oben · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
+      else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen) · <b>Maustaste halten + ziehen</b> = Kurs zeichnen') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Bereich · <b>K</b> Kurs/Nord oben · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
       else h += ' · <b>Rad</b> Zoom · <b>G</b> ' + (nah ? 'Tafel + Lage-Schirm' : 'nah an die Tafel') + (posten === 'navigator' ? '<br><b>Drehregler</b> unter der Fluglage: Rad/ziehen = Soll-Kurs/Nick/Roll für den Autopiloten · <b>Rechtsklick</b> = zurück' : '');
     } else h = '';
     setzeHtml(hinweis, h);
@@ -649,6 +674,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       ruck = Math.min(1, ruck + staerke * f); // Kann R25: Deckel = Protokollgrenze 4 cm / 1,2°
     },
     get lenktSelbst() { return aktiv && lenktSelbst(); },
+    /** R31: Zeigerfang lösen, ohne aufzustehen (Cheat-Menü mit der Maus bedienen). */
+    zeigerFreigeben() { if (aktiv && document.pointerLockElement) { eigenesLoesen = true; document.exitPointerLock(); } },
     get modus() { return modus; }, get posten() { return posten; },
     // Testhilfen (verdecktes Pane, Konsole)
     test: {

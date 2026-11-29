@@ -99,9 +99,11 @@ addEventListener('keydown', (e) => {
 // R28 (Nutzer: „erstelle eine andere Variante, gib mir eine Möglichkeit durchzuwechseln“): Wahl gemerkt, F8/Knopf wechselt
 // und lädt die Seite neu (WARUM neu laden: Raum, Lichter und Shader hängen an vielen Stellen — ein sauberer Neuaufbau ist sicherer)
 const VARIANTE_SCHLUESSEL = 'schwarmfront.brueckeVariante';
-let brueckeVariante = 'a';
-try { brueckeVariante = localStorage.getItem(VARIANTE_SCHLUESSEL) || 'a'; } catch { /* ohne Speicher: A */ }
-if (!BRUECKEN_VARIANTEN.some((v) => v.id === brueckeVariante)) brueckeVariante = 'a';
+// R31 (Nutzer: „das neue CIC ist super, nimm das bitte als Standard“): ohne gemerkte Wahl gilt B „Gefechtsstand“
+const STANDARD_VARIANTE = 'b';
+let brueckeVariante = STANDARD_VARIANTE;
+try { brueckeVariante = localStorage.getItem(VARIANTE_SCHLUESSEL) || STANDARD_VARIANTE; } catch { /* ohne Speicher: Standard */ }
+if (!BRUECKEN_VARIANTEN.some((v) => v.id === brueckeVariante)) brueckeVariante = STANDARD_VARIANTE;
 const raum = erstelleBruecke({ renderer: bild.renderer, variante: brueckeVariante });
 const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung, ton });
 addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
@@ -123,7 +125,7 @@ try { if (sessionStorage.getItem('schwarmfront.inBruecke')) { sessionStorage.rem
 const waffen = () => zentrale.zustand.waffen;
 // R28 (Nutzer: „eine Konsole im HUD, damit ich ganz gezielt Gegner spawnen kann“) — Taste ^ oder Knopf
 let konsoleNeustart = false;
-const konsole = erstelleKonsole({ gefecht, neustart: () => { konsoleNeustart = true; }, meldung: zeigeMeldung });
+const konsole = erstelleKonsole({ gefecht, neustart: () => { konsoleNeustart = true; }, meldung: zeigeMeldung, zeigerFrei: () => bruecke.zeigerFreigeben() });
 
 // ---------------- Flak-Tasten (zusätzlich zur Flugsteuerung aus eingabe.js) ----------------
 const flakTasten = new Set();

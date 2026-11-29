@@ -4,7 +4,7 @@
 //        R27: Lage-Schirme neben den Hauptschirmen — Waffen: eigener Lageschirm (Kontakte, Priorität des Kapitäns),
 //        Technik: Schadenstafel (schadensbild.js, Schiffbauer). Klicks kommen als UV vom Fadenkreuz (bruecke.js).
 //        R30: die Schadenstafel zusätzlich groß als Raum-Projektion (raum.projektion, gleiche Textur).
-// LIEFERT: erstelleSchirme({ raum, gefecht, zentrale, sende?, meldung? }) → { aktualisiere(dt, zeit), zeiger(id, u, v),
+// LIEFERT: erstelleSchirme({ raum, gefecht, zentrale, sende?, meldung?, beiKontakt?(zielId) (R31) }) → { aktualisiere(dt, zeit), zeiger(id, u, v),
 //          klick(id, u, v, taste, mods, { truppNr }) → true wenn behandelt }
 // REGEL: liest nur. Feste Leinwände, Zeichnen ≤ 5 Hz (Übersicht 10 Hz) und nur, solange die Brücke gezeigt wird.
 import * as THREE from 'three';
@@ -28,7 +28,7 @@ function textur(mesh, breite, hoehe) {
 const grad3 = (rad) => String(Math.round(((rad * 180 / Math.PI) % 360 + 360) % 360) % 360).padStart(3, '0');
 const uhrzeit = (takt) => { const s = Math.floor(takt / 60); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 
-export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, meldung = () => {} }) {
+export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, meldung = () => {}, beiKontakt = null }) {
   const Zs = zentrale.zustand, P = raum.posten;
   const ueber = raum.uebersicht ? textur(raum.uebersicht, 1024, 576) : null;
   const ueberSchirm = ueber ? erstelleLageschirm({ canvas: ueber.canvas, gefecht, zentrale, feste: { breite: 1024, hoehe: 576 } }) : null;
@@ -130,7 +130,14 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
       meldung(r && r.ok === false ? 'Trupp abgewiesen: ' + r.grund : 'Trupp ' + truppNr + ' → ' + (Zs.bereiche.find((b) => b.id === bereich)?.name ?? bereich));
       return true;
     }
-    return true; // Waffen-Lageschirm: nur Anzeige
+    // R31 (Nutzer: „der Waffentechniker kann keine Ziele auf seinem Radar anklicken“): Klick auf einen Kontakt = auswählen
+    // (sind Türme gewählt, bekommen sie das Ziel — cic.waehleKontakt)
+    if (id === 'waffen' && wafLageSchirm && taste === 0) {
+      const zid = wafLageSchirm.kontaktAm(u * wafLage.canvas.width, (1 - v) * wafLage.canvas.height);
+      if (zid !== null) { beiKontakt?.(zid); meldung('Waffen: Kontakt ' + String(zid).padStart(2, '0') + ' gewählt'); }
+      return true;
+    }
+    return true;
   }
   return { aktualisiere, zeiger, klick, fluglage };
 }

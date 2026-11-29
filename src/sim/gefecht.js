@@ -265,6 +265,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     // die Gefecht-Seite lässt modus weg und schaltet über die Zentrale (Tasten 1/2/Leertaste = Waffen-Posten).
     fbZ.feuerFrei = (flakBefehl.feuerFrei ?? true) && wz.feuerFrei; fbZ.modus = flakBefehl.modus ?? wa.modus;
     fbZ.hauptMunition = flakBefehl.hauptMunition ?? wa.munition; fbZ.zielVorgabe = flakBefehl.zielVorgabe ?? wa.zielVorgabe;
+    fbZ.zuweisung = flakBefehl.zuweisung ?? (wa.zugewiesen > 0 ? wa.zuweisung : undefined); // R31
     let fb = fbZ;
     if (schiff.z.zerstoert) { Object.assign(halt, fbZ); halt.feuerFrei = false; fb = halt; }
     const befehle = ki.schritt(dt, fb, zieleLokal, flak.tuerme);

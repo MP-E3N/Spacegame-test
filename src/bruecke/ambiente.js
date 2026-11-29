@@ -9,7 +9,10 @@
 //   einer Auswahl, jeder Effekt mit eigener Sperrzeit — kein Feuerwerk aus allem gleichzeitig.
 // REGEL: nur Grafik (Math.random erlaubt), keine neuen Objekte je Bild.
 
-const SPERRE = { flackern: 0.9, funken: 1.4, rauch: 5, stoerung: 0.6, stromausfall: 40 };
+// R31 (Nutzer: „bei Einschlägen sollen nicht jedes Mal Funken sprühen!“): Funken-Sperre 1,4 → 8 s, Funken nur noch bei
+//     mittleren/schweren Treffern und dann nur mit Wahrscheinlichkeit (FUNKEN_P)
+const SPERRE = { flackern: 0.9, funken: 8, rauch: 5, stoerung: 0.6, stromausfall: 40 };
+const FUNKEN_P = { mittel: 0.15, schwer: 0.35 };
 const RUHE = { mittel: 34, min: 12 };        // s zwischen Ruhe-Ereignissen (Mittel einer Exponentialverteilung, Untergrenze)
 
 export function erstelleAmbiente({ raum, effekte, zentrale, ton = null, zufall = Math.random }) {
@@ -64,24 +67,25 @@ export function erstelleAmbiente({ raum, effekte, zentrale, ton = null, zufall =
     const s = Math.max(0, Math.min(1, staerke));
     if (s <= 0) return 0;
     last = Math.min(3, last + s);
+    // R31 (Nutzer: „die Lichter an der Decke schwingen lassen, wenn es Einschläge gibt“) — Setbauer, E-R31-1
+    raum.schwinge?.(s);
     const r = rnd();
     if (s < 0.3) {
       // leicht: Stoß, und nur manchmal EIN Zusatz
       if (r < 0.3) flackern(0.4 + s, zwischen(0.2, 0.7));
-      else if (r < 0.45) funken(s, 1);
       return 0.7;
     }
     if (s < 0.65) {
       // mittel: Stoß + ein bis zwei Dinge
       if (frei('stoerung') && r < 0.55) { raum.stoerung?.(s * 0.8); sperre('stoerung'); }
       else flackern(0.7, zwischen(0.4, 1.0));
-      if (rnd() < 0.5) funken(s, 1 + (rnd() < 0.3 ? 1 : 0));
+      if (rnd() < FUNKEN_P.mittel) funken(s, 1 + (rnd() < 0.3 ? 1 : 0));
       else if (rnd() < 0.3) rauch(s);
       return 1;
     }
     // schwer: Störung, Funken, oft Rauch, bei viel Belastung auch Stromausfall
     if (frei('stoerung')) { raum.stoerung?.(s); sperre('stoerung'); }
-    funken(s, 2);
+    if (rnd() < FUNKEN_P.schwer) funken(s, 2);
     if (rnd() < 0.6) rauch(s);
     if (rnd() < 0.12 + 0.12 * last + 0.3 * (1 - reaktor())) stromausfall(zwischen(0.6, 1.8));
     return 1;

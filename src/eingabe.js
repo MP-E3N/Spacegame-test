@@ -35,7 +35,7 @@ export function leseEingabe() {
       nicken: achse(['ArrowUp'], ['ArrowDown']),      // ↑ = Nase hoch
       rollen: achse(['KeyE'], ['KeyQ']),               // E = Rolle rechts
       quer: achse(['ArrowLeft'], ['ArrowRight']),      // ← = seitlich nach links
-      hoch: achse(['KeyR'], ['KeyF']),
+      hoch: achse(['KeyR'], ['KeyF', 'KeyZ']),         // R31: Y (dt. Tastatur = KeyZ) sinkt auch — F ist in der Brücke Interaktion
       nachbrenner: hat('ShiftLeft', 'ShiftRight'),
       daempferUmschalten: einmal.has('KeyT'),
     },

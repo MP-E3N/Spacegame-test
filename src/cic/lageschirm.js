@@ -60,7 +60,7 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
 
   function kontaktAm(px, py) {
     const z = gefecht.schiff.z, kk = k(), cx = breite / 2, cy = hoehe / 2, rs = zentrale.wirkung.sensorReichweite;
-    let best = null, bestD = 16 * 16;
+    let best = null, bestD = 22 * 22; // R31: 22 px — mit dem Fadenkreuz auf dem schrägen Pult trifft man schwerer
     for (const g of gefecht.angreifer.ziele) {
       if (!g.aktiv) continue;
       const dx = g.pos.x - z.pos.x, dz = g.pos.z - z.pos.z;
@@ -73,7 +73,9 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
 
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    // R31: offsetX/offsetY statt getBoundingClientRect — die Tafel hängt in der Brücke perspektivisch verzerrt auf dem
+    // Pult-Schirm (Homographie, tafeln.js); offsetX rechnet die Verzerrung heraus, das Rechteck nicht
+    const px = e.offsetX, py = e.offsetY;
     const id = kontaktAm(px, py);
     if (id !== null && !kursWahl) { auswahl = id; beiKlick({ art: 'kontakt', zielId: id }); return; }
     if (kursWahl) {
@@ -85,7 +87,7 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
     }
     auswahl = null; beiKlick({ art: 'kontakt', zielId: null });
   });
-  canvas.addEventListener('pointermove', (e) => { const r = canvas.getBoundingClientRect(); maus = { x: e.clientX - r.left, y: e.clientY - r.top }; });
+  canvas.addEventListener('pointermove', (e) => { maus = { x: e.offsetX, y: e.offsetY }; });
   canvas.addEventListener('pointerleave', () => { maus = null; });
 
   const grad = (rad) => String(Math.round(((rad / Math.PI * 180) % 360 + 360) % 360)).padStart(3, '0');
@@ -220,7 +222,7 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
   }
 
   return {
-    zeichne, spurTakt, MASSSTAEBE,
+    zeichne, spurTakt, MASSSTAEBE, kontaktAm, // R31: kontaktAm(px, py) in Leinwand-Pixeln (Lage-Schirm der Brücke)
     get massstab() { return massstab; }, set massstab(m) { massstab = m; },
     get kursWahl() { return kursWahl; }, setzeKursWahl(b) { kursWahl = !!b; },
     get auswahl() { return auswahl; }, set auswahl(id) { auswahl = id; },

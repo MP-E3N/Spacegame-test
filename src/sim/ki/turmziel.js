@@ -56,6 +56,11 @@
 //          Gatling-Zielfeuer (+1,0) und schwere Türme (+3,0) bevorzugen es, Wechsel sofort (ohne Haltezeit).
 //          Gatlings bewerten gepanzerte Ziele schwächer (× (1 − 0,6·panzer)), in der Killzone kommen sie zuletzt dran.
 //          Ohne schwere Türme, manuell und zielVorgabe: bitgleich R22 (alle neuen Zweige hängen an diesen Feldern).
+//        · R31 (Nutzer: „der Waffentechniker soll Geschütze auswählen und Ziele auf seinem Radar anklicken“):
+//          befehl.zuweisung[i] = zielId (≥ 0) oder −1 / fehlt. Ein zugewiesener Turm verlässt Räume/Killzone/Zielwahl (wie
+//          manuell) und richtet sich mit Vorhalt auf genau dieses Ziel (Gatling: Zielfeuer-Streuung; Hauptbatterie: Munition
+//          wie schwerSchritt), Feuer nur in Reichweite und erreichbar. Ziel nicht (mehr) aktiv → Turm wieder automatisch.
+//          Ohne zuweisung: bitgleich R30.
 // REGEL: Die KI ENTSCHEIDET, die Waffen (flak.js) FÜHREN AUS (Richten mit Grenzen, Feuern bei `ausgerichtet`).
 //        Simulation: kein DOM, kein Math.random, fester Schritt; keine neuen Objekte im Schritt.
 //        Abschuss-Zeitpunkt = aktuelle Drohnen-Lage (Schrittfolge Drohnen → Turm-KI → Waffen).
@@ -279,13 +284,14 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   const istSchwer = Uint8Array.from(LAF, (l) => (l.typ === 'schwer' ? 1 : 0));
   const teil = new Uint8Array(n);
   let nTeil = n, manuellVor = -1, teilNeu = false, vorgabeVor = null, vorgabe = null;
+  const zwSlot = new Int32Array(n).fill(-1); // R31: Ziel-Slot der Zuweisung je Turm (−1 = automatisch)
   const vorgabeOffen = new Uint8Array(n); // Gatling darf beim nächsten Bewertungstakt sofort aufs neue Vorgabeziel
   const ersteFlak = Math.max(0, istSchwer.indexOf(0)); // Bezugs-v0 der Räume: erster Gatling-Turm (Prüfstand: 0)
   const schwerSlot = new Int32Array(n).fill(-1), schwerId = new Float64Array(n).fill(-1), schwerHalt = new Float64Array(n);
   /** teil/nTeil aus manuell neu bilden. */
   function setzeTeil(manuell) {
     nTeil = 0;
-    for (let i = 0; i < n; i++) { teil[i] = !istSchwer[i] && i !== manuell ? 1 : 0; nTeil += teil[i]; }
+    for (let i = 0; i < n; i++) { teil[i] = !istSchwer[i] && i !== manuell && zwSlot[i] < 0 ? 1 : 0; nTeil += teil[i]; }
   }
   // Ersatz-Mündung (Drehpunkt der Wiege), falls turmZustand noch keine liefert; unten montiert: Zapfen unter dem Fuß
   const ersatzM = LAF.map((l, i) => ({ x: l.x, y: l.y + sgn[i] * l.zapfen.y, z: l.z }));
@@ -354,7 +360,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     halt.fill(0); zielSlot.fill(-1); gesperrtZeit.fill(0); nahSlot.fill(0); nahId.fill(-1); nahTurm.fill(-1); gruppeTurm.fill(0);
     statistik.wechsel.fill(0); statistik.zwang.fill(0); statistik.flackern = 0; vorZiel.fill(-1); wechselZeit.fill(-1e9);
     statistik.maxJeZiel = 0; statistik.unloesbar = 0; statistik.alarmAn = 0; statistik.gruppenWechsel = 0;
-    setzeTeil(-1); manuellVor = -1; teilNeu = false; vorgabeVor = null; vorgabe = null; vorgabeOffen.fill(0);
+    zwSlot.fill(-1); setzeTeil(-1); manuellVor = -1; teilNeu = false; vorgabeVor = null; vorgabe = null; vorgabeOffen.fill(0);
     schwerSlot.fill(-1); schwerId.fill(-1); schwerHalt.fill(0);
     for (const b of befehle) {
       b.zielId = null; b.feuer = false; b.leuchtspur = false; b.streuKugel = 0; b.streuTiefe = 0; b.munition = 'flak';
@@ -910,6 +916,29 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   const waehleMunition = (haupt, z) => (haupt === 'flak' || haupt === 'panzer' ? haupt
     : (z && z.panzer >= KS.panzerAb ? 'panzer' : 'flak'));
 
+  /** R31: Turm i auf das zugewiesene Ziel z richten (Vorhalt), Feuer nur in Reichweite und erreichbar. */
+  function zugewiesenSchritt(i, z, turmZustand, frei, leucht, haupt) {
+    const b = befehle[i], tz = turmZustand?.[i], m = tz?.muendung ?? ersatzM[i];
+    const v0 = tz?.v0 ?? K.v0, rw = tz?.reichweite ?? K.reichweite;
+    b.leuchtspur = leucht; b.zielId = z.id;
+    if (abfangen(m, z.pos, z.vel, v0, ab) && ab.t <= K.zuender[1]) {
+      b.punkt.x = ab.x; b.punkt.y = ab.y; b.punkt.z = ab.z; b.zuender = Math.max(ab.t, K.zuenderStrecke / v0);
+    } else { b.punkt.x = z.pos.x; b.punkt.y = z.pos.y; b.punkt.z = z.pos.z; b.zuender = K.zuenderStrecke / v0; }
+    const px = b.punkt.x - m.x, py = b.punkt.y - m.y, pz = b.punkt.z - m.z, d = L(px, py, pz) || 1;
+    b.munition = istSchwer[i] ? waehleMunition(haupt, z) : 'flak';
+    if (b.munition === 'panzer') {
+      b.streuKugel = 0; b.streuTiefe = 0;
+      b.toleranz = Math.max(KS.apToleranz * (z.r ?? 6) / d, KS.apToleranzMin);
+    } else {
+      b.streuKugel = leucht ? spurKugel(W.ziel, d) : W.ziel; b.streuTiefe = W.ziel;
+      b.toleranz = kugelToleranz(b.streuKugel, d, leucht, deckelDunkel);
+    }
+    zielSlot[i] = -1; schwerSlot[i] = -1; schwerId[i] = -1;
+    if (kastenVor[i] !== -2) kastenVor[i] = -1;
+    b.feuer = frei && d <= rw && reicht(i, px, py, pz);
+    zenitBremse(i, b, m);
+  }
+
   /** Schwerer Turm i (Hauptbatterie): Zielwahl mit Trägheit, Munition, sonst Raumfeuer bzw. Ruhe. */
   function schwerSchritt(i, ziele, turmZustand, frei, leucht, haupt, vorgabeNeu, S, R, folgen) {
     const b = befehle[i], tz = turmZustand?.[i], m = tz?.muendung ?? ersatzM[i];
@@ -983,7 +1012,16 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     const modus = befehl?.modus ?? 'sperrfeuer', frei = !!befehl?.feuerFrei;
     // R23: Handsteuerung, CIC-Vorgabe, Hauptbatterie-Munition (fehlen → bitgleich R22)
     const manuell = Number.isInteger(befehl?.manuell) && befehl.manuell >= 0 && befehl.manuell < n ? befehl.manuell : -1;
-    if (manuell !== manuellVor) { setzeTeil(manuell); manuellVor = manuell; teilNeu = true; }
+    // R31: Zuweisung → Ziel-Slot je Turm (nur aktive Ziele); jede Änderung baut teil neu (wie Handsteuerung)
+    const zw = befehl?.zuweisung ?? null;
+    let zwNeu = false;
+    for (let i = 0; i < n; i++) {
+      let slot = -1;
+      const id = zw ? zw[i] ?? -1 : -1;
+      if (id !== null && id >= 0 && i !== manuell) for (let j = 0; j < ziele.length; j++) if (ziele[j].aktiv && ziele[j].id === id) { slot = j; break; }
+      if (slot !== zwSlot[i]) { if ((slot < 0) !== (zwSlot[i] < 0)) zwNeu = true; zwSlot[i] = slot; }
+    }
+    if (manuell !== manuellVor || zwNeu) { setzeTeil(manuell); manuellVor = manuell; teilNeu = true; }
     vorgabe = befehl?.zielVorgabe ?? null;
     const vorgabeNeu = vorgabe !== vorgabeVor && vorgabe !== null;
     // Gatlings: beim nächsten eigenen Bewertungstakt sofort wechseln dürfen (ohne Haltezeit und ohne 1,4-fach-Hürde)
@@ -1099,7 +1137,9 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     // R23: Handsteuerung und Hauptbatterie (beide Betriebsarten; Räume dieses Takts stehen in lage.schirme)
     if (nTeil < n) for (let i = 0; i < n; i++) {
       if (teil[i]) continue;
-      if (i === manuell) manuellBefehl(i); else schwerSchritt(i, ziele, turmZustand, frei, leucht, haupt, vorgabeNeu, S, R, modus === 'sperrfeuer' && folgen);
+      if (i === manuell) manuellBefehl(i);
+      else if (zwSlot[i] >= 0) zugewiesenSchritt(i, ziele[zwSlot[i]], turmZustand, frei, leucht, haupt);
+      else schwerSchritt(i, ziele, turmZustand, frei, leucht, haupt, vorgabeNeu, S, R, modus === 'sperrfeuer' && folgen);
     }
     // Zenit-Bremse frei, sobald ein Rohr kein Ziel mehr hat (Sperr/Ruhe) → nächstes Ziel beginnt frisch
     for (let i = 0; i < n; i++) if (befehle[i].zielId === null) nOk[i] = 0;

@@ -12,6 +12,10 @@
 //          einstellen — die max. Entfernung ist nicht weit genug, bitte Regler“): KURS OBEN (Bug zeigt zur Bugseite des Tisches,
 //          die Welt dreht) ↔ NORD OBEN (Taste K / Knopf), Gradring 000–355° am Tischrand (dreht mit der Welt), Bereich stufenlos
 //          0,5–30 km per Regler (Tafel „LAGETISCH“ rechts unten) oder + / −, Ringe in runden Abständen.
+//        R31 (Nutzer: „per Taste R kann ich immer noch keinen Kurs auf dem Lagetisch zeichnen — finde eine andere Alternative“):
+//          KURS ZEICHNEN ohne Modus — linke Taste auf leerem Tisch halten und ziehen: die Linie leuchtet mit, beim Loslassen wird
+//          sie in bis zu ROUTE_MAX gleich weit verteilte Wegpunkte umgerechnet (neue Route, letzte Richtung = Endausrichtung).
+//          Kurzer Klick ohne Ziehen tut außerhalb des Navigationsmodus weiter nichts. Knopf „ROUTE PLANEN (R)“ in der Tafel.
 // LIEFERT: erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, leinwand, kamera, meldung? }) →
 //          { gruppe, aktualisiere(dt), setzeEingabe(an), setzeSchilder(an), beiTaste(e), massstabSchritt(d), get massstab,
 //            get geist, setzeTest(...), waehleKontakt(id) }
@@ -102,6 +106,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     navModus = !!an; geist.sichtbar = false; geist.zieht = false;
     randMat.color.copy(navModus ? RAND_FARBE.an : RAND_FARBE.aus);
     leinwand.style.cursor = '';
+    knopfNav?.classList.toggle('an', navModus);
   }
   const speichen = segmente(12, linienMat(0x2f9a58, 0.3));
   { const p = speichen.geometry.attributes.position.array; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; p.set([0, 0, 0, Math.sin(a) * R, 0, Math.cos(a) * R], i * 6); } speichen.geometry.setDrawRange(0, 24); }
@@ -159,16 +164,20 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     schilderAn = an; if (!schilderAn) { feindSchilder.forEach(aus); wpSchilder.forEach(aus); }
   }
   // R28: Tafel rechts unten am Tisch — Kurs, KURS OBEN / NORD OBEN, Bereichsregler (log. 0,5–30 km)
-  let tafel = null, regler = null, kursText = null, bereichText = null, knopfKurs = null, knopfNord = null;
+  let tafel = null, regler = null, kursText = null, bereichText = null, knopfKurs = null, knopfNord = null, knopfNav = null, navUmschalter = null;
   if (typeof document !== 'undefined') {
     tafel = document.createElement('div'); tafel.id = 'tisch-tafel'; tafel.style.display = 'none';
     tafel.innerHTML = '<b class="t">LAGETISCH</b><div class="z"><span>KURS</span><b class="kurs">000°</b></div>' +
       '<div class="z k"><button type="button" class="cic-knopf kurs-oben">KURS OBEN (K)</button><button type="button" class="cic-knopf nord-oben">NORD OBEN</button></div>' +
-      '<div class="z"><span>BEREICH</span><b class="bereich">3,5 km</b></div><input type="range" min="0" max="1000" step="1" class="regler">';
+      '<div class="z"><span>BEREICH</span><b class="bereich">3,5 km</b></div><input type="range" min="0" max="1000" step="1" class="regler">' +
+      '<div class="z k"><button type="button" class="cic-knopf nav-knopf">ROUTE PLANEN (R)</button></div>' +
+      '<div class="hinweis">Kurs zeichnen: Maustaste auf dem Tisch halten und ziehen</div>';
     document.body.append(tafel);
     regler = tafel.querySelector('.regler'); kursText = tafel.querySelector('.kurs'); bereichText = tafel.querySelector('.bereich');
     knopfKurs = tafel.querySelector('.kurs-oben'); knopfNord = tafel.querySelector('.nord-oben');
     knopfKurs.addEventListener('click', () => { if (!kursOben) setzeKursOben(true); });
+    knopfNav = tafel.querySelector('.nav-knopf');
+    knopfNav.addEventListener('click', () => { if (navUmschalter) navUmschalter(); else setzeNavModus(!navModus); });
     knopfNord.addEventListener('click', () => { if (kursOben) setzeKursOben(false); });
     regler.addEventListener('input', () => setzeBereich(BEREICH.min * Math.pow(BEREICH.max / BEREICH.min, +regler.value / 1000)));
     // Startwert direkt (setzeBereich fasst geist an, das hier noch nicht angelegt ist)
@@ -184,6 +193,12 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   const geistMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.04), flaechenMat(0xffe08a, 0.9, true)); geistMesh.visible = false; gruppe.add(geistMesh);
   const geistStiel = segmente(4, linienMat(0xffe08a, 0.8)); gruppe.add(geistStiel);
   const geistPfeil = segmente(3, linienMat(0xffffff, 0.9)); gruppe.add(geistPfeil);
+  // R31: gezeichneter Kurs (fester Puffer, ZEICHNEN_MAX Punkte)
+  const ZEICHNEN_MAX = 160;
+  const zeichenGeo = new THREE.BufferGeometry();
+  zeichenGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ZEICHNEN_MAX * 3), 3)); zeichenGeo.setDrawRange(0, 0);
+  const zeichenLinie = new THREE.Line(zeichenGeo, linienMat(0xffe08a, 1)); zeichenLinie.frustumCulled = false; gruppe.add(zeichenLinie);
+  const zeichnen = { aktiv: false, n: 0, xs: new Float32Array(ZEICHNEN_MAX), zs: new Float32Array(ZEICHNEN_MAX) };
 
   // Bahn als flaches Leuchtband (Spieltest R24: die 1-px-Linie war zu dünn, um grün/gelb/rot zu erkennen).
   // Je Bahnpunkt zwei Ecken quer zur Flugrichtung; Index-Streifen einmal vorab gebaut.
@@ -263,6 +278,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
 
   function beiBewegung(e) {
     if (!eingabe) return;
+    if (zeichnen.aktiv) { zeichnePunkt(e); return; }
     if (!geist.zieht) geist.anhaengen = e.ctrlKey; // Kann R24: Strg vor der Maustaste loslassen macht kein „neu“ daraus
     const t = aufEbene(e, geist.zieht ? geist.y : 0);
     if (geist.zieht) {
@@ -284,7 +300,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     // Spieltest R24 (Muss): nach „E“ steht der Zeiger still — ohne eigenen Zielstrahl ging der erste Klick verloren
     // R25: Klick auf einen Kontakt = Ziel-Priorität (Kapitän hat Befehlsgewalt über die Waffen)
     if (!geist.zieht && !(e.ctrlKey && navModus)) { const id = kontaktAm(e); if (id !== null) { waehleKontakt(id); return; } } // Strg = Wegpunkt (Kann R25)
-    if (!navModus) return; // R26: ohne Navigationsmodus setzt ein Klick keine Route
+    if (!navModus) { starteZeichnen(e); return; } // R26: ohne Navigationsmodus setzt ein Klick keine Route — R31: Ziehen zeichnet
     if (!geist.zieht) {
       const t = aufEbene(e, 0);
       if (t && Math.hypot(t.x, t.z) <= R) { geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.schmutzig = true; }
@@ -293,7 +309,50 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     geist.zieht = true; geist.anhaengen = e.ctrlKey; geist.ausrichtung = null;
     try { leinwand.setPointerCapture?.(e.pointerId); } catch { /* R27: nachgestellter Klick am Fadenkreuz — kein Fang nötig */ }
   }
+  // ---------- R31: Kurs zeichnen ----------
+  function starteZeichnen(e) {
+    const t = aufEbene(e, 0);
+    if (!t || Math.hypot(t.x, t.z) > R) return;
+    zeichnen.aktiv = true; zeichnen.n = 0; geist.sichtbar = false;
+    zeichnePunkt(e, true);
+    try { leinwand.setPointerCapture?.(e.pointerId); } catch { /* nachgestellter Klick am Fadenkreuz */ }
+  }
+  function zeichnePunkt(e, erster = false) {
+    const t = aufEbene(e, 0);
+    if (!t) return;
+    let x = t.x, z = t.z; const d = Math.hypot(x, z);
+    if (d > R) { x *= R / d; z *= R / d; } // am Tischrand festhalten
+    const n = zeichnen.n;
+    if (!erster && n > 0 && Math.hypot(x - zeichnen.xs[n - 1], z - zeichnen.zs[n - 1]) < R * 0.015) return;
+    if (n >= ZEICHNEN_MAX) return;
+    zeichnen.xs[n] = x; zeichnen.zs[n] = z; zeichnen.n = n + 1;
+    const pos = zeichenGeo.attributes.position; pos.setXYZ(n, x, 0.004, z); pos.needsUpdate = true;
+    zeichenGeo.setDrawRange(0, zeichnen.n);
+  }
+  /** Linie → gleich weit verteilte Wegpunkte (Bogenlänge), Holo → Welt. */
+  function beendeZeichnen() {
+    zeichnen.aktiv = false;
+    const n = zeichnen.n, xs = zeichnen.xs, zs = zeichnen.zs;
+    let L = 0; for (let i = 1; i < n; i++) L += Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
+    zeichenGeo.setDrawRange(0, 0);
+    if (n < 2 || L < R * 0.08) { meldung('Kurs zeichnen: Maustaste auf dem Tisch halten und ziehen (oder R = Wegpunkte einzeln setzen)'); return; }
+    const anzahl = Math.max(1, Math.min(ROUTE_MAX, Math.round(L / (R * 0.18))));
+    const z0 = sz(), liste = [];
+    let i = 1, lauf = 0;
+    for (let k = 1; k <= anzahl; k++) {
+      const ziel = L * k / anzahl;
+      while (i < n - 1 && lauf + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]) < ziel) { lauf += Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]); i++; }
+      const seg = Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]) || 1, f = Math.max(0, Math.min(1, (ziel - lauf) / seg));
+      const hx0 = xs[i - 1] + (xs[i] - xs[i - 1]) * f, hz0 = zs[i - 1] + (zs[i] - zs[i - 1]) * f;
+      liste.push({ x: z0.pos.x + hx0 / s, y: z0.pos.y, z: z0.pos.z + hz0 / s, ausrichtung: null });
+    }
+    const dx = xs[n - 1] - xs[Math.max(0, n - 4)], dz = zs[n - 1] - zs[Math.max(0, n - 4)];
+    if (Math.hypot(dx, dz) > 1e-4) liste[liste.length - 1].ausrichtung = Math.atan2(-dx, dz);
+    schicke(liste, 'Kurs gezeichnet · ' + liste.length + ' Wegpunkt' + (liste.length > 1 ? 'e' : '') + ' · ' + (L / s / 1000).toFixed(2) + ' km');
+  }
+
   function beiLoslassen(e) {
+    if (zeichnen.aktiv && e.button === 0) { beendeZeichnen(); return; }
     if (!geist.zieht || e.button !== 0) return;
     geist.zieht = false;
     const liste = vorschlag();
@@ -389,7 +448,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
 
   function setzeEingabe(an) {
     eingabe = !!an;
-    if (!eingabe) { geist.sichtbar = false; geist.zieht = false; }
+    if (!eingabe) { geist.sichtbar = false; geist.zieht = false; zeichnen.aktiv = false; zeichenGeo.setDrawRange(0, 0); }
   }
 
   // ---------- Bahn zeichnen ----------
@@ -519,6 +578,8 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     gruppe, aktualisiere, setzeEingabe, setzeSchilder, beiTaste, massstabSchritt, waehleKontakt, setzeNavModus, setzeBereich, setzeKursOben,
     get kursOben() { return kursOben; }, get bereich() { return bereich; }, get tafel() { return tafel; },
     get navModus() { return navModus; },
+    /** R31: Knopf „ROUTE PLANEN“ der Tafel ruft denselben Umschalter wie R (bruecke.js: Meldung + Pult-Knopf). */
+    setzeNavUmschalter(fn) { navUmschalter = fn; },
     get massstab() { return bereich; },
     get geist() { return geist; },
     get umschalt() { return umschalt; },

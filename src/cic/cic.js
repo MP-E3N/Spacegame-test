@@ -6,8 +6,11 @@
 //        Crew/Mechanik; rechts Waffen & Sensorik.
 //        R24: kein Vollbild mehr — in der begehbaren Brücke (src/bruecke/bruecke.js) erscheint nur die Tafel des
 //        übernommenen Postens (zeigePosten). Der Navigator setzt keinen Kurs mehr (das macht der Kapitän am Lagetisch).
+//        R31 (Nutzer: „der Waffentechniker kann immer noch keine Geschütze auswählen und Ziele auf seinem Radar anklicken“):
+//        Turm-Kacheln anklicken = auswählen (Gruppenknöpfe OBEN/UNTEN/HAUPTBATT.), dann Kontakt anklicken (Liste, Radar
+//        in der Tafel oder Lage-Schirm am Pult) = ausgewählte Türme auf dieses Ziel (waffen.zuweisung); „AUTOMATIK“ gibt sie frei.
 // LIEFERT: erstelleCic({ gefecht, zentrale, flakBefehl, sende, name? }) → { get aktiv, get posten, zeigePosten(id|null),
-//          aktualisiere(dt), lageschirm, wurzel }
+//          aktualisiere(dt), lageschirm, wurzel, waehleKontakt(id) (R31: Klick vom Lage-Schirm der Brücke) }
 //          sende(befehl) → { ok, grund? } | undefined — JEDE Eingabe geht nur hierüber (Befehle aus stationsbefehle.js);
 //          die Projektleitung leitet sie an zentrale.befehl (und überträgt zustand.waffen in flakBefehl).
 // TASTEN: verteilt seit R24 die Brücke (Einfang-Phase dort); die CIC hat keinen eigenen Tasten-Lauscher mehr.
@@ -68,6 +71,8 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     if (r && r.ok === false) { setze(el_.status, 'ABGEWIESEN · ' + STATIONEN[b.station] + ': ' + r.grund); klasse(el_.status, 'warn', true); meldungRest = 4; }
     return r;
   }
+  /** R31: kurze Rückmeldung in der Statuszeile (warn = rot). */
+  function meldeStatus(text, warn = false) { setze(el_.status, text); klasse(el_.status, 'warn', warn); meldungRest = 4; }
 
   // ---------- Grundgerüst ----------
   const wurzel = el('div', 'cic', null, document.body);
@@ -124,7 +129,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   const schirm = erstelleLageschirm({
     canvas, gefecht, zentrale,
     beiKlick: (k) => {
-      if (k.art === 'kontakt') { auswahl = k.zielId; }
+      if (k.art === 'kontakt') { waehleKontakt(k.zielId); }
       else if (k.art === 'kurs') {
         const N = Zs.navigator;
         schicke({ station: 'navigator', art: 'kurs', peilung: k.peilung, hoehe: N.kursAktiv ? N.hoehe : 0 });
@@ -133,6 +138,20 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     },
   });
   let auswahl = null;
+  // R31: Turm-Auswahl des Waffen-Postens (Indizes in gefecht.flak.tuerme = Reihenfolge der Turm-KI)
+  const turmWahl = new Set();
+  /** Kontakt gewählt (Liste, Radar, Lage-Schirm). Sind Türme ausgewählt, bekommen sie dieses Ziel sofort zugewiesen. */
+  function waehleKontakt(id) {
+    auswahl = id; schirm.auswahl = id;
+    if (id !== null && turmWahl.size) weiseZu(id);
+    zeichneJetzt();
+  }
+  function weiseZu(zielId) {
+    if (!turmWahl.size) { meldeStatus('Erst Türme auswählen (Kacheln oder OBEN / UNTEN / HAUPTBATT.)', true); return; }
+    const r = schicke({ station: 'waffen', art: 'zuweisung', tuerme: [...turmWahl], zielId });
+    if (r && r.ok === false) return;
+    meldeStatus(zielId === null ? turmWahl.size + ' Türme zurück auf AUTOMATIK' : turmWahl.size + ' Türme → Ziel ' + String(zielId).padStart(2, '0'));
+  }
   function zeichneJetzt() { uhrSchirm = TAKT_SCHIRM; uhrDom = TAKT_DOM; }
 
   // Bordbuch (Kapitän): Ansage-Protokoll + Durchsage
@@ -229,7 +248,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     const zelle = ['ken', 'art', 'abst', 'peil', 'hoehe'].map((k) => el('span', k, '', z));
     const hp = el('span', 'hp', null, z), balken = el('i', null, null, hp);
     const zeile = { z, zelle, balken, id: null };
-    z.addEventListener('click', () => { if (zeile.id !== null) { auswahl = zeile.id; schirm.auswahl = zeile.id; zeichneJetzt(); } });
+    z.addEventListener('click', () => { if (zeile.id !== null) waehleKontakt(zeile.id); });
     return zeile;
   });
   el_.sensor = el('div', 'cic-sensorzeile', '', liste);
@@ -250,14 +269,29 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   el('div', 'cic-zwischentitel', 'TÜRME', waf.inhalt);
   const turmFeld = el('div', 'cic-tuerme', null, waf.inhalt);
   const tuerme = gefecht.flak.tuerme;
-  el_.turm = tuerme.map((t) => {
+  el_.turm = tuerme.map((t, i) => {
     const schwer = (t.typ ?? t.lafette?.typ) === 'schwer';
     const c = el('div', 'cic-turm' + (schwer ? ' schwer' : ''), null, turmFeld);
+    c.dataset.klick = '1'; // R31: auswählbar (auch mit dem Fadenkreuz der Brücke)
+    c.addEventListener('click', () => { if (turmWahl.has(i)) turmWahl.delete(i); else turmWahl.add(i); zeichneJetzt(); });
     el('b', null, (schwer ? 'S' : 'T') + String(t.id).padStart(2, '0'), c);
     const s = el('span', null, '', c);
     c.title = (schwer ? 'Schwerer Turm' : 'Flak-Turm') + ' ' + t.id + (t.lafette?.oben === false ? ' · unten' : ' · oben');
     return { c, s, schuesse: 0, feuerRest: 0 };
   });
+  // R31: Gruppen-Auswahl + Zuweisung
+  const wahlReihe = el('div', 'cic-reihe', null, waf.inhalt); el('label', null, 'AUSWAHL', wahlReihe);
+  const gruppe = (pruef) => { turmWahl.clear(); tuerme.forEach((t, i) => { if (pruef(t)) turmWahl.add(i); }); zeichneJetzt(); };
+  const istSchwer = (t) => (t.typ ?? t.lafette?.typ) === 'schwer';
+  knopf('OBEN', () => gruppe((t) => !istSchwer(t) && t.lafette?.oben !== false), wahlReihe, 'klein');
+  knopf('UNTEN', () => gruppe((t) => !istSchwer(t) && t.lafette?.oben === false), wahlReihe, 'klein');
+  knopf('HAUPTBATT.', () => gruppe(istSchwer), wahlReihe, 'klein');
+  knopf('ALLE', () => gruppe(() => true), wahlReihe, 'klein');
+  knopf('KEINE', () => { turmWahl.clear(); zeichneJetzt(); }, wahlReihe, 'klein');
+  const zuwReihe = el('div', 'cic-reihe', null, waf.inhalt); el('label', null, 'ZUWEISEN', zuwReihe);
+  knopf('AUF AUSWAHL-ZIEL ▶', () => { if (auswahl === null) meldeStatus('Erst einen Kontakt anklicken', true); else weiseZu(auswahl); }, zuwReihe);
+  knopf('AUTOMATIK', () => weiseZu(null), zuwReihe);
+  el_.zuweisung = el('div', 'cic-wahl roehre gruen', '', waf.inhalt);
   const legende = el('div', 'cic-legende', null, waf.inhalt);
   for (const [k, t] of [['feuert', 'feuert'], ['gerichtet', 'gerichtet'], ['schwenkt', 'schwenkt'], ['aus', 'aus'], ['manuell', 'Hand'], ['gesichert', 'gesichert']]) {
     const s = el('span', 'cic-turm mini ' + k, null, legende); el('b', null, t, s);
@@ -422,8 +456,13 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
       const zst = i === manuell ? 'manuell' : grund ? 'aus' : !Wk.feuerFrei ? 'gesichert' : e.feuerRest > 0 ? 'feuert' : t.ausgerichtet && t.imBereich ? 'gerichtet' : 'schwenkt';
       if (e._z !== zst) { if (e._z) e.c.classList.remove(e._z); e.c.classList.add(zst); e._z = zst; }
       const mun = t.munition ? (t.munition === 'panzer' ? 'PZ' : 'FL') : '';
-      setze(e.s, grund === 1 ? 'SCHADEN' : grund === 2 ? 'O.BES.' : zst === 'manuell' ? 'HAND' : mun);
+      const zw = W.zuweisung ? W.zuweisung[i] : -1; // R31
+      klasse(e.c, 'gewaehlt', turmWahl.has(i)); klasse(e.c, 'zugewiesen', zw >= 0);
+      setze(e.s, grund === 1 ? 'SCHADEN' : grund === 2 ? 'O.BES.' : zst === 'manuell' ? 'HAND' : zw >= 0 ? '→' + String(zw).padStart(2, '0') : mun);
     }
+    // R31: Zeile zur Auswahl
+    setze(el_.zuweisung, turmWahl.size ? turmWahl.size + ' TÜRME GEWÄHLT — jetzt Kontakt anklicken (Liste / Radar) = zuweisen'
+      : (W.zugewiesen ? W.zugewiesen + ' Türme zugewiesen · ' : '') + 'Türme anklicken oder OBEN / UNTEN / HAUPTBATT. wählen');
   }
   const bordbuchTmp = [];
 
@@ -452,7 +491,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     if ((uhrDom += dt) >= TAKT_DOM) { const d = uhrDom; uhrDom = 0; aktualisiereDom(d); }
   }
 
-  return { get aktiv() { return aktiv; }, get posten() { return posten; }, zeigePosten, aktualisiere,
+  return { get aktiv() { return aktiv; }, get posten() { return posten; }, zeigePosten, aktualisiere, waehleKontakt,
     setzeLive(an) { live = !!an; if (live) zeichneJetzt(); },
     /** R27: gewählter Reparaturtrupp (Klick auf die Schadenstafel schickt ihn) */
     get truppWahl() { return gewaehlterTrupp; }, lageschirm: schirm, wurzel,

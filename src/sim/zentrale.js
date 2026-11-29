@@ -33,7 +33,7 @@
 //        Zeichenketten bei seltenen Ereignissen, sonst nichts). Ohne Befehle, ohne Treffer, Alarm Rot = keine Wirkung
 //        auf das Gefecht (steuer null, hebelMax 1, alle Türme an, feuerFrei = Waffen-Freigabe) — WARUM: Einbau ändert
 //        nichts, solange niemand die Zentrale bedient.
-import { pruefeBefehl, BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, TRUPPS } from '../netz/stationsbefehle.js';
+import { pruefeBefehl, BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, TRUPPS, TURM_MAX } from '../netz/stationsbefehle.js';
 import { zuSchiff } from './ki/schiffsrahmen.js';
 import { SCHIFF } from './werte.js';
 import { neigungsGewicht } from './schiff.js';
@@ -123,7 +123,8 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
   const zustand = {
     takt: 0, alarm: Z.alarmStart,
     energie: { ...Z.energieStandard },
-    waffen: { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null },
+    // R31: zuweisung[turm] = zielId oder −1 (automatisch); zugewiesen = Anzahl ≠ −1 (fester Vorrat)
+    waffen: { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zuweisung: new Int32Array(TURM_MAX).fill(-1), zugewiesen: 0 },
     navigator: { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 },
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
@@ -162,7 +163,8 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
   function zuruecksetzen() {
     zustand.takt = 0; zustand.alarm = Z.alarmStart;
     Object.assign(zustand.energie, Z.energieStandard);
-    Object.assign(zustand.waffen, { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null });
+    Object.assign(zustand.waffen, { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zugewiesen: 0 });
+    zustand.waffen.zuweisung.fill(-1);
     Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 });
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
@@ -240,6 +242,11 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       case 'waffen.modus': W.modus = b.modus; break;
       case 'waffen.munition': W.munition = b.munition; break;
       case 'waffen.zielVorgabe': W.zielVorgabe = b.zielId; break;
+      case 'waffen.zuweisung': {
+        for (const t of b.tuerme) W.zuweisung[t] = b.zielId ?? -1;
+        let a = 0; for (let i = 0; i < W.zuweisung.length; i++) if (W.zuweisung[i] >= 0) a++;
+        W.zugewiesen = a; break;
+      }
       case 'technik.trupp': setzeTrupp(b.nr, b.bereich); break;
       case 'technik.energie': zustand.energie.antrieb = b.antrieb; zustand.energie.waffen = b.waffen; zustand.energie.reparatur = b.reparatur; break;
       case 'kapitaen.alarm':
@@ -458,6 +465,8 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     const N = zustand.navigator, W = zustand.waffen, E = zustand.energie;
     let s = zustand.takt * 0.001 + ALARM_CODE[zustand.alarm] * 3 + E.antrieb * 1.1 + E.waffen * 1.3 + E.reparatur * 1.7;
     s += (W.frei ? 5 : 0) + MODUS_CODE[W.modus] * 7 + MUN_CODE[W.munition] * 11 + (W.zielVorgabe ?? 0) * 13;
+    // R31 Zuweisung — WARUM nur bei zugewiesen > 0: ohne Zuweisung bitgleich zu R30
+    if (W.zugewiesen > 0) for (let i = 0; i < W.zuweisung.length; i++) if (W.zuweisung[i] >= 0) s += (W.zuweisung[i] + 1) * (i + 1) * 0.11;
     s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31 + N.rolle * 37;
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });

@@ -68,6 +68,7 @@ body:not(.in-bruecke) #tisch-tafel { display: none !important; }
 #tisch-tafel .cic-knopf.an { color: #1a1206; background: linear-gradient(#ffcf7a, #d79536); border-color: #ffd890; }
 #tisch-tafel .cic-knopf.zeiger-ueber { border-color: #ffc870; }
 #tisch-tafel .regler { width: 100%; margin-top: 4px; accent-color: #e0a040; }
+#tisch-tafel .hinweis { margin-top: 4px; font-size: 10px; color: #4f9a66; }
 /* R28: Umschalter der Raum-Varianten (nur in der Brücke, oben rechts) */
 #variante-knopf { display: none; position: fixed; right: 12px; top: 40px; z-index: 58; font: 11px Consolas, monospace; letter-spacing: 0.06em;
   color: #c9a46a; background: rgba(6, 8, 9, 0.8); border: 1px solid #3a4144; padding: 3px 8px; cursor: pointer; pointer-events: auto; }
