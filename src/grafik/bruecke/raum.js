@@ -12,9 +12,11 @@
 //          radius, winkelMin, winkelMax, punkt() }, verdecker: [Box3] (R27), funken: [{ pos, normal }], rauch: [{ pos,
 //          normal }], setzeAlarm(stufe), stoerung(staerke), flackern(staerke, dauer, gruppe?), stromausfall(dauer),
 //          schirmHell (Getter 0..1), stromAus (Getter), gruppen (Namen), aktualisiere(zeit, dt), lichter, alarm (lesbar),
-//          kleinteile (Zahl), netze, variante ('a'|'b'), decke (m), entsorge() }
-//          · BRUECKEN_VARIANTEN [{ id, name }] · RAUM (Maße A) · TISCH · RING · ALARM · ALARMSTUFEN · STOER · GRUPPEN ·
-//          AMBIENTE (aus bausteine.js weitergereicht)
+//          kleinteile (Zahl), netze, variante ('a'|'b'), decke (m), entsorge(),
+//          projektion (R30, E-R30-2): { mesh, setzeKarte(tex), mitte: Vector3, normal: Vector3, breite, hoehe, projektor:
+//          { linse, huelle (Box3, in verdecker), haenger } } — große Schadens-Projektion, Bildseite zum gebeugten Kapitän }
+//          · BRUECKEN_VARIANTEN [{ id, name }] · RAUM (Maße A) · PROJ_A · TISCH · RING · ALARM · ALARMSTUFEN · STOER ·
+//          GRUPPEN · AMBIENTE · PROJEKTION · PROJEKTOR (aus bausteine.js weitergereicht)
 // REGEL: Raum-Achsen wie Schiff lokal: +Z = Bug, +X = Backbord, +Y oben, Boden y = 0, Augenhöhe 1,7 m.
 //        Lichtanzahl und -typen fest (1 Halbkugel + 4 Punktlichter, ohne Schatten) — Alarm, Störung, Flackern und
 //        Stromausfall ändern nur Farben/Stärken. Je Material EIN Netz (mergeGeometries), Lampen als InstancedMesh →
@@ -26,6 +28,9 @@
 //        Schirm-Dimmen (Stromausfall): die Farbe, die beim Beginn des Dimmens auf dem Material steht, gilt als Grundwert
 //        (auch ein von außen gesetztes 1,15) und wird danach genau wiederhergestellt — Farbe NICHT während eines
 //        Stromausfalls von außen ändern.
+//        Projektion (R30): setzeKarte(tex) mit DERSELBEN CanvasTexture wie posten.technik.lage (UV 0..1, v = 1 oben);
+//        Helligkeit folgt schirmHell und der Treffer-Störung selbst (in aktualisiere) — keine Farbe von außen setzen.
+//        Die Fläche ist Licht: kein Verdecker, kein Hindernis; der Projektor-Kopf steht in verdecker.
 //        Beide Varianten: gleiche Rückgabe, gleicher Tisch, gleiches Hufeisen, gleicher Ring (bausteine.js) — nur Hülle,
 //        Licht-Orte und Möbel unterscheiden sich. Unbekannte Variante → 'a'.
 // WARUM Leuchtgruppen (R27, Nutzer: „nicht immer alle Effekte gleichzeitig“): 5 Gruppen (3 Hängeleuchten mit je
@@ -40,13 +45,17 @@
 //        Schein haben, Schirme (Farbe 1,0) gar keinen, sonst wird Schrift unlesbar.
 import * as THREE from 'three';
 import {
-  werkstatt, baueHufeisen, baueLagetisch, baueUebersicht, baueAmbiente, schnittstelle, umgebungFuer, rundeVerdecker,
-  tischVerdecker, M, mal, V, TISCH,
+  werkstatt, baueHufeisen, baueLagetisch, baueUebersicht, baueAmbiente, baueProjektion, kapitaenAugen, schnittstelle,
+  umgebungFuer, rundeVerdecker, tischVerdecker, M, mal, V, TISCH,
 } from './bausteine.js';
 import { erstelleRaumB } from './raum_b.js';
 
-export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE } from './bausteine.js';
+export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR } from './bausteine.js';
 export const RAUM = { hx: 6, hz: 5, decke: 4.8, auge: 1.7, spanten: [-3.7, -1.25, 1.2, 3.65], traeger: [-3.7, -1.25, 1.2] };
+/** R30 Schadens-Projektion in A: Flächenmitte (Raum), Breite (m), Projektor-Linse vor/über/seitlich (baueProjektion).
+ *  WARUM Bug-Backbord-Ecke über der Waffenstation: vom Kapitän 27°–57° links der Mitte, die Übersicht reicht bis 22° →
+ *  nichts überdeckt sich; Oberkante 3,69 m unter der Kabelpritsche (3,735 m), Unterkante 1,91 m über den Köpfen. */
+export const PROJ_A = { mitte: [4.2, 2.8, 3.15], breite: 3.3, vor: 1.2, ueber: 0.1, seit: -0.4 };
 /** Wählbare Varianten (Umschalter der Projektleitung, Schnittstelle G R28). */
 export const BRUECKEN_VARIANTEN = [{ id: 'a', name: 'Hufeisen' }, { id: 'b', name: 'Gefechtsstand' }];
 
@@ -201,6 +210,9 @@ function erstelleRaumA({ renderer, zufall }) {
   // ---------- Übersichtsschirm über dem Navigator (zum Kapitän geneigt) ----------
   const { uebersicht, ueM, UE } = baueUebersicht(W, { tz: TZ, rFront: huf.rFront, decke: DECKE, strebeZ: HZ, funken });
 
+  // ---------- R30 Schadens-Projektion (Bug-Backbord-Ecke über/hinter der Waffenstation) ----------
+  const proj = baueProjektion(W, { mitte: V(...PROJ_A.mitte), auge: kapitaenAugen(TZ).kapAuge, breite: PROJ_A.breite, vor: PROJ_A.vor, ueber: PROJ_A.ueber, seit: PROJ_A.seit, deckeBei: () => DECKE, karte: T.schaden });
+
   // ---------- Netze bauen ----------
   const { netze, lampen, lampenF, blinkIdx } = W.baueNetze(szene);
   const schirme = { navigator: nav.mesh, waffen: waf.mesh, technik: tec.mesh, kapitaen: kap.kapSchirm };
@@ -209,7 +221,8 @@ function erstelleRaumA({ renderer, zufall }) {
   for (const [k, s] of Object.entries(lageSchirme)) { s.name = 'lage:' + k; szene.add(s); }
   for (const r of nav.regler) { szene.add(r.mesh); r.setze(0); } // R29: Drehregler unter der Fluglage (eigene Meshes, drehbar)
   szene.add(uebersicht);
-  for (const s of [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht]) s.updateMatrixWorld(true);
+  szene.add(proj.mesh); // R30: Projektion (EIN Mesh, Geometrie schon in Raumlage)
+  for (const s of [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht, proj.mesh]) s.updateMatrixWorld(true);
 
   // ---------- Hüllen + Verdecker (R27: Hover/Klick vom Tisch, Sichtprüfung der DOM-Tafeln) ----------
   // Hüllen enthalten ihre Schirme sicher (expandByObject); Kapitänspult: Boden bis Oberkante, Breite 0,8 m.
@@ -228,6 +241,7 @@ function erstelleRaumA({ renderer, zufall }) {
     verdecker.push(new THREE.Box3(V(s > 0 ? 4.2 : -HX, 0, -HZ), V(s > 0 ? HX : -4.2, 2.1, -HZ + 0.6)));                   // Spinde
   }
   verdecker.push(weltBox(ueM, -UE.b / 2 - 0.07, UE.b / 2 + 0.07, -UE.h / 2 - 0.07, UE.h / 2 + 0.07, -0.14, 0.01));      // großer Schirm
+  verdecker.push(proj.gehaeuse); funken.push(proj.funke); // R30: Projektor (die Fläche selbst ist Licht → kein Verdecker)
   rundeVerdecker(verdecker);
 
   // ---------- Licht (feste Anzahl) ----------
@@ -244,7 +258,7 @@ function erstelleRaumA({ renderer, zufall }) {
 
   return schnittstelle({
     szene, W, netze, lampen, hufeisen: huf, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente, umgebung, tz: TZ,
-    variante: 'a', decke: DECKE,
+    variante: 'a', decke: DECKE, projektion: proj,
     grenze: { minX: -HX + 0.3, maxX: HX - 0.3, minZ: -HZ + 0.3, maxZ: HZ - 0.3 },
     eingang: { pos: new THREE.Vector3(0, RAUM.auge, -HZ + 0.8), blick: new THREE.Vector3(0, 2.0, TZ + 2.0) },
   });
