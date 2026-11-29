@@ -26,6 +26,11 @@
 //      in 880:480, Normale = Geometrie, lesbar vom Kapitän (gebeugt/Stand) + Ring + Eingang (Vorderseite, Proben frei),
 //      nie über der Übersicht, keine Sichtlinie zu Übersicht/Pult-/Lageschirmen durch Fläche oder Kegel, Hüllen frei,
 //      Kegel frei, Projektor-Kopf ohne fremde Geometrie, Uniforms ≤ 1, folgt schirmHell/Störung, genau 1 Draw-Call.
+//   R31 (E-R31-1): 15) Drehsirene — an/aus (Uniform, Heck-Licht rot auf der Bahn im Takt der Phase, ~1 U/s, danach
+//      exakt zurück), Kuppel deckend rot, Ausgabe ≤ 1, Notstrom (Stromausfall/Flackern), HDR in Rot; Pendelleuchten —
+//      Stoß (Richtung, Spitze 8–15°, nach 8 s < 10 %), Licht folgt, Neigung lenkt aus (+ = +X) und kehrt zurück, Deckel
+//      15°, kein Anschlag bei 15° in 24 Richtungen, verdecken Übersicht/Projektion nicht; 600 Bilder ohne neue Objekte;
+//      Draw-Calls vorher → nachher.
 //   Jede Gegenprobe füttert die Prüfung mit absichtlich falschen Daten und MUSS anschlagen.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“ je Variante; Exit-Code 1 bei FEHLER.
 //   `node tests/bruecke.mjs` = Vergleich + beide Varianten (je ein Kindprozess) · `node tests/bruecke.mjs b` = nur B ·
@@ -168,7 +173,7 @@ zeile('Dreiecke (Instanzen mitgezählt)', '≤ 60 000', z0.dreiecke, z0.dreiecke
 zeile('Bauzeit erstelleBruecke (node, ohne Umgebung)', '< 1500 ms', bauMs.toFixed(0) + ' ms', bauMs < 1500, false);
 zeile('Lichter', '1 Halbkugel + 4 Punkt, ohne Schatten', z0.lichter,
   z0.lichter === 'HemisphereLight,PointLight,PointLight,PointLight,PointLight');
-let instanzen = 0; B.szene.traverse((o) => { if (o.isInstancedMesh) instanzen += o.count; });
+const instanzen = B.szene.getObjectByName('raum:lampen')?.count ?? 0; // R31: nur Status-Lampen (Pendelleuchten sind keine Kleinteile)
 zeile('Kleinteile (Bedienelemente + Lampen)', '< 60 (R24: 571)', `${B.kleinteile} (davon Lampen-Instanzen ${instanzen})`, B.kleinteile < 60 && B.kleinteile >= instanzen);
 const hellSchirm = [...schirmMats].map((m) => Math.max(m.color.r, m.color.g, m.color.b));
 zeile('Schirmfarbe (Bloom-Schwelle 1,1)', '≤ 1,0', Math.max(...hellSchirm).toFixed(2), Math.max(...hellSchirm) <= 1.0);
@@ -857,6 +862,197 @@ zeile('Funken ≥ 8 / Rauch ≥ 4, je ≤ 3 cm über einer Fläche', 'alle', `${
   B.funken.length >= 8 && B.rauch.length >= 4 && !fehlAnker.length);
 const schwebt = aufFlaeche({ pos: new THREE.Vector3(L.mitte.x, 2.5, L.mitte.z), normal: new THREE.Vector3(0, -1, 0) });
 zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', isFinite(schwebt) ? schwebt.toFixed(2) : 'kein Treffer', !(schwebt <= 0.03));
+
+// ---------------- 15) R31 (E-R31-1): Drehsirene + Pendelleuchten ----------------
+{
+  const LS = B.leuchten, SI = B.sirenen, PD = M.PENDEL, SZ = M.SIRENE, GRAD = Math.PI / 180;
+  const heck = B.lichter[4]; // geliehenes Licht = Heck-Hängeleuchte (Gruppe 2)
+  const nL = LS?.gehaeuse?.count ?? 0;
+  const fFehl = [];
+  for (const k of ['sirene', 'schwinge', 'setzeNeigung']) if (typeof B[k] !== 'function') fFehl.push(k + ' keine Funktion');
+  if (!LS?.gehaeuse?.isInstancedMesh || !LS?.flaeche?.isInstancedMesh || nL !== 3 || LS.flaeche.count !== 3) fFehl.push('leuchten: 2 InstancedMesh × 3');
+  const sm = SI?.mesh?.material;
+  if (!sm?.isShaderMaterial || sm.blending !== THREE.AdditiveBlending || sm.depthWrite || !SI.zentren?.length || SI.zentren.length > 2) fFehl.push('sirenen.mesh: ShaderMaterial additiv, ohne Tiefe, 1–2 Sirenen');
+  if (SI?.licht !== heck || !heck?.isPointLight) fFehl.push('sirenen.licht ≠ Heck-Punktlicht');
+  if (!SI.gehaeuse?.every((b) => B.verdecker.includes(b))) fFehl.push('Sirenen-Gehäuse nicht in verdecker');
+  const meshe = []; B.szene.traverse((o) => { if (/^sirene:/.test(o.name)) meshe.push(o.name); if (/^leuchten:/.test(o.name)) meshe.push(o.name); });
+  const DC_VOR = { a: 33, b: 34 }[VARIANTE];
+  const zR = zaehle();
+  zeile('R31: Form — sirene/schwinge/setzeNeigung · leuchten 2 × InstancedMesh (3) · Sirenen-Licht additiv · Gehäuse in verdecker', 'vollständig',
+    (fFehl.length ? fFehl.join('; ') : 'ok') + ` · ${SI.zentren.length} Sirenen · Netze ${meshe.join(', ')}`, !fFehl.length);
+  zeile('R31: Draw-Calls vorher → nachher (Sirenen = 1 Licht-Mesh, Leuchten = 2 Instanz-Netze statt Leuchtgruppen-Netzen)', '≤ vorher + 3',
+    `${DC_VOR} → ${zR.dc}`, zR.dc <= DC_VOR + 3 && meshe.filter((n) => n.startsWith('sirene:')).length === 1);
+
+  // Ruhe: grün, Leuchten in Ruhe, Sirene aus
+  B.sirene(false); B.setzeNeigung(0); B.setzeAlarm('gruen'); schritt(300);
+  const ruhePos = heck.position.clone(), ruheFarbe = heck.color.clone(), ruheI = heck.intensity;
+  const objVor = zaehle();
+  const u = sm.uniforms;
+  // Gegenprobe: ohne Aufruf 1 s → aus, Licht bleibt
+  schritt(60);
+  const gegenAus = u.an.value === 0 && heck.position.distanceTo(ruhePos) < 1e-9 && Math.abs(heck.intensity - ruheI) < 1e-9;
+  // Kuppel deckend rot: waagrechter Strahl auf Reflektorhöhe trifft zuerst die Kuppel (raum:griffRot) im Abstand ≈ r
+  const kuppel = SI.zentren.map((c) => {
+    const d = new THREE.Vector3(Math.cos(22.5 * GRAD), 0, Math.sin(22.5 * GRAD));
+    ray.set(c.clone().addScaledVector(d, 0.5), d.clone().negate()); ray.near = 0; ray.far = 0.5;
+    const t = ray.intersectObjects(ziele, false)[0];
+    return t ? `${t.object.name.replace('raum:', '')} ${(0.5 - t.distance).toFixed(3)}` : 'nichts';
+  });
+  const kuppelOk = kuppel.every((k) => k.startsWith('griffRot') && Math.abs(+k.split(' ')[1] - SZ.r) < 0.01);
+  // An: nach 0,5 s voll, Licht rot auf der Bahn, kreist ~1/s im Takt der Phase
+  B.sirene(true); schritt(45);
+  const mitte = SI.zentren.reduce((a, c) => a.add(c), new THREE.Vector3()).divideScalar(SI.zentren.length); mitte.y -= SZ.lichtTiefer;
+  const anA = SI.an, uAn = u.an.value, rotAn = heck.color.r > 10 * heck.color.g && heck.intensity >= SZ.licht * 0.99;
+  // Im Takt: x = R·cos φ (nie begrenzt), z = −R·sin φ bzw. an der Raumgrenze zum Bug hin gekappt (Variante A: Bugwand)
+  let weg = 0, phAlt = null, gleich = 0, gekappt = 0, bahnMax = 0;
+  for (let i = 0; i < 60; i++) {
+    schritt();
+    const ph = SI.phase, dx = heck.position.x - mitte.x, dz = heck.position.z - mitte.z, zSoll = -SZ.lichtR * Math.sin(ph);
+    if (phAlt !== null) { let d = ph - phAlt; if (d < -Math.PI) d += 2 * Math.PI; weg += d; }
+    phAlt = ph;
+    bahnMax = Math.max(bahnMax, Math.hypot(dx, dz));
+    const xOk = Math.abs(dx - SZ.lichtR * Math.cos(ph)) < 1e-4, zFrei = Math.abs(dz - zSoll) < 1e-4, zKapp = dz < zSoll - 1e-4 && zSoll > 0;
+    if (xOk && (zFrei || zKapp)) gleich++;
+    if (zKapp) gekappt++;
+  }
+  const umdrehungen = weg / (2 * Math.PI) * 60 / 59;
+  zeile('R31: sirene(true) — nach 0,75 s an · Licht rot · kreist um die Sirenen-Mitte im Takt der Finger (Phase)', 'an 1 · r > 10 g · 0,95–1,05 U/s · Bahn ≤ ' + SZ.lichtR + ' m · 60/60',
+    `an ${anA.toFixed(3)} (Uniform ${uAn.toFixed(3)}) · rgb ${heck.color.toArray().map((x) => x.toFixed(2)).join('/')} I ${heck.intensity.toFixed(1)} · ${umdrehungen.toFixed(3)} U/s · Bahn ≤ ${bahnMax.toFixed(2)} m · im Takt ${gleich}/60 (davon an der Wand gekappt ${gekappt})`,
+    anA === 1 && Math.abs(uAn - anA) < 1e-9 && rotAn && umdrehungen > 0.95 && umdrehungen < 1.05 && bahnMax <= SZ.lichtR + 1e-6 && gleich === 60);
+  // Kuppel/Finger-Werte (Shader-Ausgabe ≤ 1) — an: glüht, aus: 0
+  const kMax = Math.max(...SZ.farbe) * (SZ.grund + SZ.kuppel), sMax = Math.max(...SZ.farbe) * SZ.strahl;
+  // Notstrom: Stromausfall + Flackern der Heck-Gruppe ändern Sirene und Sirenenlicht nicht
+  B.stromausfall(1.2); B.flackern(1, 1, 'heck'); schritt(30);
+  const notI = heck.intensity, notAn = SI.an, seitI = B.lichter[2].intensity / ruheG.hi[0];
+  schritt(150);
+  // Alarm Rot + Sirene: HDR, Lichtzahl
+  B.setzeAlarm('rot'); schritt(120); pruefeHdr('Sirene+Rot');
+  const lichtZahl = zaehle().lichter;
+  zeile('R31: Sirene auf Notstrom — Stromausfall + Heck-Flackern: Sirene an, Licht voll, Rest dunkel · Rot: HDR ≤ 30, Lichter fest', 'an 1 · I ≥ 0,99·' + SZ.licht + ' · Backbord ≤ 5 % · 1+4',
+    `an ${notAn.toFixed(2)} · I ${notI.toFixed(1)} · Backbord ${(seitI * 100).toFixed(1)} % · ${lichtZahl}`,
+    notAn >= 0.999 && notI >= SZ.licht * 0.99 && seitI <= 0.05 && lichtZahl === objVor.lichter);
+  // Aus: nach 0,5 s wieder Heck-Leuchte (Ort, Farbe, Stärke wie vorher)
+  B.setzeAlarm('gruen'); schritt(240); B.sirene(false); schritt(45);
+  const ausOk = SI.an === 0 && u.an.value === 0 && heck.position.distanceTo(ruhePos) < 1e-6 && Math.abs(heck.color.r - ruheFarbe.r) < 1e-4 && Math.abs(heck.color.g - ruheFarbe.g) < 1e-4 && Math.abs(heck.intensity / ruheI - 1) < 0.005;
+  zeile('R31: sirene(false) — nach 0,75 s aus, Heck-Licht zurück (Ort/Farbe/Stärke) · Kuppel deckend rot (Strahl trifft griffRot bei r) · Ausgabe ≤ 1 · Gegenprobe ohne Aufruf aus', 'alle',
+    `an ${SI.an} · Ort ±${heck.position.distanceTo(ruhePos).toExponential(1)} m · I ${(heck.intensity / ruheI * 100).toFixed(1)} % · Kuppel ${kuppel.join(' / ')} · max Kuppel ${kMax.toFixed(2)} Finger ${sMax.toFixed(2)} · Gegenprobe ${gegenAus ? 'aus' : 'AN'}`,
+    ausOk && kuppelOk && kMax <= 1 && sMax <= 1 && gegenAus);
+
+  // ---- Pendel: Stoß ----
+  const pivot = LS.drehpunkte, lichtAb = (i) => B.lichter[2 + i].position.distanceTo(pivot[i]);
+  const lRuhe = [0, 1, 2].map((i) => B.lichter[2 + i].position.clone()), lAbRuhe = [0, 1, 2].map(lichtAb);
+  const mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), w = [0, 0];
+  const ruheAus = LS.ausschlag();
+  B.schwinge(1, 1, 0);
+  let spitze = 0, spaet = 0, richtungOk = true, lichtWeg = 0, lichtFest = 0, gleichM = true, phasen = 0;
+  for (let i = 1; i <= 9 * 60; i++) {
+    schritt(); const a = LS.ausschlag();
+    if (i <= 120) spitze = Math.max(spitze, a);
+    if (i >= 8 * 60) spaet = Math.max(spaet, a);
+    if (i === 15) for (let k = 0; k < nL; k++) { LS.winkel(k, w); if (!(w[0] > 0 && Math.abs(w[1]) < w[0])) richtungOk = false; }
+    if (i === 24) for (let k = 0; k < nL; k++) {
+      lichtWeg = Math.max(lichtWeg, B.lichter[2 + k].position.distanceTo(lRuhe[k])); lichtFest = Math.max(lichtFest, Math.abs(lichtAb(k) - lAbRuhe[k]));
+      LS.gehaeuse.getMatrixAt(k, mA); LS.flaeche.getMatrixAt(k, mB); if (!mA.equals(mB)) gleichM = false;
+    }
+    if (i === 180) { const xs = [0, 1, 2].map((k) => LS.winkel(k, [0, 0])[0]); phasen = Math.max(...xs) - Math.min(...xs); }
+  }
+  zeile('R31: schwinge(1, +X) — Ausschlag zuerst nach +X, Spitze 8–15°, nach 8 s < 10 % · Licht folgt der Leuchte (Abstand zum Gelenk fest) · Gehäuse = Fläche', 'alle',
+    `Ruhe ${(ruheAus / GRAD).toFixed(2)}° · Spitze ${(spitze / GRAD).toFixed(1)}° · 8–9 s ${(spaet / GRAD).toFixed(2)}° (${(spaet / spitze * 100).toFixed(1)} %) · Richtung ${richtungOk ? '+X' : 'FALSCH'} · Licht ${lichtWeg.toFixed(2)} m bewegt, Abstand ±${lichtFest.toExponential(1)} · Phasen-Spreizung nach 3 s ${(phasen / GRAD).toFixed(1)}°`,
+    ruheAus < 1e-9 && spitze >= 8 * GRAD && spitze <= PD.max + 1e-9 && spaet < 0.1 * spitze && richtungOk && lichtWeg >= 0.1 && lichtFest < 1e-5 && gleichM);
+  // Richtung −Z und zufällig
+  B.schwinge(0.6, 0, -1); schritt(15);
+  let zOk = true; for (let k = 0; k < nL; k++) { LS.winkel(k, w); if (!(w[1] < 0 && Math.abs(w[0]) < -w[1])) zOk = false; }
+  schritt(600);
+  const zufR = []; for (let j = 0; j < 4; j++) { B.schwinge(0.5); schritt(15); LS.winkel(0, w); zufR.push(Math.atan2(w[1], w[0]) / GRAD); schritt(600); }
+  const vorNull = LS.ausschlag(), nullStoss = B.schwinge(0); schritt(1); const nullAus = Math.abs(LS.ausschlag() - vorNull);
+  zeile('R31: schwinge(0,6, 0, −1) → −Z · ohne Richtung zufällig · schwinge(0) wirkungslos', '−Z · ≥ 2 Richtungen · 0',
+    `${zOk ? '−Z' : 'FALSCH'} · ${zufR.map((r) => r.toFixed(0) + '°').join(' ')} · ${nullStoss} (Δ ${(nullAus / GRAD).toFixed(4)}°)`,
+    zOk && new Set(zufR.map((r) => Math.round(r / 30))).size >= 2 && nullStoss === 0 && nullAus < 0.002 * GRAD);
+
+  // ---- Pendel: Neigung ----
+  B.setzeNeigung(10 * GRAD);
+  let neigSpitze = 0; for (let i = 0; i < 90; i++) { schritt(); neigSpitze = Math.max(neigSpitze, LS.ausschlag()); }
+  schritt(8 * 60 - 90);
+  const neig = [0, 1, 2].map((k) => LS.winkel(k, [0, 0]));
+  B.setzeNeigung(0); schritt(8 * 60);
+  const zurueck = LS.ausschlag();
+  B.setzeNeigung(-6 * GRAD); schritt(8 * 60); const neigMinus = LS.winkel(0, [0, 0])[0]; B.setzeNeigung(0); schritt(8 * 60);
+  zeile('R31: setzeNeigung(+10°, Backbord tiefer) → Leuchten pendeln nach und hängen nach +X (10° ± 0,5) · −6° → −X · Neigung 0 → zurück < 0,5°', 'alle',
+    `Spitze ${(neigSpitze / GRAD).toFixed(1)}° · nach 8 s ${neig.map(([x, z]) => (x / GRAD).toFixed(2) + '/' + (z / GRAD).toFixed(2)).join(' · ')}° · −6° → ${(neigMinus / GRAD).toFixed(2)}° · zurück ${(zurueck / GRAD).toFixed(2)}°`,
+    neigSpitze > 10.5 * GRAD && neig.every(([x, z]) => Math.abs(x - 10 * GRAD) < 0.5 * GRAD && Math.abs(z) < 0.1 * GRAD) && Math.abs(neigMinus + 6 * GRAD) < 0.5 * GRAD && zurueck < 0.5 * GRAD);
+
+  // ---- Pendel: Deckel ----
+  B.setzeNeigung(1); let deckel = 0;
+  for (let i = 0; i < 180; i++) { if (i % 20 === 0) B.schwinge(1, 1, 0.3); schritt(); deckel = Math.max(deckel, LS.ausschlag()); }
+  B.setzeNeigung(0); schritt(12 * 60);
+  zeile('R31: Maximalausschlag gedeckelt (Neigung 1 rad + 9 Stöße in 3 s)', '≤ ' + (PD.max / GRAD).toFixed(0) + '°', (deckel / GRAD).toFixed(2) + '°', deckel <= PD.max + 1e-9 && deckel > PD.max - 0.01);
+
+  // ---- Pendel: Anschlag bei Maximalausschlag (24 Richtungen) ----
+  const eigene = new Set([LS.gehaeuse, LS.flaeche]), fremd = ziele.filter((o) => !eigene.has(o));
+  const kb = LS.koerper.clone().expandByScalar(0.02);
+  const kantenTreffer = (i, mat, liste = fremd) => {
+    const c = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => new THREE.Vector3(k & 1 ? kb.max.x : kb.min.x, k & 2 ? kb.max.y : kb.min.y, k & 4 ? kb.max.z : kb.min.z).applyMatrix4(mat));
+    const kanten = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7], [0, 7], [1, 6], [2, 5], [3, 4]];
+    const st = new THREE.Vector3(0, -0.07, 0).applyMatrix4(mat), sk = new THREE.Vector3(0, kb.max.y, 0).applyMatrix4(mat);
+    const tr = [];
+    for (const [p, q] of [...kanten.map(([a, b]) => [c[a], c[b]]), [st, sk]]) {
+      const r = q.clone().sub(p), d = r.length(); ray.set(p, r.normalize()); ray.near = 0; ray.far = d;
+      const t = ray.intersectObjects(liste, false)[0]; if (t) tr.push(t.object.name);
+    }
+    return tr;
+  };
+  const anschlag = [], m = new THREE.Matrix4();
+  let lichtProj = Infinity;
+  const kopf = B.projektion.projektor.huelle;
+  for (let j = 0; j < 24; j++) {
+    const b = j * 15 * GRAD;
+    for (let k = 0; k < nL; k++) LS.stelle(k, PD.max * Math.cos(b), PD.max * Math.sin(b));
+    B.aktualisiere(tZeit, 0);
+    for (let k = 0; k < nL; k++) {
+      LS.gehaeuse.getMatrixAt(k, m);
+      for (const n of kantenTreffer(k, m)) anschlag.push(`L${k}@${j * 15}°:${n.replace('raum:', '')}`);
+      lichtProj = Math.min(lichtProj, kopf.distanceToPoint(B.lichter[2 + k].position));
+    }
+  }
+  // Gegenprobe: Leuchte 0,95 m höher (Körper steckt in der Decke) MUSS anschlagen
+  for (let k = 0; k < nL; k++) LS.stelle(k, 0, 0);
+  B.aktualisiere(tZeit, 0);
+  LS.gehaeuse.getMatrixAt(0, m); m.premultiply(new THREE.Matrix4().makeTranslation(0, 0.95, 0));
+  const gegenAn = kantenTreffer(0, m);
+  zeile('R31: Leuchten bei 15° in 24 Richtungen frei — Körper (+2 cm, 16 Kanten) + Abhängung treffen nichts (Projektion, Übersicht, Rohre …) · Gegenprobe 0,95 m höher', '0 · Treffer',
+    `${anschlag.length ? anschlag.slice(0, 6).join(', ') + ' (' + anschlag.length + ')' : '0'} · Gegenprobe ${gegenAn.length ? [...new Set(gegenAn)].join(',') : 'NICHT erkannt'} · Licht ↔ Projektor-Kopf ≥ ${lichtProj.toFixed(2)} m`,
+    !anschlag.length && gegenAn.length > 0);
+  // Sicht: alle Leuchten gleichzeitig bei 15° (8 Richtungen) verdecken Übersicht (Mitte + Ecken) und Projektion
+  // (Mitte + Ecken) vom Kapitän (gebeugt, Draufsicht) und vom Eingang nicht
+  const pj = B.projektion.mesh.geometry.attributes.position, pjPunkte = [0, 1, 2, 5].map((i) => new THREE.Vector3().fromBufferAttribute(pj, i).lerp(B.projektion.mitte, 0.03)).concat([B.projektion.mitte]);
+  const sZiele = [...Object.values(uPunkte), ...pjPunkte];
+  const zu = [];
+  for (let j = 0; j < 8; j++) {
+    const b = j * 45 * GRAD;
+    for (let k = 0; k < nL; k++) LS.stelle(k, PD.max * Math.cos(b), PD.max * Math.sin(b));
+    B.aktualisiere(tZeit, 0);
+    for (const [an, a] of Object.entries(auge)) for (const p of sZiele) {
+      const r = p.clone().sub(a), d = r.length(); ray.set(a, r.normalize()); ray.near = 0; ray.far = d;
+      if (ray.intersectObjects([LS.gehaeuse, LS.flaeche], false)[0]) zu.push(an + '@' + j * 45 + '°');
+    }
+  }
+  for (let k = 0; k < nL; k++) LS.stelle(k, 0, 0);
+  B.aktualisiere(tZeit, 0);
+  zeile('R31: schwingende Leuchten (15°, 8 Richtungen) verdecken Übersicht + Projektion nicht (Kapitän gebeugt/Draufsicht, Eingang)', '0',
+    zu.length ? zu.slice(0, 6).join(', ') + ' (' + zu.length + ')' : `0 von ${8 * 3 * sZiele.length} Linien`, !zu.length);
+
+  // ---- Dauerbetrieb: 600 Bilder Sirene + Schwingen + Neigung → keine neuen Objekte ----
+  B.sirene(true);
+  const tD = performance.now();
+  for (let i = 0; i < 600; i++) { if (i % 50 === 0) B.schwinge(0.7, Math.sin(i), Math.cos(i)); if (i % 97 === 0) B.stoerung(0.5); B.setzeNeigung(0.15 * Math.sin(i / 60)); schritt(); }
+  const msD = (performance.now() - tD) / 600;
+  B.sirene(false); B.setzeNeigung(0); schritt(12 * 60);
+  const objNach = zaehle();
+  zeile('R31: 600 Bilder Sirene + Schwingen + Neigung + Störung: Objekte/Lichter/DC gleich · danach Ruhe', `${objVor.objekte} / ${objVor.lichter.split(',').length} / ${objVor.dc} · < 0,5°`,
+    `${objNach.objekte} / ${objNach.lichter.split(',').length} / ${objNach.dc} · ${(LS.ausschlag() / GRAD).toFixed(2)}° · ${msD.toFixed(4)} ms/Bild`,
+    objNach.objekte === objVor.objekte && objNach.lichter === objVor.lichter && objNach.dc === objVor.dc && LS.ausschlag() < 0.5 * GRAD);
+  zeile('R31: Rechenzeit aktualisiere mit Sirene + Pendeln', '< 0,05 ms', msD.toFixed(4) + ' ms', msD < 0.05, false);
+}
 
 // ---------------- Ausgabe ----------------
 console.log('\nKoordinaten: ' + POSTEN.map((p) => `${p} stand ${f2(B.posten[p].stand)} blick ${f2(B.posten[p].blick)}`).join(' | ')

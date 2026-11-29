@@ -4,6 +4,8 @@
 // LIEFERT: werkstatt() → W (Sammler + Fabriken) · baueHufeisen(W, { tz, funken }) · baueLagetisch(W, { tz }) ·
 //          baueUebersicht(W, { tz, rFront, decke, strebeZ, funken }) · baueAmbiente({ … }) · schnittstelle({ … }) ·
 //          baueProjektion(W, { mitte, auge, breite, deckeBei, vor, ueber, seit, karte }) (R30) · kapitaenAugen(tz) ·
+//          R31: bauePendel(W, szene, { … }) + pendelSteuerung(P, { … }) · baueSirenen(W, szene, { orte, deckeBei }) +
+//          sirenenOrte(uebersicht, UE) + sirenenSteuerung(S, { licht, grenze }) · PENDEL · SIRENE ·
 //          Konstanten TISCH · RING · HUFEISEN · ALARM · ALARMSTUFEN · STOER · GRUPPEN · AMBIENTE · KNOPF (R29) ·
 //          PROJEKTION · PROJEKTOR (R30) ·
 //          Helfer M, mal, streu
@@ -168,6 +170,7 @@ export function werkstatt() {
 
   // ---------- Sammler: Teile je Material ----------
   const teile = {};
+  let ziel = teile;
   const dazu = (art, geo, m) => {
     let g = geo.index ? geo.toNonIndexed() : geo;
     if (g !== geo) geo.dispose();
@@ -175,9 +178,12 @@ export function werkstatt() {
     g.clearGroups();
     if (m) g.applyMatrix4(m);
     if (WELT_UV[art]) weltUV(g, WELT_UV[art]);
-    (teile[art] ??= []).push(g);
+    (ziel[art] ??= []).push(g);
     return g;
   };
+  /** R31: Teile, die bau() anlegt, NICHT in die Raumnetze, sondern zurück als { art: [Geometrie] } (bewegliche Teile,
+   *  z. B. Pendelleuchten als InstancedMesh). WARUM über dieselben Fabriken: gleiche Welt-UV/Materialarten wie der Raum. */
+  const abseits = (bau) => { const alt = ziel, eigen = {}; ziel = eigen; try { bau(); } finally { ziel = alt; } return eigen; };
   const kasten = (art, w, h, d, m) => dazu(art, new THREE.BoxGeometry(w, h, d), m);
   const zylinder = (art, r, h, m, seg = 16) => dazu(art, new THREE.CylinderGeometry(r, r, h, seg), m);
   /** Zylinder zwischen zwei Punkten. */
@@ -438,7 +444,7 @@ export function werkstatt() {
   };
 
   return {
-    T, MAT, KACHEL, dazu, kasten, zylinder, rohr, ebene, profilKoerper, grundriss, inM, V, lampe, statusReihe,
+    T, MAT, KACHEL, dazu, abseits, kasten, zylinder, rohr, ebene, profilKoerper, grundriss, inM, V, lampe, statusReihe,
     steuerhorn, hebel, drehknopf, feuerschalter, schluessel, zielkugel, pilz,
     hindernisse, rund3, kaesten, weltBox, schirmfeld, schirmMat, feldM, platteM, station, baueNetze, zahl,
   };
@@ -682,6 +688,267 @@ export function baueProjektion(W, { mitte, auge, breite, deckeBei, vor = 0.9, ue
   };
 }
 
+/** R31 Pendelleuchten (Nutzer: „Lichter an der Decke schwingen lassen, wenn es Einschläge gibt, genauso wenn sich das
+ *  Schiff durch Drehung neigt“): gedämpftes Kugelpendel je Leuchte um den Deckenpunkt. g (m/s²) → Eigenfrequenz √(g/L);
+ *  max = größter Ausschlag (rad) — WARUM 15°: bei 0,85–1,0 m Abhängung wandert die Leuchte ≤ 0,26 m, so bleibt sie frei
+ *  von Projektor, Übersicht, Rohren (Prüfung in tests/bruecke.mjs); tau = Abklingzeit der Amplitude (s, e^−t/τ: nach 4 s
+ *  13 %, nach 8 s 2 %); stoss = Ausschlag (rad) bei schwinge(1); streu = Abweichung der Eigenfrequenz je Leuchte
+ *  (→ verschiedene Phasen); schritt = Teilschritt der Integration (s). */
+export const PENDEL = { g: 9.81, max: 15 * Math.PI / 180, tau: 2.0, stoss: 11 * Math.PI / 180, streu: 0.08, schritt: 1 / 120 };
+
+/**
+ * R31 Pendelleuchten bauen: bau() legt EINE Leuchte über die Werkstatt-Fabriken an, Drehpunkt (Decke) im Ursprung,
+ * hängend nach −Y; nur Arten 'spanten' (Gehäuse, Abhängung) und 'lampe*' (Leuchtfläche). Jede Leuchte = Instanz an
+ * orte[i] = [x, z, gier] mit Drehpunkt (x, deckeBei(x, z), z). koerperOben = lokale Oberkante des Leuchtenkörpers (ohne
+ * Abhängung; für die Anschlag-Prüfung), licht = Ort des Punktlichts im Leuchten-Rahmen (auf der Achse).
+ * → { gehaeuse (InstancedMesh, MAT.spanten), flaeche (InstancedMesh, Farbe je Instanz), drehpunkte, gier, laenge,
+ *     licht, koerper (Box3 lokal), anzahl }
+ * WARUM InstancedMesh statt in den Raumnetzen: die Netze sind fest verschmolzen; zwei Instanz-Netze bewegen alle
+ * Leuchten mit 2 Draw-Calls (Variante A spart dafür die drei Leuchtgruppen-Netze, die nur Hängeleuchten enthielten).
+ */
+export function bauePendel(W, szene, { orte, deckeBei, bau, licht, koerperOben }) {
+  const teile = W.abseits(bau);
+  const gehT = [], flT = [];
+  for (const [art, liste] of Object.entries(teile)) (art.startsWith('lampe') ? flT : gehT).push(...liste);
+  const gehGeo = mergeGeometries(gehT, false), flGeo = mergeGeometries(flT, false);
+  for (const g of [...gehT, ...flT]) g.dispose();
+  gehGeo.computeBoundingSphere(); gehGeo.computeBoundingBox(); flGeo.computeBoundingSphere(); flGeo.computeBoundingBox();
+  // Leuchtenkörper (ohne Abhängung) als lokale Box: alle Ecken unterhalb koerperOben
+  const koerper = new THREE.Box3(), p = new THREE.Vector3();
+  for (const g of [gehGeo, flGeo]) { const a = g.attributes.position; for (let i = 0; i < a.count; i++) { p.fromBufferAttribute(a, i); if (p.y <= koerperOben + 1e-4) koerper.expandByPoint(p); } }
+  const n = orte.length;
+  const drehpunkte = orte.map(([x, z]) => V(x, deckeBei(x, z), z));
+  const gier = orte.map(([, , g = 0]) => new THREE.Quaternion().setFromAxisAngle(_Y, g));
+  for (const d of drehpunkte) { W.kasten('rahmen', 0.16, 0.03, 0.16, M(d.x, d.y - 0.015, d.z)); W.zylinder('rahmen', 0.04, 0.05, M(d.x, d.y - 0.04, d.z), 12); } // Deckengelenk
+  const gehaeuse = new THREE.InstancedMesh(gehGeo, W.MAT.spanten, n);
+  const flaeche = new THREE.InstancedMesh(flGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), n);
+  const m = new THREE.Matrix4(), weiss = new THREE.Color(1, 1, 1);
+  for (let i = 0; i < n; i++) { m.compose(drehpunkte[i], gier[i], _s1); gehaeuse.setMatrixAt(i, m); flaeche.setMatrixAt(i, m); flaeche.setColorAt(i, weiss); }
+  // Schwerpunkt-Abstand ≈ Mitte des Körpers → Pendellänge; Hüllkugel um die Reichweite des Ausschlags vergrößert
+  // (WARUM: Raycaster und Sichtbarkeitsprüfung nutzen die Kugel der Ruhelage)
+  const laenge = -(koerper.min.y + koerper.max.y) / 2;
+  for (const im of [gehaeuse, flaeche]) {
+    im.name = im === gehaeuse ? 'leuchten:gehaeuse' : 'leuchten:flaeche';
+    im.matrixAutoUpdate = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.computeBoundingSphere(); im.boundingSphere.radius += -koerper.min.y * Math.sin(PENDEL.max) + 0.1;
+    szene.add(im);
+  }
+  return { gehaeuse, flaeche, drehpunkte, gier, laenge, licht: licht.clone(), koerper, anzahl: n };
+}
+
+/**
+ * R31 Steuerung der Pendelleuchten (E-R31-1): lichter[i] folgt Leuchte i (Ort = Drehpunkt + Drehung · licht), die
+ * Leuchtfläche bekommt je Bild die Farbe ihres Leuchtgruppen-Materials lampeMat[gruppen[i]] (Alarm, Flackern, Strom).
+ * Zustand je Leuchte: Ausschlag ax (zur +X-Seite) und az (zum Bug +Z) in rad + Geschwindigkeiten; Ruhelage ax = Neigung.
+ * → { schwinge(staerke, rx, rz), setzeNeigung(rad), aktualisiere(dt), ausschlag(), winkel(i), stelle(i, ax, az) }
+ */
+export function pendelSteuerung(P, { lichter, lampeMat, gruppen, rnd }) {
+  const n = P.anzahl, max = PENDEL.max, c = 2 / PENDEL.tau; // θ'' = −ω²(θ − θ₀) − c·θ' → Amplitude ∝ e^(−c/2·t) = e^(−t/τ)
+  const ax = new Float64Array(n), az = new Float64Array(n), vx = new Float64Array(n), vz = new Float64Array(n), om2 = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const om = Math.sqrt(PENDEL.g / P.laenge) * (1 + PENDEL.streu * (2 * streu(i * 37 + 11) - 1)); om2[i] = om * om; }
+  let neigung = 0;
+  const qS = new THREE.Quaternion(), q = new THREE.Quaternion(), e = new THREE.Euler(), m = new THREE.Matrix4(), v = new THREE.Vector3();
+  const farben = P.flaeche.instanceColor.array;
+  /** Ausschlag auf max deckeln; die nach außen gerichtete Geschwindigkeit verfällt (WARUM: kein Kleben am Anschlag). */
+  const kappe = (i) => {
+    const a = Math.hypot(ax[i], az[i]);
+    if (a <= max) return;
+    const ux = ax[i] / a, uz = az[i] / a, radial = vx[i] * ux + vz[i] * uz;
+    ax[i] = ux * max; az[i] = uz * max;
+    if (radial > 0) { vx[i] -= radial * ux; vz[i] -= radial * uz; }
+  };
+  /** Treffer-Stoß 0..1: alle Leuchten schlagen zuerst Richtung (rx, rz) aus (Raum-x/z, wird normiert; fehlt/0 →
+   *  zufällig), je Leuchte ±17° und ±15 % gestreut. → wirksame Stärke. */
+  const schwinge = (staerke = 1, rx, rz) => {
+    const s = Math.max(0, Math.min(1, +staerke || 0));
+    if (!s) return 0;
+    let dx = +rx, dz = +rz;
+    const l = Math.hypot(dx, dz);
+    if (!(l > 1e-9)) { const w = rnd() * 2 * Math.PI; dx = Math.cos(w); dz = Math.sin(w); } else { dx /= l; dz /= l; }
+    for (let i = 0; i < n; i++) {
+      const w = (rnd() - 0.5) * 0.6, k = s * PENDEL.stoss * Math.sqrt(om2[i]) * (0.85 + 0.3 * rnd());
+      const cw = Math.cos(w), sw = Math.sin(w);
+      vx[i] += k * (dx * cw - dz * sw); vz[i] += k * (dx * sw + dz * cw);
+    }
+    return s;
+  };
+  /** Rolle des Schiffs (rad, + = Backbord tiefer, wie sim zustand.neigung): Ruhelage = lotrecht in Weltrichtung, also
+   *  ax = rad (die Leuchten hängen zur tieferen Seite), gedeckelt auf ±max. → gesetzte Ruhelage. */
+  const setzeNeigung = (rad = 0) => { neigung = Math.max(-max, Math.min(max, +rad || 0)); return neigung; };
+  const aktualisiere = (dt = 0) => {
+    if (dt > 0) {
+      let rest = Math.min(dt, 0.25);
+      while (rest > 1e-9) {
+        const h = Math.min(PENDEL.schritt, rest); rest -= h;
+        for (let i = 0; i < n; i++) {
+          vx[i] += h * (-om2[i] * (ax[i] - neigung) - c * vx[i]); vz[i] += h * (-om2[i] * az[i] - c * vz[i]);
+          ax[i] += h * vx[i]; az[i] += h * vz[i];
+          kappe(i);
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      // Drehung um +Z um ax lenkt die Hängerichtung (0, −1, 0) nach +X, um +X um −az nach +Z
+      qS.setFromEuler(e.set(-az[i], 0, ax[i], 'XYZ'));
+      q.copy(qS).multiply(P.gier[i]);
+      m.compose(P.drehpunkte[i], q, _s1);
+      P.gehaeuse.setMatrixAt(i, m); P.flaeche.setMatrixAt(i, m);
+      lichter[i].position.copy(v.copy(P.licht).applyQuaternion(qS).add(P.drehpunkte[i]));
+      const f = lampeMat[gruppen[i]].color;
+      farben[i * 3] = f.r; farben[i * 3 + 1] = f.g; farben[i * 3 + 2] = f.b;
+    }
+    P.gehaeuse.instanceMatrix.needsUpdate = true; P.flaeche.instanceMatrix.needsUpdate = true; P.flaeche.instanceColor.needsUpdate = true;
+  };
+  aktualisiere(0);
+  return {
+    schwinge, setzeNeigung, aktualisiere,
+    /** Größter Ausschlag aller Leuchten jetzt (rad, gegen die Raum-Senkrechte). */
+    ausschlag() { let a = 0; for (let i = 0; i < n; i++) a = Math.max(a, Math.hypot(ax[i], az[i])); return a; },
+    /** Ausschlag von Leuchte i → [ax, az] in ziel (rad). */
+    winkel(i, ziel = [0, 0]) { ziel[0] = ax[i]; ziel[1] = az[i]; return ziel; },
+    /** Test/Fehlersuche: Leuchte i auf festen Ausschlag stellen (Geschwindigkeit 0, gedeckelt). */
+    stelle(i, a = 0, b = 0) { ax[i] = a; az[i] = b; vx[i] = 0; vz[i] = 0; kappe(i); },
+  };
+}
+
+/** R31 Drehsirene (Nutzer: „ab einer gewissen Schadensstufe bitte eine Licht-Sirene auslösen, rot, die sich dreht“):
+ *  hz = Umdrehungen/s; r = Kuppelradius (m); farbe linear; Kuppel-Leuchten = grund + kuppel · Reflektor-Fleck (≤ 1);
+ *  strahl = Stärke des Lichtfingers an der Wurzel (zwei gekreuzte Flächen, ≤ 1), laenge (m), halb = halber
+ *  Öffnungswinkel; licht = Stärke des geliehenen Punktlichts (Candela), lichtR = Bahnradius um die Mitte der Sirenen,
+ *  lichtTiefer = Bahn unter der Reflektorhöhe; anlauf = Zeitkonstante beim Ein-/Ausschalten (s, Glühwendel). */
+export const SIRENE = {
+  hz: 1, r: 0.1, farbe: [1.0, 0.06, 0.03], grund: 0.35, kuppel: 0.65, strahl: 0.22, laenge: 2.6, halb: 12 * Math.PI / 180,
+  licht: 14, lichtR: 1.5, lichtTiefer: 0.35, anlauf: 0.12,
+};
+const SIR_VS = /* glsl */ `
+attribute vec3 zentrum; attribute float art;
+uniform float phase;
+varying vec3 vLok; varying float vArt;
+void main() {
+  vArt = art;
+  vec3 l = position - zentrum; vLok = l;
+  // Lichtfinger (art 1) dreht um die senkrechte Achse der Sirene: lokal +X → (cos φ, 0, −sin φ)
+  if (art > 0.5) { float c = cos(phase), s = sin(phase); l = vec3(c * l.x + s * l.z, l.y, -s * l.x + c * l.z); }
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(zentrum + l, 1.0);
+}`;
+// art 0 = Kuppel-Hülle (Reflektor-Fleck läuft um), art 1 = Lichtfinger (vLok ungedreht: x = entlang, yz = quer).
+// Ausgabe ≤ 1 je Fragment, additiv; an = 0 → schwarz (die deckende Kuppel darunter bleibt dunkelrot).
+const SIR_FS = /* glsl */ `
+uniform float an, phase, grund, kuppel, strahl, laenge, tanHalb; uniform vec3 farbe;
+varying vec3 vLok; varying float vArt;
+void main() {
+  float h;
+  if (vArt < 0.5) {
+    vec2 n = vLok.xz; float r = length(n); n = r > 1e-4 ? n / r : vec2(0.0, 1.0);
+    h = grund + kuppel * pow(max(dot(n, vec2(cos(phase), -sin(phase))), 0.0), 6.0);
+  } else {
+    float l = clamp(vLok.x / laenge, 0.0, 1.0);
+    float quer = length(vLok.yz) / max(vLok.x * tanHalb, 1e-3);
+    h = strahl * (1.0 - l) * (1.0 - l) * (1.0 - smoothstep(0.35, 1.0, quer));
+  }
+  gl_FragColor = vec4(min(farbe * (h * an), vec3(1.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** Sirenen-Orte neben der Übersicht: Montageplatte (Oberseite) auf Höhe y, seitlich 0,32 m neben dem Schirmrand, 0,22 m
+ *  hinter der Schirmebene. WARUM dort: vom Kapitän und vom Eingang aus neben dem wichtigsten Bild sichtbar, ohne es zu
+ *  verdecken; dreht der Finger zur Raummitte, liegt er hinter der Schirmfläche (Tiefentest) statt quer über dem Bild. */
+export function sirenenOrte(uebersicht, UE, y = 4.0) {
+  const p0 = uebersicht.position, nrm = V(0, 0, 1).applyQuaternion(uebersicht.quaternion);
+  const yz = y + 0.15, z = p0.z - nrm.y * (yz - p0.y) / nrm.z + 0.22;
+  return [1, -1].map((s) => V(s * (UE.b / 2 + 0.32), y, z));
+}
+
+/**
+ * R31 Drehsirenen bauen: an jedem Ort (Oberseite der Montageplatte) Platte, Rohr zur Decke (hinter der Sirene, +Z),
+ * Sockel, rote Kuppel (deckend, MAT.griffRot) und Schutzkorb — alles in den Raumnetzen (0 Draw-Calls). Dazu EIN
+ * Licht-Mesh (ShaderMaterial, additiv, ohne Tiefe schreiben) für Kuppel-Leuchten + umlaufende Lichtfinger aller Sirenen.
+ * → { mesh, mat, zentren (Reflektor-Mitten), gehaeuse: [Box3] (für verdecker) }
+ * WARUM Licht-Mesh ohne Raycast: Licht ist kein Hindernis (Sichtprüfungen, Klicks) — die Kuppel darunter ist eines.
+ */
+export function baueSirenen(W, szene, { orte, deckeBei }) {
+  const { kasten, zylinder, rohr, dazu } = W;
+  const S = SIRENE, R = S.r, zentren = [], gehaeuse = [];
+  const pos = [], zen = [], art = [];
+  const dazuGeo = (g, c, a) => { const ni = g.index ? g.toNonIndexed() : g; const p = ni.attributes.position; for (let i = 0; i < p.count; i++) { pos.push(p.getX(i) + c.x, p.getY(i) + c.y, p.getZ(i) + c.z); zen.push(c.x, c.y, c.z); art.push(a); } if (ni !== g) ni.dispose(); g.dispose(); };
+  for (const o of orte) {
+    const rohrZ = o.z + 0.18, d = deckeBei(o.x, rohrZ);
+    kasten('rahmen', 0.28, 0.025, 0.36, M(o.x, o.y - 0.0125, o.z + 0.04));                      // Montageplatte
+    rohr('spanten', 0.022, V(o.x, o.y - 0.025, rohrZ), V(o.x, d, rohrZ), 10);                   // Abhängung
+    kasten('rahmen', 0.12, 0.02, 0.12, M(o.x, d - 0.01, rohrZ));
+    for (const s of [1, -1]) rohr('spanten', 0.01, V(o.x + s * 0.12, o.y - 0.02, rohrZ), V(o.x, o.y + 0.3, rohrZ), 6); // Knotenbleche
+    zylinder('rahmen', 0.115, 0.07, M(o.x, o.y + 0.035, o.z), 20);                              // Sockel
+    zylinder('warn', 0.118, 0.014, M(o.x, o.y + 0.075, o.z), 20);                               // Klemmring
+    zylinder('griffRot', R, 0.13, M(o.x, o.y + 0.147, o.z), 20);                               // Kuppel
+    dazu('griffRot', new THREE.SphereGeometry(R, 20, 6, 0, 2 * Math.PI, 0, Math.PI / 2), M(o.x, o.y + 0.212, o.z));
+    for (let k = 0; k < 4; k++) {                                                                // Schutzkorb
+      const a = Math.PI / 4 + k * Math.PI / 2, x = Math.cos(a) * 0.124, z = Math.sin(a) * 0.124;
+      rohr('metall', 0.006, V(o.x + x, o.y + 0.08, o.z + z), V(o.x + x, o.y + 0.27, o.z + z), 6);
+      rohr('metall', 0.006, V(o.x + x, o.y + 0.27, o.z + z), V(o.x, o.y + 0.33, o.z), 6);
+    }
+    dazu('metall', new THREE.TorusGeometry(0.124, 0.006, 6, 24), M(o.x, o.y + 0.27, o.z, Math.PI / 2));
+    const c = V(o.x, o.y + 0.15, o.z); zentren.push(c);
+    gehaeuse.push(new THREE.Box3(V(o.x - 0.15, o.y - 0.03, o.z - 0.15), V(o.x + 0.15, o.y + 0.34, rohrZ + 0.03)));
+    // Licht-Mesh: Kuppel-Hülle (4 mm über der Kuppel) + zwei gekreuzte Lichtfinger (lokal +X, Wurzel in der Kuppel)
+    dazuGeo(new THREE.CylinderGeometry(R + 0.004, R + 0.004, 0.13, 20, 1, true).translate(0, -0.003, 0), c, 0);
+    dazuGeo(new THREE.SphereGeometry(R + 0.004, 20, 6, 0, 2 * Math.PI, 0, Math.PI / 2).translate(0, 0.062, 0), c, 0);
+    const x0 = 0.09, x1 = S.laenge, t = Math.tan(S.halb), h0 = x0 * t, h1 = x1 * t;
+    for (const [a0, a1] of [[V(0, 0, 1), V(0, 0, -1)], [V(0, 1, 0), V(0, -1, 0)]]) {
+      const ecke = (x, h, q) => V(x, 0, 0).addScaledVector(q, h).add(c);
+      for (const p of [ecke(x0, h0, a0), ecke(x0, h0, a1), ecke(x1, h1, a1), ecke(x0, h0, a0), ecke(x1, h1, a1), ecke(x1, h1, a0)]) { pos.push(p.x, p.y, p.z); zen.push(c.x, c.y, c.z); art.push(1); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('zentrum', new THREE.Float32BufferAttribute(zen, 3));
+  g.setAttribute('art', new THREE.Float32BufferAttribute(art, 1));
+  g.computeBoundingSphere();
+  const u = {
+    an: { value: 0 }, phase: { value: 0 }, grund: { value: S.grund }, kuppel: { value: S.kuppel }, strahl: { value: S.strahl },
+    laenge: { value: S.laenge }, tanHalb: { value: Math.tan(S.halb) }, farbe: { value: new THREE.Color(...S.farbe) },
+  };
+  const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: SIR_VS, fragmentShader: SIR_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.name = 'sirene:licht'; mesh.matrixAutoUpdate = false; mesh.renderOrder = 2;
+  mesh.frustumCulled = false;   // WARUM: der Finger dreht im Shader, die Hüllkugel der Geometrie gilt nur in Ruhelage
+  mesh.raycast = () => {};      // Licht ist kein Hindernis
+  szene.add(mesh);
+  return { mesh, mat, zentren, gehaeuse };
+}
+
+/**
+ * R31 Steuerung der Drehsirenen (E-R31-1): an/aus gleitet mit SIRENE.anlauf; Phase aus der Zeit (hz). Licht: das
+ * Punktlicht `licht` (Heck-Hängeleuchte) wird geliehen — bis an = 0,5 blendet es an seinem Ort aus, danach kreist es
+ * rot auf der Bahn um die Mitte der Sirenen im Takt der Finger (in grenze, Box3). Läuft auf Notstrom: Stromausfall und
+ * Flackern berühren Kuppel, Finger und Sirenenlicht nicht. Muss NACH Ambiente und Pendeln laufen (überschreibt das Licht).
+ * → { setze(an), aktualisiere(zeit, dt), an (Getter 0..1), soll (Getter bool), phase (Getter rad) }
+ */
+export function sirenenSteuerung(S, { licht, grenze }) {
+  const u = S.mat.uniforms, Z = SIRENE;
+  const mitte = S.zentren.reduce((a, c) => a.add(c), V(0, 0, 0)).divideScalar(S.zentren.length);
+  mitte.y -= Z.lichtTiefer;
+  let soll = 0, an = 0, phase = 0;
+  const p = new THREE.Vector3();
+  return {
+    setze(x) { soll = x ? 1 : 0; return !!x; },
+    aktualisiere(zeit = 0, dt = 0) {
+      an += dt > 0 ? (soll - an) * (1 - Math.exp(-dt / Z.anlauf)) : soll - an;
+      if (Math.abs(soll - an) < 0.01) an = soll; // WARUM 1 %: danach genau aus/an (Licht exakt zurück), nach ~0,55 s
+      const r = (zeit * Z.hz) % 1;
+      phase = (r < 0 ? r + 1 : r) * 2 * Math.PI;
+      u.an.value = an; u.phase.value = phase;
+      if (an <= 0) return;
+      if (an < 0.5) { licht.intensity *= 1 - 2 * an; return; }
+      p.set(Math.cos(phase), 0, -Math.sin(phase)).multiplyScalar(Z.lichtR).add(mitte);
+      grenze.clampPoint(p, licht.position);
+      licht.color.setRGB(Z.farbe[0], Z.farbe[1], Z.farbe[2]);
+      licht.intensity = Math.min(30, Z.licht * (2 * an - 1));
+    },
+    get an() { return an; }, get soll() { return soll === 1; }, get phase() { return phase; },
+  };
+}
+
 /** Raumlicht-Umgebung (nur mit Renderer). */
 export function umgebungFuer(renderer, szene, staerke = 0.12) {
   if (!renderer) return null;
@@ -884,7 +1151,7 @@ export function tischVerdecker(tz) {
  * projektion (R30: Rückgabe von baueProjektion) }
  */
 export function schnittstelle(t) {
-  const { szene, W, netze, lampen, hufeisen: { nav, waf, tec }, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente: A, umgebung, tz, projektion: PJ } = t;
+  const { szene, W, netze, lampen, hufeisen: { nav, waf, tec }, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente: A, umgebung, tz, projektion: PJ, pendel: P, leuchten: LS, sirenen: SI, sirene: SS } = t;
   const { kapStand } = kapitaenAugen(tz);
   const tischMitte = new THREE.Vector3(0, 0, tz);
   const schirme = { navigator: nav.mesh, waffen: waf.mesh, technik: tec.mesh, kapitaen: kap.kapSchirm };
@@ -903,7 +1170,7 @@ export function schnittstelle(t) {
   };
   const entsorge = () => {
     szene.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
-    for (const m of new Set([...Object.values(W.MAT), lampen.material, ...Object.values(schirme).map((s) => s.material), ...Object.values(lage).map((s) => s.material), uebersicht.material, PJ.mat, ...(t.extraMats ?? [])])) m.dispose();
+    for (const m of new Set([...Object.values(W.MAT), lampen.material, ...Object.values(schirme).map((s) => s.material), ...Object.values(lage).map((s) => s.material), uebersicht.material, PJ.mat, P.flaeche.material, SI.mat, ...(t.extraMats ?? [])])) m.dispose();
     for (const x of Object.values(W.T)) x.dispose();
     umgebung?.dispose();
   };
@@ -916,8 +1183,21 @@ export function schnittstelle(t) {
     eingang: t.eingang,
     kapitaenRing, funken, rauch, verdecker, gruppen: GRUPPEN,
     setzeAlarm: A.setzeAlarm, stoerung: A.stoerung, flackern: A.flackern, stromausfall: A.stromausfall,
-    /** Licht + Schirme (Ambiente), danach die Projektion (folgt schirmHell und der Treffer-Störung; nur Zahlen). */
-    aktualisiere(zeit = 0, dt = 0) { A.aktualisiere(zeit, dt); PJ.aktualisiere(zeit, A.schirmHell(), A.alarm.stoer); },
+    /** Licht + Schirme (Ambiente), Pendelleuchten (Lichtorte), Sirene (leiht das Heck-Licht), danach die Projektion
+     *  (folgt schirmHell und der Treffer-Störung). Nur Zahlen, keine Objekte. */
+    aktualisiere(zeit = 0, dt = 0) { A.aktualisiere(zeit, dt); LS.aktualisiere(dt); SS.aktualisiere(zeit, dt); PJ.aktualisiere(zeit, A.schirmHell(), A.alarm.stoer); },
+    /** R31 (E-R31-1): rote Drehsirenen an/aus (gleitet 0,12 s; läuft auf Notstrom). → an */
+    sirene: SS.setze,
+    /** R31: Treffer-Stoß für die Pendelleuchten (staerke 0..1, Richtung rx/rz in Raum-x/z, fehlt → zufällig). */
+    schwinge: LS.schwinge,
+    /** R31: Rolle des Schiffs (rad, + = Backbord (+X) tiefer = sim zustand.neigung) → Leuchten hängen lotrecht zur Welt. */
+    setzeNeigung: LS.setzeNeigung,
+    /** R31: Pendelleuchten (gehaeuse/flaeche = InstancedMesh, je Leuchte ein Punktlicht lichter[2 + i]) + Zustand. */
+    leuchten: { gehaeuse: P.gehaeuse, flaeche: P.flaeche, drehpunkte: P.drehpunkte, koerper: P.koerper, laenge: P.laenge,
+      ausschlag: LS.ausschlag, winkel: LS.winkel, stelle: LS.stelle },
+    /** R31: Drehsirenen (mesh = Licht-Mesh, zentren = Reflektor-Mitten, gehaeuse = Box3 je Sirene, an = Getter 0..1,
+     *  licht = geliehenes Punktlicht (Heck), phase = Drehwinkel rad). */
+    sirenen: { mesh: SI.mesh, zentren: SI.zentren, gehaeuse: SI.gehaeuse, licht: lichter[4], get an() { return SS.an; }, get phase() { return SS.phase; } },
     /** R30 (E-R30-2): große Schadens-Projektion. setzeKarte(tex) = dieselbe CanvasTexture wie posten.technik.lage. */
     projektion: { mesh: PJ.mesh, setzeKarte: PJ.setzeKarte, mitte: PJ.mitte, normal: PJ.normal, breite: PJ.breite, hoehe: PJ.hoehe,
       /** Zusatz: Deckenprojektor (Linse = Spitze des Lichtkegels, huelle = Kopf als Box3 (steht in verdecker), haenger =

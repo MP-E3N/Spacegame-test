@@ -18,7 +18,8 @@
 import * as THREE from 'three';
 import {
   werkstatt, baueHufeisen, baueLagetisch, baueUebersicht, baueAmbiente, baueProjektion, kapitaenAugen, schnittstelle,
-  umgebungFuer, rundeVerdecker, tischVerdecker, M, mal, V,
+  umgebungFuer, rundeVerdecker, tischVerdecker, bauePendel, pendelSteuerung, baueSirenen, sirenenOrte, sirenenSteuerung,
+  M, mal, V,
 } from './bausteine.js';
 
 /** Achteck: Wand-Inkreis ri, Galerie-Innenkante rg, Galeriehöhe gh, flache Decke bis rf (Höhe decke), an der Wand
@@ -27,7 +28,8 @@ export const RAUM_B = { ri: 6.3, rg: 4.75, gh: 0.45, rf: 4.2, decke: 4.8, wand: 
 /** R30 Schadens-Projektion in B: vor der Bug-Backbord-Diagonale (Seite 1) im Inkreis-Abstand d, entlang der Seite um
  *  t verschoben (+ = Richtung Heck), Mitte auf Höhe y; Breite (m); Linse vor/über/seit wie baueProjektion. Bildseite
  *  zum gebeugten Kapitän. WARUM t = 1,1: weiter zum Bug läge die Fläche vom Ring (+120°…+160°) aus über der Übersicht.
- *  WARUM die Seiten-Pendel (R30) auf (±3,0|1,2): bei (±3,3|1,9) hing die Pendelleuchte genau, wo der Projektor hängt. */
+ *  WARUM die Seiten-Pendel (R30) auf (±3,0|1,2): bei (±3,3|1,9) hing die Pendelleuchte genau, wo der Projektor hängt.
+ *  R31: weiter auf (±3,0|0,9) — bei 15° Ausschlag schlug die Backbord-Leuchte bei (3,0|1,2) an den Projektor-Kopf. */
 export const PROJ_B = { d: 5.0, t: 1.1, y: 2.95, breite: 3.6, vor: 0.9, ueber: 0.12, seit: 0 };
 const T8 = Math.tan(Math.PI / 8), C8 = Math.cos(Math.PI / 8);
 const VORRAUM = RAUM_B.rg * T8; // = halbe Breite der Heck-Seite der Senke (1,97 m)
@@ -255,12 +257,19 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
   }
 
   // ---------- Leuchten: drei Pendel (Gruppen 0–2, je mit Punktlicht), Lichtband an den Wänden ----------
-  const LICHT_PLATZ = [[3.0, 1.2], [-3.0, 1.2], [0, -3.6]]; // R30: Seiten von (3,3|1,9) über die Pultmitte (Platz für den Projektor)
+  const LICHT_PLATZ = [[3.0, 0.9], [-3.0, 0.9], [0, -3.6]]; // R30: Seiten von (3,3|1,9) über die Pultmitte (Platz für den Projektor), R31 → z 0,9 (Pendel-Ausschlag)
+  // R31: Pendel an einem Deckengelenk (InstancedMesh, bausteine.js bauePendel) — alle drei hängen unter der flachen Decke
+  // (4,8 m), daher EINE Geometrie für alle; Länge Gelenk → Körpermitte 0,85 m.
   const PENDEL_Y = 3.95;
-  LICHT_PLATZ.forEach(([x, z], g) => {
-    zylinder('spanten', 0.32, 0.16, M(x, PENDEL_Y, z), 20);
-    dazu('lampe' + g, new THREE.CircleGeometry(0.27, 20), M(x, PENDEL_Y - 0.081, z, Math.PI / 2));
-    rohr('spanten', 0.02, V(x, PENDEL_Y + 0.08, z), V(x, DECKE_B(x, z), z), 6);
+  const pendel = bauePendel(W, szene, {
+    orte: LICHT_PLATZ.map(([x, z]) => [x, z, 0]), deckeBei: DECKE_B,
+    licht: V(0, PENDEL_Y - 0.25 - DECKE, 0), koerperOben: PENDEL_Y + 0.08 - DECKE,
+    bau: () => {
+      const y = PENDEL_Y - DECKE;
+      zylinder('spanten', 0.32, 0.16, M(0, y, 0), 20);
+      dazu('lampe0', new THREE.CircleGeometry(0.27, 20), M(0, y - 0.081, 0, Math.PI / 2));
+      rohr('spanten', 0.02, V(0, y + 0.08, 0), V(0, 0, 0), 6);
+    },
   });
   for (let k = 0; k < 8; k++) kasten('band', laenge(RI) - 0.6, 0.04, 0.02, seiteM(k, RI - 0.11, 0, 3.12));
 
@@ -308,6 +317,8 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
 
   // ---------- Übersichtsschirm über dem Navigator (gleich wie A, Streben zum Bugschott) ----------
   const { uebersicht, ueM, UE } = baueUebersicht(W, { tz: TZ, rFront: huf.rFront, decke: DECKE, strebeZ: RI, funken });
+  // R31 Drehsirenen links und rechts neben der Übersicht (Abhängung an die Schräge, DECKE_B)
+  const sirenen = baueSirenen(W, szene, { orte: sirenenOrte(uebersicht, UE), deckeBei: DECKE_B });
 
   // ---------- R30 Schadens-Projektion vor der Bug-Backbord-Diagonale (über dem Nebenplatz der Galerie) ----------
   const pjP = P(1, PROJ_B.d, PROJ_B.t);
@@ -337,6 +348,7 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
   verdecker.push(new THREE.Box3().setFromObject(kranz).expandByScalar(0.08));                                            // Hängeschirme
   verdecker.push(proj.gehaeuse); funken.push(proj.funke); // R30: Projektor (die Fläche selbst ist Licht → kein Verdecker)
   verdecker.push(...nebenVerdecker);
+  verdecker.push(...sirenen.gehaeuse); // R31: Sirenen
   for (let j = 0; j < 8; j++) { const [x, z] = ecke(j, RI - 0.2); verdecker.push(new THREE.Box3(V(x - 0.3, 0, z - 0.3), V(x + 0.3, HW, z + 0.3))); }
   rundeVerdecker(verdecker);
 
@@ -350,10 +362,13 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
 
   const dimmFarbe = [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht].map((s) => s.material).concat(MAT.deko);
   const ambiente = baueAmbiente({ MAT, lampen, lampenF, blinkIdx, himmel, tischLicht, raumLichter, dimmFarbe, rnd, faktor: { himmel: 0.6, raum: 1.15, tisch: 1.1 } });
+  // R31: Pendel bewegen die drei Raumlichter mit; die Sirene leiht das Heck-Licht (Gruppe 2)
+  const leuchten = pendelSteuerung(pendel, { lichter: raumLichter, lampeMat: [MAT.lampe0, MAT.lampe1, MAT.lampe2], gruppen: [0, 1, 2], rnd });
+  const sirene = sirenenSteuerung(sirenen, { licht: raumLichter[2], grenze: new THREE.Box3(V(-RI + 0.4, 0.6, -RI + 0.4), V(RI - 0.4, 4.4, RI - 0.4)) });
 
   return schnittstelle({
     szene, W, netze, lampen, hufeisen: huf, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente, umgebung, tz: TZ,
-    variante: 'b', decke: DECKE, haengeschirme: kranz, projektion: proj,
+    variante: 'b', decke: DECKE, haengeschirme: kranz, projektion: proj, pendel, leuchten, sirenen, sirene,
     grenze: { minX: -RI + 0.3, maxX: RI - 0.3, minZ: -RI + 0.3, maxZ: RI - 0.3 },
     eingang: { pos: new THREE.Vector3(0, RAUM_B.auge, -RI + 0.8), blick: new THREE.Vector3(0, 2.0, TZ + 2.0) },
   });
