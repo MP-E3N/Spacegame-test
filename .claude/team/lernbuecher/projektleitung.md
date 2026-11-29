@@ -118,3 +118,9 @@
   erster Klick sprang weg; setPointerCapture wirft unter Fang (FEHLER-Meldung überdeckte „Neues Ziel“). Lehre: neue Bedienwege
   IMMER auch mit vorgetäuschtem Fang durchspielen; Startlage von Zeigern bewusst setzen. Befehlsprüfung kennt jetzt optionale
   Felder (pruefer.optional) — sonst bricht jedes neue Feld alte Befehle.
+
+- 2026-11-29 Runde 30 — F8/^/M wirkten in der Brücke nicht: bruecke.js taste() hängt in der Einfang-Phase am window und ist VOR den
+  Seiten-Lauschern angemeldet → stopImmediatePropagation schluckte sie (auch Enter im Konsolen-Feld). In der Außenansicht ging alles,
+  darum blieb es in R28 unbemerkt. Lehre: jede neue Seiten-Taste/jedes neue DOM-Feld AUCH in der Brücke nachgestellt prüfen
+  (keydown an document.body bei aktiver Brücke). „Feature fehlt“ vom Nutzer heißt oft „in seinem Modus nicht erreichbar“.
+  Zweite Lehre: Zielkonflikt „ganz im Bild“ vs. „groß“ vorher klären statt den Experten nachbessern zu lassen.

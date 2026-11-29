@@ -25,3 +25,10 @@
   Steuerhorn → Reglerleiste VOR der Schirmebene (Achse = Schirmnormale). Leuchtende Marke ohne Extra-Draw-Call (2×1-Karte als map
   UND emissiveMap). Schirmfeld nach unten verlängern kostet nichts, solange die Breite den Rahmen bestimmt. Lehre: Drehsinn mit
   Gegenprobe der Gegenrichtung prüfen; CRLF-Testdateien → Edit statt Skript-Ersetzung.
+
+- 2026-11-29 Runde 30 (große Schadens-Projektion) — Fläche schnell sichtfrei platziert, Projektor-Kopf kollidierte 4× mit Hängeteilen
+  → Strahlengitter-Prüfung „fremde Geometrie ≤ 10 cm“ um den Kopf. Nachauftrag „ganz ins Kapitänsbild“ ging nur mit 1,6 m Breite
+  (Übersicht belegt die obere Bildhälfte) → Projektleitung übernahm die große Fassung (Nutzer will „groß“), kleine liegt auf dem
+  Branch (df77e19). Lehre: für alles, was in einer Standardansicht sichtbar sein soll, ZUERST die echte Kamera nachbauen und den
+  freien Bildbereich (inkl. DOM-Tafeln) ausrechnen, dann die Größe festlegen; Nachbau-Kamera gegen ein Browser-Standbild abgleichen
+  (Abweichung R30: Nachbau ~70 % außerhalb, Browser ~⅓).

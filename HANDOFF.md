@@ -3,10 +3,31 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 29 gepusht**, 2026-11-28).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 29 gepusht**, R30 lokal, 2026-11-29).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (21 Dateien, ~90 s).
 
-## HIER STEHEN GEBLIEBEN (2026-11-28, nach Runde 29)
+## HIER STEHEN GEBLIEBEN (2026-11-29, nach Runde 30)
+- **Runde 30 lokal committet, NICHT gepusht.** Nutzer testet mit Checkliste (Chat) und schickt eine nummerierte Liste.
+- **Nutzer fragen:** (1) Ton jetzt „echt“ genug? (`spiel.ton.hoerprobe()`: Alarm Gelb/Rot, dann Treffer leicht/mittel/schwer) — sonst
+  CC0-Aufnahmen als Schicht unter der Synthese (Freigabe + ENTSCHEIDUNGEN nötig). (2) Projektion: so lassen / eigene Kapitänsansicht
+  (Taste) / darf Übersicht überdecken / kleine Fassung (Branch `runde30/setbauer`, df77e19, 1,6 m, ganz im 16:9-Bild)?
+- Weiter offen: Turm-Zuweisung NICHT ungefragt bauen (Filter R23/R27); Funken/Rauch fallen in B durch die Galerie (braucht
+  Bodenhöhe je x,z in effekte.js — Setbauer bietet `raum.bodenHoehe(x, z)` an); G-Nah-Ansicht ohne Navigator-Knöpfe; Holo-Tisch im
+  Stromausfall; Pult-Summer noch leicht tonal (Toningenieur ersetzt sie bei Bedarf durch Klicks).
+
+## Runde 30 (2026-11-29, Team)
+Nutzerliste (6 Punkte); Protokoll `.claude/team/protokolle/2026-11-29-runde30.md`. **Lokal committet.**
+1. **F8 / ^ / M in der Brücke** gingen nicht: `bruecke.js taste()` (Einfang-Phase, vor gefecht.js/konsole.js angemeldet) schluckte
+   sie per stopImmediatePropagation → `DURCHLASSEN` + alles im `#konsole` durch. Darum wirkte auch die **Konsole (spawn)** „nicht
+   umgesetzt“: Knopf war in der Brücke ausgeblendet, jetzt oben rechts.
+2. **Ton-Knopf** `#ton-knopf` (unten rechts / in der Brücke oben rechts), gemerkt in `localStorage['schwarmfront.tonAus']`, M wie bisher.
+3. **Ton echt statt Glockenspiel** (Toningenieur): Horn-Alarm, Metall-Einschläge in 5 Schichten, Bedienklänge geräuschhaft, Hall ohne
+   hohe Sinus-Moden, Ausgangs-Decke; Prüfstand `src/ton/pruefstand.js` (`node tests/ton.mjs --wav <ordner>` rechnet WAVs).
+4. **Schadens-Projektion** (Setbauer): `raum.projektion` (A 3,30 × 1,80 m, B 3,60 × 1,96 m, Bug-Backbord-Ecke, Projektor + Kegel),
+   gleiche Textur wie die Technik-Schadenstafel (schirme.js). Aus der Kapitäns-Standardansicht links angeschnitten (siehe Fragen).
+- Debug: `spiel.raum.projektion`, `spiel.ton.messe().spitzeDb` (Browser −4,1 dBFS bei Alarm Rot + 4 Treffern).
+
+## Stand davor (2026-11-28, nach Runde 29)
 - **Bis Runde 29 gepusht** (2026-11-28). Nutzer testet selbst und schickt eine nummerierte Liste.
 - **NUTZER-RÜCKMELDUNG TON (wichtig, nächste Ton-Runde):** „Der Sound hört sich wie ein Glockenspiel an — ich brauche echten
   Sound, vor allem für den Alarm und die Einschläge auf der Panzerung.“ → Toningenieur: Alarm als echter Gefechtsalarm (Klaxon/
