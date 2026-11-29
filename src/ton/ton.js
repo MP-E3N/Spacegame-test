@@ -4,7 +4,9 @@
 // LIEFERT: erstelleTon({ AudioKontext?, saat?, dokument?, K? }) → { start(), setzeLautstaerke(0..1), stumm(bool),
 //          get an, inBruecke(bool), ereignis(name, staerke = 1, ort = null) → bool, aktualisiere(dt, lage),
 //          setzeHoerer(pos, vor, oben?), setzeSichtbar(bool), messe(), neuAufbauen(), hoerprobe(melde?), lageVorgabe (Objekt|null),
-//          entsorge(), KLANG, test }
+//          entsorge(), get istStumm, get lautstaerke, KLANG, test }
+//   R30: Alarm = verzerrtes Horn, Treffer = Metall-Einschlag in fünf Schichten (rezepte.js); Messung ohne Browser mit
+//   dem Prüfstand (pruefstand.js, nur Tests).
 //   Ereignisse: knopf, schalter, posten, aufstehen, schritt, wegpunkt, prio, meldung, treffer (staerke 0..1),
 //   flackern (staerke 0..1), stromausfall (staerke = Dauer s), stromAn, alarm (staerke 0 grün, 1 gelb, 2 rot).
 //   lage = { flakRate 0..1, alarm 'gruen'|'gelb'|'rot', schaden 0..1, stromAus bool }. ort = { x, y, z } Raum-Meter.
@@ -19,13 +21,22 @@ import { KLANG } from './klang.js';
 import { REZEPTE } from './rezepte.js';
 import { erstelleGrundschicht } from './grundschicht.js';
 import { starteHoerprobe } from './hoerprobe.js';
-import { zufall, erzeugeRauschen, erzeugeHall, halte, richtePanner } from './werkzeug.js';
+import { zufall, erzeugeRauschen, erzeugeHall, halte, richtePanner, mische } from './werkzeug.js';
 
 const BUSSE = ['grund', 'bedienung', 'ereignis', 'alarm'];
 const ALARM_REZEPT = ['alarmGruen', 'alarmGelb', 'alarmRot'];
 const LEER = { flakRate: 0, alarm: 'gruen', schaden: 0, stromAus: false };
 const misch = { ...LEER };
 const klemme = (x, a, b) => (Number.isFinite(x) ? Math.max(a, Math.min(b, x)) : a);
+/** Kennlinie der Ausgangs-Sicherung: |x| ≤ knie linear, darüber tanh-Knie Richtung decke (wird nie erreicht). */
+function sicherungsKurve({ knie, decke }) {
+  const n = 2049, c = new Float32Array(n), w = decke - knie;
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x);
+    c[i] = Math.sign(x) * (a <= knie ? a : knie + w * Math.tanh((a - knie) / w));
+  }
+  return c;
+}
 
 export { KLANG };
 
@@ -33,7 +44,7 @@ export function erstelleTon({ AudioKontext = globalThis.AudioContext ?? globalTh
                               dokument = globalThis.document, K = KLANG } = {}) {
   const rnd = zufall(saat);
   let ctx = null, grund = null, mittel = null;
-  let master, begrenzer, trim, analyser, hall, hallPegel, grundEin, duck, puffer;
+  let master, begrenzer, trim, sicherung, analyser, hall, hallPegel, grundEin, duck, puffer;
   const bus = {}, send = {};
   const stimmen = { bedienung: [], ereignis: [], alarm: [] };
   let gewollt = false, stummF = false, lautst = 1, inBr = false, sichtbar = true;
@@ -51,8 +62,12 @@ export function erstelleTon({ AudioKontext = globalThis.AudioContext ?? globalTh
     begrenzer.attack.value = L.angriff; begrenzer.release.value = L.freigabe;
     trim = ctx.createGain(); trim.gain.value = M.ausgang;
     analyser = ctx.createAnalyser(); analyser.fftSize = 2048; puffer = new Float32Array(analyser.fftSize);
-    master.connect(begrenzer).connect(trim).connect(ctx.destination);
-    trim.connect(analyser);
+    // R30 Sicherung: weiche Decke NACH dem Begrenzer. WARUM: der Browser-Kompressor hebt mit seiner automatischen
+    // Aufholverstärkung (~+4,5 dB) auch Spitzen an, die er bei sehr steilen Einschlägen zu spät erwischt (Prüfstand:
+    // Gefecht ≈ −0,4 dBFS). Die Kennlinie ist bis M.sicherung.knie linear und erreicht die Decke nie → < −1 dBFS sicher.
+    sicherung = ctx.createWaveShaper(); sicherung.curve = sicherungsKurve(M.sicherung); sicherung.oversample = '2x';
+    master.connect(begrenzer).connect(trim).connect(sicherung).connect(ctx.destination);
+    sicherung.connect(analyser);
     hall = ctx.createConvolver(); hall.buffer = erzeugeHall(ctx, K.hall, rnd);
     hallPegel = ctx.createGain(); hallPegel.gain.value = M.hallPegel;
     hall.connect(hallPegel).connect(master);
@@ -113,6 +128,7 @@ export function erstelleTon({ AudioKontext = globalThis.AudioContext ?? globalTh
       ctx, K, rnd, t, aus,
       gain(v) { const g = merk(ctx.createGain()); g.gain.value = v; return g; },
       filter(typ, f, q = 0.707) { const n = merk(ctx.createBiquadFilter()); n.type = typ; n.frequency.value = f; n.Q.value = q; return n; },
+      former(kurve) { const n = merk(ctx.createWaveShaper()); n.curve = kurve; n.oversample = '2x'; return n; }, // R30: Sättigung (Horn, Einschlag)
       osc(typ, f, ab = t) { const o = merk(ctx.createOscillator()); o.type = typ; o.frequency.value = f; o.start(ab); quellen.push(o); return o; },
       rausch(farbe, ab = t) {
         const q = merk(ctx.createBufferSource()); q.buffer = mittel[farbe]; q.loop = true;
@@ -195,9 +211,10 @@ export function erstelleTon({ AudioKontext = globalThis.AudioContext ?? globalTh
       const T = K.ereignis.treffer;
       if (jetzt - letzte.trefferZeit < T.abstand && s <= letzte.trefferS) { zaehler.verworfen++; return false; }
       letzte.trefferZeit = jetzt; letzte.trefferS = s;
-      if (s >= T.stark) {
-        const D = K.mix.duck;
-        halte(duck.gain, t); duck.gain.setTargetAtTime(D.tief, t, 0.015); duck.gain.setTargetAtTime(1, t + D.halten, D.zurueck / 3);
+      const D = K.mix.duck;
+      if (s >= D.ab) { // R30: Ducking wächst mit der Stärke (leichter Treffer drückt kaum, schwerer fast weg)
+        const x = (s - D.ab) / (1 - D.ab), tief = mische([D.leicht, D.tief], x), halt = mische(D.halten, x);
+        if (tief < duck.gain.value) { halte(duck.gain, t); duck.gain.setTargetAtTime(tief, t, 0.015); duck.gain.setTargetAtTime(1, t + halt, D.zurueck / 3); }
       }
     }
     if (s <= 0) s = 0.05;
@@ -269,7 +286,7 @@ export function erstelleTon({ AudioKontext = globalThis.AudioContext ?? globalTh
     if (!ctx) return;
     for (const b in stimmen) while (stimmen[b].length) raeume(stimmen[b][0]);
     grund?.entsorge();
-    for (const n of [master, begrenzer, trim, analyser, hall, hallPegel, grundEin, duck, ...Object.values(bus), ...Object.values(send)]) n.disconnect();
+    for (const n of [master, begrenzer, trim, sicherung, analyser, hall, hallPegel, grundEin, duck, ...Object.values(bus), ...Object.values(send)]) n.disconnect();
     ctx.close?.();
     ctx = null; grund = null;
   }
@@ -281,7 +298,7 @@ export function erstelleTon({ AudioKontext = globalThis.AudioContext ?? globalTh
     get an() { return bereit() && !stummF; },
     get lautstaerke() { return lautst; }, get istStumm() { return stummF; },
     KLANG: K,
-    test: { stimmen, get ctx() { return ctx; }, get grund() { return grund; }, get master() { return master; } },
+    test: { get sicherung() { return sicherung; }, get trim() { return trim; }, stimmen, get ctx() { return ctx; }, get grund() { return grund; }, get master() { return master; }, get duck() { return duck; } },
   };
   return api;
 }

@@ -2,7 +2,7 @@
 //        Impulsantwort eines kleinen Metallraums, Hüllkurven-Helfer, Panner-Einrichtung.
 // LIEFERT: zufall(saat) → () => 0..1 · zwischen(rnd, [a, b]) · erzeugeRauschen(ctx, sekunden, rnd) → { weiss, rosa, braun }
 //          · erzeugeHall(ctx, K, rnd) → AudioBuffer · huelle(param, t, a, h, r, spitze) → Ende · halte(param, t)
-//          · richtePanner(p, K, ort) · setzeOrt(p, ort)
+//          · richtePanner(p, K, ort) · setzeOrt(p, ort) · verzerrKurve(staerke, schief) → Float32Array (zwischengespeichert)
 // REGEL: Keine Tondateien — alles aus Zahlen. Zufall nur aus dem eigenen Generator (reproduzierbar, Math.random
 //        bleibt außen vor). Rampen nie auf exakt 0 mit exponentialRamp (wirft RangeError) → setTargetAtTime.
 
@@ -45,8 +45,9 @@ export function erzeugeRauschen(ctx, sekunden, rnd) {
   return { weiss, rosa, braun, sekunden };
 }
 
-/** Impulsantwort „kleiner gepanzerter Raum“: abklingendes Rauschen (früh dichter) + einige Metall-Moden (Spanten,
- *  Platten). Stereo leicht verschieden → Breite. */
+/** Impulsantwort „kleiner gepanzerter Raum“: frühe Reflexionen der Stahlwände + abklingendes Rauschen (früh dichter)
+ *  + wenige tiefe, verrauschte Raum-Moden. Stereo leicht verschieden → Breite.
+ *  WARUM Moden tief und verrauscht (R30): reine Sinus-Moden im Hall lassen JEDEN Klang klingeln (Glockenspiel). */
 export function erzeugeHall(ctx, K, rnd) {
   const sr = ctx.sampleRate, n = Math.max(1, Math.floor(sr * K.dauer));
   const buf = ctx.createBuffer(2, n, sr);
@@ -54,13 +55,19 @@ export function erzeugeHall(ctx, K, rnd) {
     const d = buf.getChannelData(k);
     const phase = K.moden.map(() => rnd() * Math.PI * 2);
     let tp = 0;
+    const anteil = K.modenAnteil ?? 0.12;
     for (let i = 0; i < n; i++) {
       const t = i / sr, abkl = Math.exp(-t / K.abkling);
       const roh = rnd() * 2 - 1;
       tp += (roh - tp) * (K.hell + (1 - K.hell) * Math.exp(-t / 0.08)); // Höhen klingen schneller ab
       let m = 0;
       for (let j = 0; j < K.moden.length; j++) m += Math.sin(2 * Math.PI * K.moden[j][0] * (1 + k * 0.004) * t + phase[j]) * K.moden[j][1];
-      d[i] = (tp * 0.8 + m * 0.12 * Math.exp(-t / (K.abkling * 1.6)) * (rnd() * 0.5 + 0.5)) * abkl * (i < sr * 0.004 ? i / (sr * 0.004) : 1);
+      d[i] = (tp * 0.8 + m * anteil * Math.exp(-t / (K.abkling * 1.2)) * (rnd() * 0.9 + 0.1)) * abkl * (i < sr * 0.004 ? i / (sr * 0.004) : 1);
+    }
+    // frühe Reflexionen: kurze, leicht verschmierte Spitzen (Wand, Decke, Pulte), je Kanal etwas versetzt
+    for (const [zeit, pegel] of K.frueh ?? []) {
+      const i0 = Math.floor(sr * zeit * (1 + k * 0.07)), breit = Math.max(2, Math.floor(sr * 0.0006));
+      for (let j = 0; j < breit && i0 + j < n; j++) d[i0 + j] += pegel * (1 - j / breit) * (rnd() < 0.5 ? -1 : 1);
     }
   }
   return buf;
@@ -101,4 +108,19 @@ export function richtePanner(p, K, ort) {
   p.refDistance = K.ref; p.maxDistance = K.max; p.rolloffFactor = K.abfall;
   if (ort) setzeOrt(p, ort);
   return p;
+}
+
+const kurven = new Map();
+/** Weiche Sättigung tanh(k·(x+b)) − tanh(k·b), auf ±1 normiert. schief b > 0 → gerade Obertöne (rauer, „blechern“).
+ *  WARUM zwischengespeichert: jedes Alarm-/Treffer-Ereignis braucht eine Kurve — einmal je (k, b) rechnen reicht. */
+export function verzerrKurve(k, b = 0) {
+  const schl = k.toFixed(3) + '|' + b.toFixed(3);
+  let c = kurven.get(schl);
+  if (c) return c;
+  const n = 1025, roh = new Float32Array(n), o = Math.tanh(k * b);
+  let m = 0;
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; roh[i] = Math.tanh(k * (x + b)) - o; m = Math.max(m, Math.abs(roh[i])); }
+  for (let i = 0; i < n; i++) roh[i] /= m || 1;
+  kurven.set(schl, roh);
+  return roh;
 }
