@@ -57,6 +57,10 @@ export function erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinw
 
   function bewegung(e) {
     if (!fangAktiv() || !e.isTrusted) return;
+    // R31-Befund (Nutzer: „er zeichnet nur einen Punkt, alle anderen bleiben auf einer Stelle stehen“): unter Zeigerfang
+    // liefert der Browser weiter ECHTE pointermove an die Leinwand — mit eingefrorenem clientX/Y. Der Lagetisch bekam so
+    // abwechselnd Fadenkreuz-Stelle und feste Stelle. Darum die echten hier schlucken; es zählen nur die nachgestellten.
+    e.stopImmediatePropagation();
     if (!umsehen()) {
       x = Math.max(0, Math.min(innerWidth - 1, x + e.movementX));
       y = Math.max(0, Math.min(innerHeight - 1, y + e.movementY));
