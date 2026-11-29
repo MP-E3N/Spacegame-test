@@ -77,9 +77,24 @@ const cic = erstelleCic({ gefecht, zentrale, flakBefehl, name: SCHIFFSNAME, send
 const ton = erstelleTon();
 const tonStart = () => { ton.start(); removeEventListener('pointerdown', tonStart, true); removeEventListener('keydown', tonStart, true); };
 addEventListener('pointerdown', tonStart, true); addEventListener('keydown', tonStart, true);
+// R30 (Nutzer: „bitte einen Button hinzufügen, um Sound zu deaktivieren“): Knopf oben rechts (Außenansicht + Brücke), gemerkt
+const TON_SCHLUESSEL = 'schwarmfront.tonAus';
+const tonKnopf = document.createElement('button'); tonKnopf.id = 'ton-knopf'; tonKnopf.type = 'button';
+tonKnopf.title = 'Ton an/aus (Taste M)';
+function setzeTon(aus, melden = true) {
+  ton.stumm(aus);
+  tonKnopf.textContent = aus ? '🔇 TON AUS (M)' : '🔊 TON AN (M)'; tonKnopf.classList.toggle('aus', aus);
+  try { if (aus) localStorage.setItem(TON_SCHLUESSEL, '1'); else localStorage.removeItem(TON_SCHLUESSEL); } catch { /* ohne Speicher */ }
+  if (melden) zeigeMeldung('Ton ' + (aus ? 'AUS' : 'AN') + ' (M)');
+}
+let tonAusGemerkt = false;
+try { tonAusGemerkt = localStorage.getItem(TON_SCHLUESSEL) === '1'; } catch { /* egal */ }
+setzeTon(tonAusGemerkt, false);
+tonKnopf.addEventListener('click', () => setzeTon(!ton.istStumm));
+document.body.append(tonKnopf);
 addEventListener('keydown', (e) => {
   if (e.code !== 'KeyM' || e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-  ton.stumm(!ton.istStumm); zeigeMeldung('Ton ' + (ton.istStumm ? 'AUS (M)' : 'AN (M)'));
+  setzeTon(!ton.istStumm);
 }, true);
 // R28 (Nutzer: „erstelle eine andere Variante, gib mir eine Möglichkeit durchzuwechseln“): Wahl gemerkt, F8/Knopf wechselt
 // und lädt die Seite neu (WARUM neu laden: Raum, Lichter und Shader hängen an vielen Stellen — ein sauberer Neuaufbau ist sicherer)

@@ -16,7 +16,16 @@ html, body { overscroll-behavior: none; }
 #konsole-knopf { position: fixed; right: 96px; bottom: 10px; z-index: 70; font: 11px Consolas, monospace; letter-spacing: 0.06em;
   color: #c9a46a; background: rgba(10, 12, 13, 0.8); border: 1px solid #3a4144; padding: 3px 8px; cursor: pointer; }
 #konsole-knopf.an, #konsole-knopf:hover { color: #ffc870; border-color: #8a6a34; }
-body.in-bruecke #konsole-knopf { display: none; }
+/* R30: Konsole auch in der Brücke erreichbar (Nutzer meinte, Spawnen fehle — der Knopf war dort ausgeblendet) — oben rechts
+   unter dem CIC-Varianten-Knopf, damit er keine Tafel/Lagetisch-Bedienung unten rechts verdeckt */
+body.in-bruecke #konsole-knopf { right: 12px; top: 66px; bottom: auto; }
+#konsole-knopf.zeiger-ueber { color: #ffc870; border-color: #8a6a34; }
+/* R30 (Nutzer: „einen Button, um Sound zu deaktivieren“) */
+#ton-knopf { position: fixed; right: 190px; bottom: 10px; z-index: 70; font: 11px Consolas, monospace; letter-spacing: 0.06em;
+  color: #c9a46a; background: rgba(10, 12, 13, 0.8); border: 1px solid #3a4144; padding: 3px 8px; cursor: pointer; pointer-events: auto; }
+#ton-knopf:hover, #ton-knopf.zeiger-ueber { color: #ffc870; border-color: #8a6a34; }
+#ton-knopf.aus { color: #ff7a5a; border-color: #6a3a2a; }
+body.in-bruecke #ton-knopf { right: 12px; top: 92px; bottom: auto; }
 #konsole { display: none; position: fixed; left: 50%; transform: translateX(-50%); top: 36px; width: min(860px, 92vw); z-index: 70;
   font: 13px/1.45 Consolas, 'Courier New', monospace; color: #8affa8; background: rgba(3, 7, 5, 0.92); border: 1px solid #2f6a44;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); pointer-events: auto; }

@@ -286,9 +286,14 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // ---------- Tasten (Einfang-Phase, siehe REGEL) ----------
   // Nur Textfelder (Befund Prüfer R24, Soll 2: ein fokussierter Energie-Schieber schluckte sonst E/Esc)
   const TEXT = new Set(['text', 'search', 'number']);
+  const DURCHLASSEN = new Set(['F8', 'Backquote', 'KeyM']); // Seiten-Tasten des Gefechtstests (gefecht.js, konsole.js)
   const istFeld = (t) => (t instanceof HTMLInputElement && TEXT.has(t.type)) || t instanceof HTMLTextAreaElement;
   function taste(e) {
     if (!aktiv || e.code === 'Tab') return;
+    // R30 (Nutzer: „ich kann per F8 nicht das CIC wechseln“): globale Tasten und alles in der Konsole durchlassen —
+    // WARUM: taste() hängt in der Einfang-Phase am window und ist VOR den Lauschern in gefecht.js/konsole.js angemeldet;
+    // das stopImmediatePropagation() unten schluckte F8 (CIC-Variante), ^ (Konsole), M (Ton) und sogar Enter im Konsolen-Feld
+    if (DURCHLASSEN.has(e.code) || e.target?.closest?.('#konsole')) return;
     const runter = e.type === 'keydown';
     // Fokus nur in der Tafel behalten, die gerade bedienbar ist (R28) — sonst Fokus weg und die Taste normal verarbeiten
     const ae = document.activeElement;
@@ -621,7 +626,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (schluessel === hinweisFuer) return;
     hinweisFuer = schluessel;
     let h;
-    if (modus === 'laufen') h = '<b>W A S D</b> laufen · <b>Umschalt</b> schneller · ' + (fang ? '<b>Maus</b> umsehen · <b>Esc</b> Zeiger frei' : '<b>Klick</b> = mit der Maus umsehen') + ' · <b>E</b> oder <b>Klick</b> auf ein Pult = übernehmen · <b>Tab</b> Außenansicht';
+    if (modus === 'laufen') h = '<b>W A S D</b> laufen · <b>Umschalt</b> schneller · ' + (fang ? '<b>Maus</b> umsehen · <b>Esc</b> Zeiger frei' : '<b>Klick</b> = mit der Maus umsehen') + ' · <b>E</b> oder <b>Klick</b> auf ein Pult = übernehmen · <b>Tab</b> Außenansicht · <b>F8</b> CIC-Raum · <b>^</b> Konsole · <b>M</b> Ton';
     else if (modus === 'posten') {
       const auf = selbstJetzt ? '<b>Esc</b> aufstehen · Flugtasten steuern das Schiff' : '<b>E</b>/<b>Esc</b> aufstehen';
       h = (fang ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';

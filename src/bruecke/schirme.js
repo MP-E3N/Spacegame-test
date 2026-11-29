@@ -3,6 +3,7 @@
 //        (Navigator: Fahrt/Bug/Route · Waffen: kleiner Lageschirm · Crew & Mechanik: Schadensbalken · Kapitän: Bordbuch).
 //        R27: Lage-Schirme neben den Hauptschirmen — Waffen: eigener Lageschirm (Kontakte, Priorität des Kapitäns),
 //        Technik: Schadenstafel (schadensbild.js, Schiffbauer). Klicks kommen als UV vom Fadenkreuz (bruecke.js).
+//        R30: die Schadenstafel zusätzlich groß als Raum-Projektion (raum.projektion, gleiche Textur).
 // LIEFERT: erstelleSchirme({ raum, gefecht, zentrale, sende?, meldung? }) → { aktualisiere(dt, zeit), zeiger(id, u, v),
 //          klick(id, u, v, taste, mods, { truppNr }) → true wenn behandelt }
 // REGEL: liest nur. Feste Leinwände, Zeichnen ≤ 5 Hz (Übersicht 10 Hz) und nur, solange die Brücke gezeigt wird.
@@ -44,6 +45,9 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
   if (wafLageSchirm) wafLageSchirm.massstab = 3000;
   const tecLage = P.technik?.lage ? textur(P.technik.lage, 880, 480) : null;
   const schaden = tecLage ? erstelleSchadensbild({ canvas: tecLage.canvas, gefecht, zentrale }) : null;
+  // R30 (Nutzer: „die Schadensanzeige auch nochmal groß in den Raum projizieren“): dieselbe Textur auf die Raum-Projektion
+  // (Setbauer, E-R30-2) — WARUM dieselbe: kein zweites Zeichnen, Projektion und Pult zeigen garantiert dasselbe
+  if (tecLage && raum.projektion) raum.projektion.setzeKarte(tecLage.tex);
   // R28: Navigator-Lage-Schirm = Fluglage (Gier/Nick/Roll in drei Ansichten, Schiffbauer)
   const navLage = P.navigator?.lage ? textur(P.navigator.lage, 1056, 480) : null;
   const fluglage = navLage ? erstelleFluglage({ canvas: navLage.canvas, gefecht }) : null;
