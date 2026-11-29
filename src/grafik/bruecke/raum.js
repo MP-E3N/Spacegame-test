@@ -14,9 +14,17 @@
 //          schirmHell (Getter 0..1), stromAus (Getter), gruppen (Namen), aktualisiere(zeit, dt), lichter, alarm (lesbar),
 //          kleinteile (Zahl), netze, variante ('a'|'b'), decke (m), entsorge(),
 //          projektion (R30, E-R30-2): { mesh, setzeKarte(tex), mitte: Vector3, normal: Vector3, breite, hoehe, projektor:
-//          { linse, huelle (Box3, in verdecker), haenger } } — große Schadens-Projektion, Bildseite zum gebeugten Kapitän }
+//          { linse, huelle (Box3, in verdecker), haenger } } — große Schadens-Projektion, Bildseite zum gebeugten Kapitän,
+//          R31 (E-R31-1): sirene(an: bool) → an — rote Drehsirenen (2, links/rechts neben der Übersicht) gleiten in
+//          0,12 s an/aus, 1 U/s, laufen auf Notstrom weiter; das Heck-Punktlicht (lichter[4]) kreist dabei rot um sie ·
+//          schwinge(staerke 0..1, richtungX?, richtungZ?) → Stoß der Pendelleuchten (Richtung in Raum-x/z, in die sie
+//          zuerst ausschlagen; wird normiert; fehlt/0 → zufällig) · setzeNeigung(rad) → Rolle des Schiffs um die
+//          Längsachse +Z, + = Backbord (+X) tiefer (= sim zustand.neigung, src/sim/schiff.js): die Leuchten hängen
+//          lotrecht zur Welt (Ruhelage rad zur +X-Seite) und pendeln gedämpft nach; Ausschlag gedeckelt 15° ·
+//          leuchten { gehaeuse, flaeche (InstancedMesh × 3), drehpunkte, koerper, laenge, ausschlag(), winkel(i),
+//          stelle(i, ax, az) } · sirenen { mesh, zentren, gehaeuse (Box3, in verdecker), licht, an, phase } }
 //          · BRUECKEN_VARIANTEN [{ id, name }] · RAUM (Maße A) · PROJ_A · TISCH · RING · ALARM · ALARMSTUFEN · STOER ·
-//          GRUPPEN · AMBIENTE · PROJEKTION · PROJEKTOR (aus bausteine.js weitergereicht)
+//          GRUPPEN · AMBIENTE · PROJEKTION · PROJEKTOR · PENDEL · SIRENE (aus bausteine.js weitergereicht)
 // REGEL: Raum-Achsen wie Schiff lokal: +Z = Bug, +X = Backbord, +Y oben, Boden y = 0, Augenhöhe 1,7 m.
 //        Lichtanzahl und -typen fest (1 Halbkugel + 4 Punktlichter, ohne Schatten) — Alarm, Störung, Flackern und
 //        Stromausfall ändern nur Farben/Stärken. Je Material EIN Netz (mergeGeometries), Lampen als InstancedMesh →
@@ -31,6 +39,8 @@
 //        Projektion (R30): setzeKarte(tex) mit DERSELBEN CanvasTexture wie posten.technik.lage (UV 0..1, v = 1 oben);
 //        Helligkeit folgt schirmHell und der Treffer-Störung selbst (in aktualisiere) — keine Farbe von außen setzen.
 //        Die Fläche ist Licht: kein Verdecker, kein Hindernis; der Projektor-Kopf steht in verdecker.
+//        R31: alles in aktualisiere(zeit, dt) — Reihenfolge Ambiente → Pendel (Lichtorte) → Sirene (überschreibt das
+//        Heck-Licht, solange sie an ist) → Projektion. Lichtanzahl bleibt fest; Pendel = Instanzmatrizen, keine Objekte.
 //        Beide Varianten: gleiche Rückgabe, gleicher Tisch, gleiches Hufeisen, gleicher Ring (bausteine.js) — nur Hülle,
 //        Licht-Orte und Möbel unterscheiden sich. Unbekannte Variante → 'a'.
 // WARUM Leuchtgruppen (R27, Nutzer: „nicht immer alle Effekte gleichzeitig“): 5 Gruppen (3 Hängeleuchten mit je
@@ -46,11 +56,12 @@
 import * as THREE from 'three';
 import {
   werkstatt, baueHufeisen, baueLagetisch, baueUebersicht, baueAmbiente, baueProjektion, kapitaenAugen, schnittstelle,
-  umgebungFuer, rundeVerdecker, tischVerdecker, M, mal, V, TISCH,
+  umgebungFuer, rundeVerdecker, tischVerdecker, bauePendel, pendelSteuerung, baueSirenen, sirenenOrte, sirenenSteuerung,
+  M, mal, V, TISCH,
 } from './bausteine.js';
 import { erstelleRaumB } from './raum_b.js';
 
-export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR } from './bausteine.js';
+export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR, PENDEL, SIRENE } from './bausteine.js';
 export const RAUM = { hx: 6, hz: 5, decke: 4.8, auge: 1.7, spanten: [-3.7, -1.25, 1.2, 3.65], traeger: [-3.7, -1.25, 1.2] };
 /** R30 Schadens-Projektion in A: Flächenmitte (Raum), Breite (m), Projektor-Linse vor/über/seitlich (baueProjektion).
  *  WARUM Bug-Backbord-Ecke über der Waffenstation: vom Kapitän 27°–57° links der Mitte, die Übersicht reicht bis 22° →
@@ -147,17 +158,23 @@ function erstelleRaumA({ renderer, zufall }) {
     else for (const s of [1, -1]) kasten('band', HX - 0.85, 0.045, 0.02, M(s * (0.85 + (HX - 0.85) / 2), y, -HZ + 0.012));
   }
 
-  // ---------- Hängeleuchten (Gehäuse + Leuchtfläche nach unten) ----------
+  // ---------- Hängeleuchten (Gehäuse + Leuchtfläche nach unten), R31 als Pendel ----------
+  // R31: an EINEM Deckengelenk (Stange + zwei Abspannstreben zu den Gehäuseenden) statt zwei starrer Stangen — WARUM:
+  // nur so schwingt die Leuchte als Pendel, ohne dass Stangen durch die Decke wandern. Gehäuse + Fläche wie bisher.
   const LEUCHTE_Y = 3.78;
-  const leuchte = (gruppe, x, z, laenge, quer = false) => {
-    const w = quer ? laenge : 0.3, d = quer ? 0.3 : laenge;
-    kasten('spanten', w + 0.08, 0.1, d + 0.08, M(x, LEUCHTE_Y + 0.05, z));
-    ebene('lampe' + gruppe, w, d, M(x, LEUCHTE_Y - 0.001, z, Math.PI / 2));
-    for (const s of [1, -1]) rohr('spanten', 0.012, V(x + (quer ? s * w / 3 : 0), LEUCHTE_Y + 0.1, z + (quer ? 0 : s * d / 3)), V(x + (quer ? s * w / 3 : 0), DECKE, z + (quer ? 0 : s * d / 3)), 6);
-  };
-  // Reihenfolge = Gruppe 0 (Backbord +X), 1 (Steuerbord −X), 2 (Heck) — und = Reihenfolge der Punktlichter
+  // Reihenfolge = Gruppe 0 (Backbord +X), 1 (Steuerbord −X), 2 (Heck, quer) — und = Reihenfolge der Punktlichter
   const LICHT_PLATZ = [[2.7, 2.3], [-2.7, 2.3], [0, -3.4]];
-  leuchte(0, 2.7, 2.3, 1.0); leuchte(1, -2.7, 2.3, 1.0); leuchte(2, 0, -3.4, 1.0, true);
+  const pendel = bauePendel(W, szene, {
+    orte: [[2.7, 2.3, 0], [-2.7, 2.3, 0], [0, -3.4, Math.PI / 2]], deckeBei: () => DECKE,
+    licht: V(0, LEUCHTE_Y - 0.15 - DECKE, 0), koerperOben: LEUCHTE_Y + 0.1 - DECKE,
+    bau: () => {
+      const y = LEUCHTE_Y - DECKE, d = 1.0, w = 0.3, knoten = y + 0.45;
+      kasten('spanten', w + 0.08, 0.1, d + 0.08, M(0, y + 0.05, 0));
+      ebene('lampe0', w, d, M(0, y - 0.001, 0, Math.PI / 2));
+      rohr('spanten', 0.014, V(0, knoten, 0), V(0, 0, 0), 6);
+      for (const s of [1, -1]) rohr('spanten', 0.009, V(0, y + 0.1, s * d / 3), V(0, knoten, 0), 6);
+    },
+  });
   // runde Leuchte über dem Tisch an einer Stange (Gruppe 3)
   const TZ = TISCH.z;
   zylinder('spanten', 0.45, 0.12, M(0, 3.84, TZ), 32);
@@ -209,6 +226,8 @@ function erstelleRaumA({ renderer, zufall }) {
 
   // ---------- Übersichtsschirm über dem Navigator (zum Kapitän geneigt) ----------
   const { uebersicht, ueM, UE } = baueUebersicht(W, { tz: TZ, rFront: huf.rFront, decke: DECKE, strebeZ: HZ, funken });
+  // R31 Drehsirenen links und rechts neben der Übersicht (bausteine.js sirenenOrte)
+  const sirenen = baueSirenen(W, szene, { orte: sirenenOrte(uebersicht, UE), deckeBei: () => DECKE });
 
   // ---------- R30 Schadens-Projektion (Bug-Backbord-Ecke über/hinter der Waffenstation) ----------
   const proj = baueProjektion(W, { mitte: V(...PROJ_A.mitte), auge: kapitaenAugen(TZ).kapAuge, breite: PROJ_A.breite, vor: PROJ_A.vor, ueber: PROJ_A.ueber, seit: PROJ_A.seit, deckeBei: () => DECKE, karte: T.schaden });
@@ -242,6 +261,7 @@ function erstelleRaumA({ renderer, zufall }) {
   }
   verdecker.push(weltBox(ueM, -UE.b / 2 - 0.07, UE.b / 2 + 0.07, -UE.h / 2 - 0.07, UE.h / 2 + 0.07, -0.14, 0.01));      // großer Schirm
   verdecker.push(proj.gehaeuse); funken.push(proj.funke); // R30: Projektor (die Fläche selbst ist Licht → kein Verdecker)
+  verdecker.push(...sirenen.gehaeuse);                     // R31: Sirenen (Kuppel + Sockel + Abhängung unten)
   rundeVerdecker(verdecker);
 
   // ---------- Licht (feste Anzahl) ----------
@@ -255,10 +275,13 @@ function erstelleRaumA({ renderer, zufall }) {
   // ---------- Alarm + Störung + Ambiente (R27, bausteine.js) ----------
   const dimmFarbe = [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht].map((s) => s.material).concat(MAT.deko);
   const ambiente = baueAmbiente({ MAT, lampen, lampenF, blinkIdx, himmel, tischLicht, raumLichter, dimmFarbe, rnd });
+  // R31: Pendel bewegen die drei Raumlichter mit; die Sirene leiht das Heck-Licht (Gruppe 2)
+  const leuchten = pendelSteuerung(pendel, { lichter: raumLichter, lampeMat: [MAT.lampe0, MAT.lampe1, MAT.lampe2], gruppen: [0, 1, 2], rnd });
+  const sirene = sirenenSteuerung(sirenen, { licht: raumLichter[2], grenze: new THREE.Box3(V(-HX + 0.3, 0.5, -HZ + 0.3), V(HX - 0.3, DECKE - 0.3, HZ - 0.3)) });
 
   return schnittstelle({
     szene, W, netze, lampen, hufeisen: huf, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente, umgebung, tz: TZ,
-    variante: 'a', decke: DECKE, projektion: proj,
+    variante: 'a', decke: DECKE, projektion: proj, pendel, leuchten, sirenen, sirene,
     grenze: { minX: -HX + 0.3, maxX: HX - 0.3, minZ: -HZ + 0.3, maxZ: HZ - 0.3 },
     eingang: { pos: new THREE.Vector3(0, RAUM.auge, -HZ + 0.8), blick: new THREE.Vector3(0, 2.0, TZ + 2.0) },
   });
