@@ -146,11 +146,13 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     if (id !== null && turmWahl.size) weiseZu(id);
     zeichneJetzt();
   }
-  function weiseZu(zielId) {
-    if (!turmWahl.size) { meldeStatus('Erst Türme auswählen (Kacheln oder OBEN / UNTEN / HAUPTBATT.)', true); return; }
-    const r = schicke({ station: 'waffen', art: 'zuweisung', tuerme: [...turmWahl], zielId });
-    if (r && r.ok === false) return;
-    meldeStatus(zielId === null ? turmWahl.size + ' Türme zurück auf AUTOMATIK' : turmWahl.size + ' Türme → Ziel ' + String(zielId).padStart(2, '0'));
+  /** R32: tuerme = Liste der Turm-Indizes (Standard: die Auswahl) — auch vom Feuerleit-Schirm (feuerleitung.js) benutzt. */
+  function weiseZu(zielId, tuerme = [...turmWahl]) {
+    if (!tuerme.length) { meldeStatus('Erst Türme auswählen (Kacheln oder OBEN / UNTEN / HAUPTBATT.)', true); return false; }
+    const r = schicke({ station: 'waffen', art: 'zuweisung', tuerme, zielId });
+    if (r && r.ok === false) return false;
+    meldeStatus(zielId === null ? tuerme.length + ' Türme zurück auf AUTOMATIK' : tuerme.length + ' Türme → Ziel ' + String(zielId).padStart(2, '0'));
+    zeichneJetzt(); return true;
   }
   function zeichneJetzt() { uhrSchirm = TAKT_SCHIRM; uhrDom = TAKT_DOM; }
 
@@ -492,6 +494,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   }
 
   return { get aktiv() { return aktiv; }, get posten() { return posten; }, zeigePosten, aktualisiere, waehleKontakt,
+    turmWahl, weiseZu, // R32: gemeinsame Turm-Auswahl + Zuweisung für den Feuerleit-Schirm am Waffen-Pult
     setzeLive(an) { live = !!an; if (live) zeichneJetzt(); },
     /** R27: gewählter Reparaturtrupp (Klick auf die Schadenstafel schickt ihn) */
     get truppWahl() { return gewaehlterTrupp; }, lageschirm: schirm, wurzel,
