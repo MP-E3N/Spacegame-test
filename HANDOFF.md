@@ -3,18 +3,36 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 29 gepusht**, R30 lokal, 2026-11-29).
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (21 Dateien, ~90 s).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 29 gepusht**, R30 + R31 lokal, 2026-11-29).
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (22 Dateien, ~100 s).
 
-## HIER STEHEN GEBLIEBEN (2026-11-29, nach Runde 30)
-- **Runde 30 lokal committet, NICHT gepusht.** Nutzer testet mit Checkliste (Chat) und schickt eine nummerierte Liste.
-- **Nutzer fragen:** (1) Ton jetzt „echt“ genug? (`spiel.ton.hoerprobe()`: Alarm Gelb/Rot, dann Treffer leicht/mittel/schwer) — sonst
+## HIER STEHEN GEBLIEBEN (2026-11-29, nach Runde 31)
+- **Runden 30 + 31 lokal committet, NICHT gepusht.** Nutzer testet mit Checkliste (Chat) und schickt eine nummerierte Liste.
+- **Nutzer fragen (R31):** Kurs zeichnen am Tisch ok? Kam bei R wieder ein Fehler — Text der FEHLER-Meldung bzw.
+  `sessionStorage['schwarmfront.letzterFehler']`? Sirenen groß genug / Finger sichtbar? Pendeln zu stark/zu schwach? Funken jetzt selten genug?
+- **Nutzer fragen (R30):** (1) Ton jetzt „echt“ genug? (`spiel.ton.hoerprobe()`: Alarm Gelb/Rot, dann Treffer leicht/mittel/schwer) — sonst
   CC0-Aufnahmen als Schicht unter der Synthese (Freigabe + ENTSCHEIDUNGEN nötig).
 - **Projektion: Nutzer-Entscheidung 2026-11-29 „So lassen“** — große Fassung bleibt, auch wenn sie aus der Kapitäns-Standardansicht
   links angeschnitten ist (Hinsehen per Alt / A-D). Kleine Fassung (Branch `runde30/setbauer`, df77e19) verworfen; nicht ungefragt ändern.
-- Weiter offen: Turm-Zuweisung NICHT ungefragt bauen (Filter R23/R27); Funken/Rauch fallen in B durch die Galerie (braucht
+- **Turm-Zuweisung gebaut (R31, Nutzerwunsch)** — die alte Sperre gilt nicht mehr.
+- Weiter offen: Funken/Rauch fallen in B durch die Galerie (braucht
   Bodenhöhe je x,z in effekte.js — Setbauer bietet `raum.bodenHoehe(x, z)` an); G-Nah-Ansicht ohne Navigator-Knöpfe; Holo-Tisch im
   Stromausfall; Pult-Summer noch leicht tonal (Toningenieur ersetzt sie bei Bedarf durch Klicks).
+
+## Runde 31 (2026-11-29, Team)
+Nutzerliste nach Test R30 (8 Punkte); Protokoll `.claude/team/protokolle/2026-11-29-runde31.md`. **Lokal committet.**
+1. **Cheat-Menü** (`src/gefecht/konsole.js`, ^ oder Knopf): Typ · Anzahl · Richtung (relativ zum Bug, Rundum) · Abstand → ERSCHEINEN
+   LASSEN, Schnell-Knöpfe, Wellen/Leeren/Neu; Befehlszeile unter „Erweitert“; gibt in der Brücke den Zeigerfang frei.
+2. **Kurs zeichnen** am Lagetisch (`lagetisch.js`): Maustaste auf leerem Tisch halten + ziehen → bis 8 Wegpunkte; R bleibt;
+   Knopf ROUTE PLANEN (R) in der Tafel. R-Fehler des Nutzers nicht nachstellbar.
+3. Funken selten (Sperre 8 s, mittel 15 %, schwer 35 %, `ambiente.js`), kein roter Bildrand in der Brücke.
+4. **Alt** = 360° umsehen, Fadenkreuz springt in die Mitte. 5. **F** = Interaktion (nicht mehr E); Navigator sinkt auch mit Y.
+6. **Variante B Standard**; **rote Drehsirenen** (Setbauer) ab Rumpf < 50 % oder ausgefallenem Bereich (bruecke.js `SIRENE_AB`).
+7. **Pendelleuchten** (Setbauer): schwingen bei Treffern (`ambiente.treffer → raum.schwinge`) und mit der Neigung (`raum.setzeNeigung`).
+8. **Turm-Zuweisung**: `waffen.zuweisung { tuerme, zielId }` → `zentrale W.zuweisung` → `turmziel.js zugewiesenSchritt`; Waffen-Tafel:
+   Kacheln/OBEN/UNTEN/HAUPTBATT. wählen, Kontakt anklicken (Liste, Tafel-Radar, Lage-Schirm am Pult) = zuweisen, AUTOMATIK.
+- Debug: `spiel.konsole.spawne({ typ, anzahl, abstand, richtung })`, `spiel.cic.waehleKontakt(id)`, `spiel.raum.sirene(true)`,
+  `spiel.raum.schwinge(1)`, `spiel.zentrale.zustand.waffen.zuweisung`.
 
 ## Runde 30 (2026-11-29, Team)
 Nutzerliste (6 Punkte); Protokoll `.claude/team/protokolle/2026-11-29-runde30.md`. **Lokal committet.**

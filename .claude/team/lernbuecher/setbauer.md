@@ -32,3 +32,9 @@
   Branch (df77e19). Lehre: für alles, was in einer Standardansicht sichtbar sein soll, ZUERST die echte Kamera nachbauen und den
   freien Bildbereich (inkl. DOM-Tafeln) ausrechnen, dann die Größe festlegen; Nachbau-Kamera gegen ein Browser-Standbild abgleichen
   (Abweichung R30: Nachbau ~70 % außerhalb, Browser ~⅓).
+
+- 2026-11-29 Runde 31 (Drehsirene, Pendelleuchten) — Hängeleuchten waren verschmolzen, B-Pendel schlug bei 15° an den Projektor,
+  Sirenenlicht in A klebte an der Bugwand, Sirene erreichte den Zielwert nie exakt. → `W.abseits` + InstancedMesh, Gelenk statt
+  zwei Stangen, B-Pendel z 0,9, Licht in Grenzbox gekappt, Einrasten bei 1 %. Messung: 0 Treffer bei 15° in 24 Richtungen, 2 %
+  Rest nach 8 s, Licht exakt zurück. Lehre: bewegliche Teile über den GANZEN Bewegungsraum prüfen; Übergänge, die etwas exakt
+  zurückgeben, brauchen ein Einrasten; nie `sed -i` auf CRLF.

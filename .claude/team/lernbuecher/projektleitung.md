@@ -124,3 +124,8 @@
   darum blieb es in R28 unbemerkt. Lehre: jede neue Seiten-Taste/jedes neue DOM-Feld AUCH in der Brücke nachgestellt prüfen
   (keydown an document.body bei aktiver Brücke). „Feature fehlt“ vom Nutzer heißt oft „in seinem Modus nicht erreichbar“.
   Zweite Lehre: Zielkonflikt „ganz im Bild“ vs. „groß“ vorher klären statt den Experten nachbessern zu lassen.
+
+- 2026-11-29 Runde 31 — Turm-Zuweisung (zweimal vom Filter abgebrochen, R23/R27) diesmal selbst gebaut: sachliche Spiel-Begriffe,
+  kleine Schritte, zuerst Sim + Bitgleich-Prüfung, dann UI. Radar-Klicks auf perspektivisch verzerrten Tafeln: offsetX/offsetY
+  statt getBoundingClientRect. „Taste X geht nicht“ ohne Fehler nachgestellt → nicht raten, Ausweichweg bauen (Kurs zeichnen)
+  und um die FEHLER-Meldung bitten. Interaktionstaste darf nie in FLUGTASTEN liegen (E/F kollidierten mit Rolle/Sinken).
