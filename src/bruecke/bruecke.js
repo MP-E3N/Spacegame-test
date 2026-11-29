@@ -101,7 +101,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const bildhoehe = () => effekte.bildhoehe?.(bild.renderer.domElement.height || innerHeight);
   addEventListener('resize', bildhoehe); bildhoehe();
   let fov = 70, ruck = 0, schrittPhase = 0;
-  const schirme = erstelleSchirme({ raum, gefecht, zentrale, sende, meldung, beiKontakt: (id) => cic.waehleKontakt?.(id) }); // R31: Radar-Klick am Waffen-Pult
+  const schirme = erstelleSchirme({ raum, gefecht, zentrale, sende, meldung, beiKontakt: (id) => cic.waehleKontakt?.(id), // R31: Radar-Klick am Waffen-Pult
+    turmWahl: cic.turmWahl ?? null, weiseZu: cic.weiseZu ? (zielId, tuerme) => ({ ok: cic.weiseZu(zielId, tuerme) !== false }) : null }); // R32: Feuerleit-Schirm
   const tafeln = erstelleTafeln({ raum, cic });
   const ambiente = erstelleAmbiente({ raum, effekte, zentrale, ton });
   // R29: Drehregler unter der Fluglage am Navigator (Kurs, Nick, Roll → Autopilot)

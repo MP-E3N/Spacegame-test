@@ -129,3 +129,8 @@
   kleine Schritte, zuerst Sim + Bitgleich-Prüfung, dann UI. Radar-Klicks auf perspektivisch verzerrten Tafeln: offsetX/offsetY
   statt getBoundingClientRect. „Taste X geht nicht“ ohne Fehler nachgestellt → nicht raten, Ausweichweg bauen (Kurs zeichnen)
   und um die FEHLER-Meldung bitten. Interaktionstaste darf nie in FLUGTASTEN liegen (E/F kollidierten mit Rolle/Sinken).
+
+- 2026-11-29 Runde 32 — Unter Pointer Lock liefert der Browser weiter ECHTE pointermove mit eingefrorenem clientX/Y; wer
+  nachgestellte Ereignisse an derselben Leinwand auswertet, muss die echten schlucken. Prüfweg: pointerLockElement vortäuschen +
+  echte Maus (computer-Werkzeug) — reine JS-Ereignisse hätten den Fehler nie gezeigt. Live-Ziele bewegen sich: Klickpositionen
+  frisch berechnen, nie aus einem älteren Standbild.

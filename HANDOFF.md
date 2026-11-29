@@ -3,11 +3,13 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 29 gepusht**, R30 + R31 lokal, 2026-11-29).
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (22 Dateien, ~100 s).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 29 gepusht**, R30–R32 lokal, 2026-11-29).
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (23 Dateien, ~110 s).
 
-## HIER STEHEN GEBLIEBEN (2026-11-29, nach Runde 31)
-- **Runden 30 + 31 lokal committet, NICHT gepusht.** Nutzer testet mit Checkliste (Chat) und schickt eine nummerierte Liste.
+## HIER STEHEN GEBLIEBEN (2026-11-29, nach Runde 32)
+- **Runden 30–32 lokal committet, NICHT gepusht.** Nutzer testet mit Checkliste (Chat) und schickt eine nummerierte Liste.
+- **Nutzer fragen (R32):** Feuerleit-Schirm verständlich? Turmnummern ab 00 ok? Farben kräftig genug? Kurs zeichnen jetzt ohne
+  Umweg über die Außenansicht? (Sirene bei „60 %“ und kein roter Rand: Nutzer zufrieden, R31.)
 - **Nutzer fragen (R31):** Kurs zeichnen am Tisch ok? Kam bei R wieder ein Fehler — Text der FEHLER-Meldung bzw.
   `sessionStorage['schwarmfront.letzterFehler']`? Sirenen groß genug / Finger sichtbar? Pendeln zu stark/zu schwach? Funken jetzt selten genug?
 - **Nutzer fragen (R30):** (1) Ton jetzt „echt“ genug? (`spiel.ton.hoerprobe()`: Alarm Gelb/Rot, dann Treffer leicht/mittel/schwer) — sonst
@@ -18,6 +20,14 @@
 - Weiter offen: Funken/Rauch fallen in B durch die Galerie (braucht
   Bodenhöhe je x,z in effekte.js — Setbauer bietet `raum.bodenHoehe(x, z)` an); G-Nah-Ansicht ohne Navigator-Knöpfe; Holo-Tisch im
   Stromausfall; Pult-Summer noch leicht tonal (Toningenieur ersetzt sie bei Bedarf durch Klicks).
+
+## Runde 32 (2026-11-29, Team)
+Nutzerliste nach Test R31; Protokoll `.claude/team/protokolle/2026-11-29-runde32.md`. **Lokal committet.**
+1. **Kurs zeichnen** blieb auf einer Stelle: unter Zeigerfang kamen echte pointermove mit eingefrorenem clientX/Y an die Leinwand →
+   `zeiger.js` schluckt sie, solange der Fang aktiv ist (8f40947).
+2. **Feuerleit-Schirm** (`src/bruecke/feuerleitung.js`, Schiffbauer) auf dem Lage-Schirm am Waffen-Pult: Türme auf der Draufsicht
+   wählen (Klick, Strg = dazu, Gruppenknöpfe), Ziel im Radar (Kurs oben) anklicken = zuweisen, Rechtsklick = Automatik, Farben je Ziel.
+   Auswahl gemeinsam mit der Tafel (`cic.turmWahl`, `cic.weiseZu`).
 
 ## Runde 31 (2026-11-29, Team)
 Nutzerliste nach Test R30 (8 Punkte); Protokoll `.claude/team/protokolle/2026-11-29-runde31.md`. **Lokal committet.**

@@ -4,6 +4,8 @@
 //        R27: Lage-Schirme neben den Hauptschirmen — Waffen: eigener Lageschirm (Kontakte, Priorität des Kapitäns),
 //        Technik: Schadenstafel (schadensbild.js, Schiffbauer). Klicks kommen als UV vom Fadenkreuz (bruecke.js).
 //        R30: die Schadenstafel zusätzlich groß als Raum-Projektion (raum.projektion, gleiche Textur).
+//        R32 (Nutzer: „die manuelle Turmkontrolle am Waffentechnikerplatz ist nicht intuitiv“): Waffen-Lage-Schirm = Feuerleit-
+//        Schirm (feuerleitung.js, Schiffbauer): links Türme auf der Schiffs-Draufsicht wählen, rechts Ziel auf dem Radar anklicken.
 // LIEFERT: erstelleSchirme({ raum, gefecht, zentrale, sende?, meldung?, beiKontakt?(zielId) (R31) }) → { aktualisiere(dt, zeit), zeiger(id, u, v),
 //          klick(id, u, v, taste, mods, { truppNr }) → true wenn behandelt }
 // REGEL: liest nur. Feste Leinwände, Zeichnen ≤ 5 Hz (Übersicht 10 Hz) und nur, solange die Brücke gezeigt wird.
@@ -13,6 +15,7 @@ import { FAHRTSTUFEN, STATIONEN } from '../netz/stationsbefehle.js';
 import { zuWelt } from '../sim/ki/schiffsrahmen.js';
 import { erstelleSchadensbild } from './schadensbild.js';
 import { erstelleFluglage } from './fluglage.js';
+import { erstelleFeuerleitung } from './feuerleitung.js';
 
 const GRUEN = '#8affa8', MATT = '#4f9a66', BERN = '#e0a040', ROT = '#ff5a3a';
 const VOR = { x: 0, y: 0, z: 1 };
@@ -28,7 +31,7 @@ function textur(mesh, breite, hoehe) {
 const grad3 = (rad) => String(Math.round(((rad * 180 / Math.PI) % 360 + 360) % 360) % 360).padStart(3, '0');
 const uhrzeit = (takt) => { const s = Math.floor(takt / 60); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 
-export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, meldung = () => {}, beiKontakt = null }) {
+export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, meldung = () => {}, beiKontakt = null, turmWahl = null, weiseZu = null }) {
   const Zs = zentrale.zustand, P = raum.posten;
   const ueber = raum.uebersicht ? textur(raum.uebersicht, 1024, 576) : null;
   const ueberSchirm = ueber ? erstelleLageschirm({ canvas: ueber.canvas, gefecht, zentrale, feste: { breite: 1024, hoehe: 576 } }) : null;
@@ -41,7 +44,10 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
   const kap = P.kapitaen?.schirm ? textur(P.kapitaen.schirm, 512, 320) : null;
   // R27: Lage-Schirme
   const wafLage = P.waffen?.lage ? textur(P.waffen.lage, 768, 576) : null;
-  const wafLageSchirm = wafLage ? erstelleLageschirm({ canvas: wafLage.canvas, gefecht, zentrale, feste: { breite: 768, hoehe: 576 } }) : null;
+  // R32: mit gemeinsamer Turm-Auswahl (CIC) → Feuerleit-Schirm; ohne (Tests/alte Aufrufer) der Lageschirm wie bisher
+  const feuer = wafLage && turmWahl ? erstelleFeuerleitung({ canvas: wafLage.canvas, gefecht, zentrale, wahl: turmWahl,
+    weiseZu: weiseZu ?? ((zielId, tuerme) => sende({ station: 'waffen', art: 'zuweisung', tuerme, zielId })), meldung }) : null;
+  const wafLageSchirm = wafLage && !feuer ? erstelleLageschirm({ canvas: wafLage.canvas, gefecht, zentrale, feste: { breite: 768, hoehe: 576 } }) : null;
   if (wafLageSchirm) wafLageSchirm.massstab = 3000;
   const tecLage = P.technik?.lage ? textur(P.technik.lage, 880, 480) : null;
   const schaden = tecLage ? erstelleSchadensbild({ canvas: tecLage.canvas, gefecht, zentrale }) : null;
@@ -108,7 +114,8 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
     if (fluglage && (uhrF += dt) >= 1 / 24) { uhrF = 0; fluglage.zeichne(zeit); navLage.tex.needsUpdate = true; }
     if ((uhrL += dt) >= 1 / 12) {
       uhrL = 0;
-      if (wafLageSchirm) { wafLageSchirm.zeichne(zeit); wafLage.tex.needsUpdate = true; }
+      if (feuer) { feuer.zeichne(zeit); wafLage.tex.needsUpdate = true; }
+      else if (wafLageSchirm) { wafLageSchirm.zeichne(zeit); wafLage.tex.needsUpdate = true; }
       if (schaden) { schaden.zeichne(zeit); tecLage.tex.needsUpdate = true; }
     }
     if (ueberSchirm && (uhrU += dt) >= 0.1) { uhrU = 0; ueberSchirm.zeichne(zeit); ueber.tex.needsUpdate = true; }
@@ -120,7 +127,8 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
       if (kap) zeichneKapitaen();
     }
   }
-  function zeiger() { /* Hover auf den Lage-Schirmen: derzeit ohne eigene Anzeige */ }
+  /** Hover auf den Lage-Schirmen (u/v null = weg). R32: Feuerleit-Schirm hebt Turm/Kontakt hervor. */
+  function zeiger(id, u, v) { if (feuer) feuer.zeiger(id === 'waffen' ? u : null, id === 'waffen' ? v : null); }
   /** Klick auf einen Lage-Schirm (UV, v = 1 oben). Technik: Bereich anklicken = gewählten Trupp dorthin schicken. */
   function klick(id, u, v, taste, mods, { truppNr = 1 } = {}) {
     if (id === 'technik' && schaden && taste === 0) {
@@ -132,6 +140,7 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
     }
     // R31 (Nutzer: „der Waffentechniker kann keine Ziele auf seinem Radar anklicken“): Klick auf einen Kontakt = auswählen
     // (sind Türme gewählt, bekommen sie das Ziel — cic.waehleKontakt)
+    if (id === 'waffen' && feuer) return feuer.klick(u, v, taste, { strg: !!mods?.strg, umschalt: !!mods?.umschalt }) || true;
     if (id === 'waffen' && wafLageSchirm && taste === 0) {
       const zid = wafLageSchirm.kontaktAm(u * wafLage.canvas.width, (1 - v) * wafLage.canvas.height);
       if (zid !== null) { beiKontakt?.(zid); meldung('Waffen: Kontakt ' + String(zid).padStart(2, '0') + ' gewählt'); }

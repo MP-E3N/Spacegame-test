@@ -69,3 +69,9 @@
 - 2026-11-28 Runde 29 (Soll-Marken Fluglage) — neue Zeilen kosten Ringgröße → erst messen, welche Testgrenze kippt, dann Platz
   gewinnen (Kopf 44→36). Soll- und Kurvenmarke gleiche Farbe → über Form/Größe unterscheiden. Edge-Harness braucht
   <meta charset="utf-8"> (°, −, ◄).
+
+- 2026-11-29 Runde 32 (Feuerleit-Schirm) — Silberlanze-Türme paarweise oben/unten an derselben Stelle, Bug-Gruppe 20 m gestaffelt →
+  Symbole lagen übereinander. Rumpf quer schematisch gestreckt, Symbole beim Aufbau entzerrt (Zwillinge vorsortiert, Abstoßen +
+  Feder, Führungslinie), Schildlage aus 7 Kandidaten. Messung: ≥ 42 px Abstand bei 19 px Fangradius, 0 Fehltreffer (170/220),
+  0,02 ms je Bild. Lehre: bei Bedienflächen zuerst Klickbarkeit (Abstand ≥ 2 × Fangradius), dann Maßstab; Farbtabellen gegen
+  belegte Bedeutungen (rot = Schaden, grün = frei) prüfen.
