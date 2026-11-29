@@ -22,6 +22,10 @@
 //   R29 (Schnittstelle N): 13) navigator.regler gier/nick/roll — je unter seinem Fluglage-Drittel, Ø 7–9 cm, in huelle
 //      und schirmfeld, vom Stand und aus der Rahmen-Ansicht frei und im Bild, setze() dreht im Uhrzeigersinn ohne
 //      neue Objekte.
+//   R30 (E-R30-2): 14) projektion — Form/Material (additiv, ohne Tiefe, beidseitig, Rückseite gespiegelt), Maße 3,2–4 m
+//      in 880:480, Normale = Geometrie, lesbar vom Kapitän (gebeugt/Stand) + Ring + Eingang (Vorderseite, Proben frei),
+//      nie über der Übersicht, keine Sichtlinie zu Übersicht/Pult-/Lageschirmen durch Fläche oder Kegel, Hüllen frei,
+//      Kegel frei, Projektor-Kopf ohne fremde Geometrie, Uniforms ≤ 1, folgt schirmHell/Störung, genau 1 Draw-Call.
 //   Jede Gegenprobe füttert die Prüfung mit absichtlich falschen Daten und MUSS anschlagen.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“ je Variante; Exit-Code 1 bei FEHLER.
 //   `node tests/bruecke.mjs` = Vergleich + beide Varianten (je ein Kindprozess) · `node tests/bruecke.mjs b` = nur B ·
@@ -664,6 +668,146 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     const r = reg[0], a = inSchirm(marke(r)); r.setze(-Math.PI / 2); const b = inSchirm(marke(r)); r.setze(0);
     const faelschlich = b.x - a.x > 0.02;
     zeile('Gegenprobe: setze(−π/2) gilt nicht als Uhrzeigersinn', 'erkannt', faelschlich ? 'NICHT erkannt' : 'erkannt (Δx ' + ((b.x - a.x) * 1000).toFixed(0) + ' mm)', !faelschlich);
+  }
+}
+
+// ---------------- 14) Große Schadens-Projektion (R30, Schnittstelle E-R30-2) ----------------
+{
+  const PJ = B.projektion, mesh = PJ?.mesh, mat = mesh?.material, U14 = mat?.uniforms ?? {};
+  // Form
+  const fFehl = [];
+  if (!mesh?.isMesh || mesh.parent !== B.szene || !mesh.visible) fFehl.push('mesh nicht sichtbar in der Szene');
+  if (typeof PJ?.setzeKarte !== 'function') fFehl.push('setzeKarte fehlt');
+  if (!PJ?.mitte?.isVector3 || !PJ?.normal?.isVector3 || !(PJ?.breite > 0) || !(PJ?.hoehe > 0)) fFehl.push('mitte/normal/breite/hoehe');
+  if (!mat?.isShaderMaterial || !mat.transparent || mat.depthWrite || mat.blending !== THREE.AdditiveBlending || mat.side !== THREE.DoubleSide) fFehl.push('Material nicht additiv/transparent/ohne Tiefe/beidseitig');
+  if (!U14.karte?.value?.isTexture) fFehl.push('keine Platzhalter-Karte');
+  if (PJ?.mitte && B.verdecker.some((b) => b.containsPoint(PJ.mitte))) fFehl.push('Fläche steht in einem Verdecker (Licht ≠ Verdecker)');
+  // setzeKarte: dieselbe Textur landet im Shader, null ändert nichts
+  const platz = U14.karte?.value, probe = new THREE.Texture();
+  PJ?.setzeKarte?.(probe); const gesetzt = U14.karte?.value === probe; PJ?.setzeKarte?.(null); const bleibt = U14.karte?.value === probe; PJ?.setzeKarte?.(platz); probe.dispose();
+  if (!gesetzt || !bleibt) fFehl.push('setzeKarte setzt die Karte nicht');
+  if (!/gl_FrontFacing/.test(mat?.fragmentShader ?? '') || !/1\.0 - uv\.x/.test(mat?.fragmentShader ?? '')) fFehl.push('Rückseite nicht gespiegelt');
+  if (!/min\(c \* hell/.test(mat?.fragmentShader ?? '')) fFehl.push('Ausgabe ungedeckelt');
+  zeile('R30: projektion { mesh, setzeKarte, mitte, normal, breite, hoehe } · ShaderMaterial additiv, depthWrite aus, beidseitig, Rückseite gespiegelt', 'vollständig',
+    fFehl.length ? fFehl.join('; ') : `ok · ${mesh.name} · ${mesh.geometry.attributes.position.count / 3} Dreiecke`, !fFehl.length);
+  if (!fFehl.length) {
+    // Fläche aus der Geometrie (art 0): Ecken nach UV, Maße, Normale, Bild oben = oben
+    const g = mesh.geometry, pos = g.attributes.position, uv = g.attributes.uv, art = g.attributes.art;
+    const ecke = {};
+    for (let i = 0; i < pos.count; i++) if (art.getX(i) === 0) ecke[uv.getX(i) + '' + uv.getY(i)] = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const b = ecke['00'].distanceTo(ecke['10']), h = ecke['00'].distanceTo(ecke['01']);
+    const nGeo = new THREE.Vector3().subVectors(ecke['10'], ecke['00']).cross(new THREE.Vector3().subVectors(ecke['01'], ecke['00'])).normalize();
+    const mGeo = Object.values(ecke).reduce((s, q) => s.add(q), new THREE.Vector3()).divideScalar(4);
+    const unten = Math.min(...Object.values(ecke).map((q) => q.y)), oben = Math.max(...Object.values(ecke).map((q) => q.y));
+    const mOk = b >= 3.2 && b <= 4.0 && Math.abs(b / h - 880 / 480) < 0.005 && Math.abs(b - PJ.breite) < 1e-3 && Math.abs(h - PJ.hoehe) < 1e-3
+      && nGeo.dot(PJ.normal) > 0.9999 && mGeo.distanceTo(PJ.mitte) < 1e-3 && ecke['01'].y > ecke['00'].y + 0.5 && ecke['11'].y > ecke['10'].y + 0.5 && unten >= 1.85;
+    zeile('R30: Fläche ' + (VARIANTE === 'a' ? 'A' : 'B') + ' — Breite 3,2–4 m, 880:480, Mitte/Normale = Geometrie, v = 1 oben, Unterkante ≥ 1,85 m', 'alle',
+      `${b.toFixed(2)} × ${h.toFixed(3)} m (${(b / h).toFixed(4)}:1) · Mitte ${f2(PJ.mitte)} · Normale ${f2(PJ.normal)} · y ${unten.toFixed(2)}–${oben.toFixed(2)} m`, mOk);
+
+    // Lesbarkeit: Kapitän (gebeugt/Stand), Ring alle 20° (gebeugt), Eingang → Vorderseite, Proben (11 × 6) frei
+    const ohne = ziele.filter((o) => o !== mesh);
+    const x = new THREE.Vector3().subVectors(ecke['10'], ecke['00']).normalize(), y = new THREE.Vector3().subVectors(ecke['01'], ecke['00']).normalize();
+    const proben = [];
+    for (let i = 0; i <= 10; i++) for (let j = 0; j <= 5; j++) proben.push(ecke['00'].clone().addScaledVector(x, b * (0.005 + 0.99 * i / 10)).addScaledVector(y, h * (0.005 + 0.99 * j / 5)));
+    const rr = new THREE.Raycaster();
+    const freiZu = (a, p, liste = ohne) => { const r = p.clone().sub(a), d = r.length(); rr.set(a, r.normalize()); rr.near = 0; rr.far = d - 0.02; return !rr.intersectObjects(liste, false)[0]; };
+    const lAugen = [['Kapitän gebeugt', auge.gebeugt], ['Kapitän Stand', stande.kapitaen], ['Eingang', B.eingang.pos]];
+    for (const { w, p } of ringPunkte) if (Math.round(w * 180 / Math.PI) % 20 === 0) {
+      const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize();
+      lAugen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, 0.45).setY(2.02)]);
+    }
+    const lese = (n, mitFrei = true) => lAugen.map(([an, a]) => {
+      const zu = a.clone().sub(PJ.mitte).normalize(), d = a.distanceTo(PJ.mitte);
+      return { an, nd: n.dot(zu), frei: mitFrei ? proben.filter((p) => freiZu(a, p)).length : 0, hoch: 2 * Math.atan(h / 2 / d) * 180 / Math.PI, d };
+    });
+    const L14 = lese(PJ.normal);
+    const kap = L14.slice(0, 2), rest = L14.slice(2);
+    const lOk = kap.every((l) => l.nd >= 0.95) && L14.every((l) => l.nd >= 0.3 && l.frei >= proben.length * 0.95);
+    // Schrift 18 px (von 480) aus dem gebeugten Kapitän bei 1080 Bildzeilen, 70° senkrecht
+    const pxJeGrad = 1080 / 70, schrift = 18 / 480 * L14[0].hoch * pxJeGrad;
+    zeile('R30: lesbar — Normale·Blick Kapitän ≥ 0,95 · Ring/Eingang ≥ 0,3 (Vorderseite) · Proben frei ≥ 95 %', 'alle',
+      `${kap.map((l) => `${l.an} ${l.nd.toFixed(3)} ${l.frei}/${proben.length} ${l.d.toFixed(1)} m ${l.hoch.toFixed(1)}°`).join(' · ')} · Ring/Eingang n·Blick ≥ ${Math.min(...rest.map((l) => l.nd)).toFixed(2)}, frei ≥ ${Math.min(...rest.map((l) => l.frei))}/${proben.length} · Schrift 18 px ≈ ${schrift.toFixed(1)} px Bild`, lOk);
+    // Gegenproben: umgedrehte Normale MUSS durchfallen, Kiste vor der Fläche MUSS Proben verdecken
+    const umgedreht = lese(PJ.normal.clone().negate(), false).slice(0, 2).every((l) => l.nd >= 0.95);
+    const kiste14 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2)); kiste14.position.copy(auge.gebeugt).lerp(PJ.mitte, 0.6); kiste14.updateMatrixWorld();
+    const mitKiste = proben.filter((p) => freiZu(auge.gebeugt, p, [...ohne, kiste14])).length;
+    zeile('Gegenprobe: umgedrehte Normale · Kiste vor der Projektion', 'nicht lesbar · < 95 % frei', `${umgedreht ? 'LESBAR' : 'nicht lesbar'} · ${mitKiste}/${proben.length}`, !umgedreht && mitKiste < proben.length * 0.95);
+
+    // Nichts verdecken: Blick durch die Proben trifft nie die Übersicht (Rahmen +3 %); Sichtlinien von allen Augen und
+    // Ständen zur Übersicht (Mitte + Ecken) und zu allen Pult-/Lageschirmen schneiden die Projektion (Fläche + Kegel) nicht
+    const ueGross = new THREE.Mesh(B.uebersicht.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); B.uebersicht.matrixWorld.decompose(ueGross.position, ueGross.quaternion, ueGross.scale);
+    ueGross.scale.set(1.03 + 0.14 / up.width, 1.03 + 0.14 / up.height, 1); ueGross.updateMatrixWorld(true);
+    const ueZiele = [ueGross, ...(B.haengeschirme ? [B.haengeschirme] : [])]; // B: Hängeschirme zeigen dasselbe Bild
+    const vAugen = [...lAugen, ...STATIONEN.map((s) => [s + '-stand', stande[s]])];
+    let ueber = 0; const ueberWo = [];
+    for (const [an, a] of lAugen) for (const p of proben) { rr.set(a, p.clone().sub(a).normalize()); rr.near = 0; rr.far = 50; if (rr.intersectObjects(ueZiele, false)[0]) { ueber++; ueberWo.push(an); } }
+    const sZiele = [...Object.entries(uPunkte).map(([k, p]) => ['Übersicht ' + k, p])];
+    for (const p of POSTEN) { sZiele.push([p, B.posten[p].schirm.getWorldPosition(new THREE.Vector3())]); if (B.posten[p].lage) sZiele.push([p + '.lage', B.posten[p].lage.getWorldPosition(new THREE.Vector3())]); }
+    for (const s of STATIONEN) sZiele.push([s + '.feld', B.posten[s].schirmfeld.mitte]);
+    const durch14 = [];
+    for (const [an, a] of vAugen) for (const [zn, z] of sZiele) { const r = z.clone().sub(a), d = r.length(); rr.set(a, r.normalize()); rr.near = 0; rr.far = d; if (rr.intersectObject(mesh, false)[0]) durch14.push(an + '→' + zn); }
+    zeile('R30: verdeckt nichts — Projektion nie über der Übersicht/den Hängeschirmen · keine Sichtlinie (Kapitän, Ring, Eingang, Stände → Übersicht, Pult-/Lageschirme) durch Fläche/Kegel', '0 · 0',
+      `${ueber}${ueber ? ' (' + [...new Set(ueberWo)].join(', ') + ')' : ''} · ${durch14.length}${durch14.length ? ': ' + durch14.slice(0, 6).join(', ') : ''} von ${vAugen.length * sZiele.length} Linien`, !ueber && !durch14.length);
+    // Gegenprobe: Projektion vor die Übersicht geschoben MUSS sie überdecken
+    const vorUe = uPunkte.mitte.clone().lerp(auge.gebeugt, 0.3);
+    const verschoben = proben.map((p) => p.clone().sub(PJ.mitte).add(vorUe));
+    let gegenUe = 0; for (const p of verschoben) { rr.set(auge.gebeugt, p.clone().sub(auge.gebeugt).normalize()); rr.near = 0; rr.far = 50; if (rr.intersectObjects(ueZiele, false)[0]) gegenUe++; }
+    zeile('Gegenprobe: Projektion vor die Übersicht verschoben', 'überdeckt', gegenUe ? `überdeckt (${gegenUe}/${proben.length})` : 'NICHT erkannt', gegenUe > 0);
+
+    // Hüllen: Box der Projektion (Fläche + Kegel + Linse) schneidet keine Pult-Hülle und nicht die Übersicht (+15 cm);
+    // Fläche schneidet keine Geometrie (Raster-Strecken); Kegel Linse → 4 Ecken + Mitte frei, Öffnung ≤ kegelMax
+    const pb = new THREE.Box3().setFromObject(mesh), ueBox = new THREE.Box3().setFromObject(B.uebersicht).expandByScalar(0.15);
+    const huellenZu = POSTEN.filter((p) => B.posten[p].huelle.intersectsBox(pb)).concat(ueBox.intersectsBox(pb) ? ['uebersicht'] : []);
+    const schnitt = [];
+    const strecke = (p, q) => { const r = q.clone().sub(p), d = r.length(); rr.set(p, r.normalize()); rr.near = 0; rr.far = d; const t = rr.intersectObjects(ohne, false)[0]; if (t) schnitt.push(t.object.name); };
+    const pk = (i, j) => ecke['00'].clone().addScaledVector(x, b * i).addScaledVector(y, h * j);
+    for (let k = 0; k <= 10; k++) { strecke(pk(0, k / 10), pk(1, k / 10)); strecke(pk(1, k / 10), pk(0, k / 10)); strecke(pk(k / 10, 0), pk(k / 10, 1)); strecke(pk(k / 10, 1), pk(k / 10, 0)); }
+    const linse = PJ.projektor.linse, achse = PJ.mitte.clone().sub(linse).normalize();
+    const kegelZiele = [ecke['00'], ecke['10'], ecke['11'], ecke['01'], PJ.mitte];
+    const kegelZu = kegelZiele.filter((p) => { const r = p.clone().sub(linse), d = r.length(); rr.set(linse, r.normalize()); rr.near = 0.12; rr.far = d - 0.02; return !!rr.intersectObjects(ohne, false)[0]; });
+    const oeffnung = Math.max(...kegelZiele.map((p) => p.clone().sub(linse).angleTo(achse))) * 180 / Math.PI;
+    zeile('R30: Hüllen frei (Pulte, Übersicht +15 cm) · Fläche schneidet nichts · Kegel Linse → Ecken + Mitte frei, Öffnung ≤ ' + M.PROJEKTOR.kegelMax + '°', 'alle',
+      `Hüllen ${huellenZu.length ? huellenZu.join(',') : 'frei'} · Schnitt ${schnitt.length ? [...new Set(schnitt)].join(',') : 'keiner'} (44 Strecken) · Kegel ${kegelZu.length ? kegelZu.length + ' zu' : '5/5 frei'}, Öffnung ${oeffnung.toFixed(0)}° · Linse ${f2(linse)}`,
+      !huellenZu.length && !schnitt.length && !kegelZu.length && oeffnung <= M.PROJEKTOR.kegelMax);
+
+    // Projektor-Kopf: in verdecker, keine fremde Geometrie im Umkreis 10 cm (Strahlengitter; erlaubt: der Kopf selbst und
+    // seine senkrechte Abhängung), Abstand zu den Punktlichtern ≥ 0,45 m
+    const kopf = PJ.projektor.huelle, haenger = PJ.projektor.haenger, um = kopf.clone().expandByScalar(0.1);
+    const fremdIn = (liste) => {
+      const fremd = [];
+      const erlaubt = (q) => kopf.clone().expandByScalar(0.005).containsPoint(q) || haenger.some((a) => q.y >= a.y - 0.01 && Math.hypot(q.x - a.x, q.z - a.z) <= M.PROJEKTOR.rohr + 0.012);
+      const N = 8, s = um.getSize(new THREE.Vector3());
+      for (const [ax, bx, cx] of [['x', 'y', 'z'], ['y', 'z', 'x'], ['z', 'x', 'y']]) for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+        const o = um.min.clone(); o[bx] += s[bx] * i / N; o[cx] += s[cx] * j / N;
+        const dir = new THREE.Vector3(); dir[ax] = 1;
+        rr.set(o, dir); rr.near = 0; rr.far = s[ax];
+        for (const t of rr.intersectObjects(liste, false)) if (um.containsPoint(t.point) && !erlaubt(t.point)) fremd.push(t.object.name);
+      }
+      return fremd;
+    };
+    const fremd = fremdIn(ohne);
+    const lichtAb = B.lichter.filter((l) => l.isPointLight).map((l) => kopf.distanceToPoint(l.position));
+    zeile('R30: Projektor-Kopf in verdecker · keine fremde Geometrie ≤ 10 cm (Gitter 3 × 9 × 9 Strahlen) · Punktlichter ≥ 0,45 m', 'alle',
+      `${B.verdecker.includes(kopf) ? 'in verdecker' : 'NICHT in verdecker'} · fremd ${fremd.length ? [...new Set(fremd)].join(',') + ' ×' + fremd.length : '0'} · Lichter ${lichtAb.map((d) => d.toFixed(2)).join('/')} m`,
+      B.verdecker.includes(kopf) && !fremd.length && lichtAb.every((d) => d >= 0.45));
+    const kisteP = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06)); kisteP.name = 'Gegenprobe';
+    kisteP.position.set(kopf.max.x + 0.05, (kopf.min.y + kopf.max.y) / 2, (kopf.min.z + kopf.max.z) / 2); kisteP.updateMatrixWorld();
+    const fremdGegen = fremdIn([...ohne, kisteP]).filter((n) => n === 'Gegenprobe').length;
+    zeile('Gegenprobe: Würfel 5 cm neben dem Projektor-Kopf', 'erkannt', fremdGegen ? `erkannt (${fremdGegen} Treffer)` : 'NICHT erkannt', fremdGegen > 0);
+
+    // Licht-Verhalten: Farben ≤ 1, folgt schirmHell (Stromausfall fast weg), Treffer-Störung erreicht den Shader, Zahlen
+    // statt Objekte; Draw-Calls: genau EIN Mesh „projektion:*“ (Kopf + Abhängung in den bestehenden Netzen)
+    const maxU = Math.max(U14.staerke.value, U14.strahl.value, U14.linse.value, U14.raster.value, U14.gitter.value, U14.kante.value, U14.tint.value.r, U14.tint.value.g, U14.tint.value.b);
+    let objektzahl = 0; B.szene.traverse(() => objektzahl++);
+    B.setzeAlarm('gruen'); schritt(30); const hellRuhe = U14.hell.value;
+    B.stromausfall(1.0); schritt(30); const hellAus = U14.hell.value;
+    schritt(60 * 2.6); const hellDanach = U14.hell.value;
+    B.stoerung(1); schritt(2); const stoerAn = U14.stoer.value; schritt(300); const stoerAus = U14.stoer.value;
+    let objektzahl2 = 0; B.szene.traverse(() => objektzahl2++);
+    let projNetze = 0; B.szene.traverse((o) => { if (o.isMesh && o.name.startsWith('projektion:')) projNetze++; });
+    zeile('R30: Uniforms ≤ 1 · hell Ruhe 1 → Stromausfall ≤ 0,05 → wieder 1 · Störung > 0 → abgeklungen · Objekte gleich · 1 Draw-Call', 'alle',
+      `max ${maxU.toFixed(2)} · hell ${hellRuhe.toFixed(2)} → ${hellAus.toFixed(3)} → ${hellDanach.toFixed(2)} · stoer ${stoerAn.toFixed(2)} → ${stoerAus.toFixed(3)} · Objekte ${objektzahl} → ${objektzahl2} · ${projNetze} Mesh, DC ${z0.dc} (vor R30 ${z0.dc - projNetze})`,
+      maxU <= 1 && Math.abs(hellRuhe - 1) < 1e-9 && hellAus <= 0.05 && Math.abs(hellDanach - 1) < 1e-9 && stoerAn > 0.5 && stoerAus < 0.01 && objektzahl === objektzahl2 && projNetze === 1);
   }
 }
 

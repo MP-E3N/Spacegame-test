@@ -3,7 +3,9 @@
 //        Lichtsteuerung (Alarm, Treffer-Störung, Flackern, Stromausfall) und die Rückgabe-Schnittstelle.
 // LIEFERT: werkstatt() → W (Sammler + Fabriken) · baueHufeisen(W, { tz, funken }) · baueLagetisch(W, { tz }) ·
 //          baueUebersicht(W, { tz, rFront, decke, strebeZ, funken }) · baueAmbiente({ … }) · schnittstelle({ … }) ·
+//          baueProjektion(W, { mitte, auge, breite, deckeBei, vor, ueber, seit, karte }) (R30) · kapitaenAugen(tz) ·
 //          Konstanten TISCH · RING · HUFEISEN · ALARM · ALARMSTUFEN · STOER · GRUPPEN · AMBIENTE · KNOPF (R29) ·
+//          PROJEKTION · PROJEKTOR (R30) ·
 //          Helfer M, mal, streu
 // REGEL: Raum-Achsen wie Schiff lokal: +Z = Bug, +X = Backbord, +Y oben, Boden y = 0, Augenhöhe 1,7 m.
 //        Variante A (raum.js) und B (raum_b.js) bauen NUR die Hülle (Wände, Decke, Möbel, Lichtorte) selbst; alles,
@@ -545,6 +547,141 @@ export function baueUebersicht(W, { tz, rFront, decke, strebeZ, funken }) {
   return { uebersicht, ueM, UE, neigung };
 }
 
+/** R30 Schadens-Projektion: Seitenverhältnis der Technik-Schadenstafel (Leinwand 880 × 480), Leuchtstärken (linear,
+ *  alle ≤ 1 → unter der Bloom-Schwelle 1,1), Rückseite gedämpft, Lichtkegel/Staubstrahl schwach, Raster + Flimmern
+ *  als Anteile, rest = Helligkeit im Stromausfall (fast weg). tint = Phosphorgrün der Rasterlinien/Kante. */
+export const PROJEKTION = {
+  format: 880 / 480, staerke: 0.82, rueck: 0.5, strahl: 0.045, linse: 0.75, raster: 0.1, gitter: 0.06, kante: 0.3,
+  flimmern: 0.05, rest: 0.03, tint: [0.45, 1.0, 0.62],
+};
+/** Deckenprojektor (m): Kopf Breite b, Höhe h, Länge l (hinter der Linse), Halterohr-Radius rohr. kegelMax = größter
+ *  Winkel Kopfachse → Bildecke (Kurzdistanz-Optik; Prüfung in tests/bruecke.mjs). */
+export const PROJEKTOR = { b: 0.36, h: 0.24, l: 0.34, rohr: 0.035, kegelMax: 75 };
+const PROJ_VS = /* glsl */ `
+attribute float art;
+varying vec2 vUv; varying float vArt; varying vec3 vWelt;
+void main() {
+  vUv = uv; vArt = art;
+  vec4 w = modelMatrix * vec4(position, 1.0); vWelt = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+// art 0 = Bildfläche (Karte, Raster, Kante; Rückseite mit gespiegeltem u), 1 = Lichtkegel (u quer, v = 0 an der Linse
+// → 1 an der Fläche), 2 = Linse. Ausgabe deckelt bei 1,0 (Farben ≤ 1, kein HDR). Nur gl_FragColor → additiv.
+const PROJ_FS = /* glsl */ `
+uniform sampler2D karte; uniform float hell, zeit, stoer, staerke, rueck, strahl, linse, raster, gitter, kante, flimmern;
+uniform vec3 tint;
+varying vec2 vUv; varying float vArt; varying vec3 vWelt;
+float rausch(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+void main() {
+  // Flimmern: zwei langsame Wellen + bei Treffer-Störung je 1/12 s ein zufälliger Einbruch
+  float t12 = floor(zeit * 12.0);
+  float fl = 1.0 - flimmern * (0.5 + 0.5 * sin(zeit * 17.0 + vUv.y * 2.0)) * (0.6 + 0.4 * sin(zeit * 3.1));
+  fl *= 1.0 - stoer * 0.7 * step(0.55, rausch(t12));
+  vec3 c;
+  if (vArt < 0.5) {
+    vec2 uv = vUv; float seite = 1.0;
+    if (!gl_FrontFacing) { uv.x = 1.0 - uv.x; seite = rueck; }
+    // Störung: waagrechte Versätze in schmalen Bändern
+    float band = step(0.82, rausch(t12 + floor(uv.y * 18.0) * 7.0));
+    uv.x += stoer * band * 0.025 * (rausch(t12 * 3.0 + uv.y) - 0.5);
+    vec3 k = texture2D(karte, clamp(uv, 0.0, 1.0)).rgb;
+    float zeile = 0.5 + 0.5 * sin((uv.y * 150.0 - zeit * 0.8) * 6.2831853);
+    vec2 g = fract(uv * vec2(22.0, 12.0));
+    float linie = max(step(g.x, 0.035), step(g.y, 0.06));
+    float r = min(min(uv.x, 1.0 - uv.x) * 1.8333, min(uv.y, 1.0 - uv.y));
+    float rand = 1.0 - smoothstep(0.0, 0.012, r);
+    c = (k * (1.0 - raster * zeile) + tint * (gitter * linie + kante * rand)) * staerke * seite;
+  } else if (vArt < 1.5) {
+    float staub = 0.75 + 0.25 * sin(dot(vWelt, vec3(5.3, 7.1, 6.2)) + zeit * 0.6);
+    // WARUM 1 − smoothstep(0,8; 1): smoothstep mit edge0 > edge1 ist in GLSL undefiniert
+    c = tint * strahl * (1.0 - 0.65 * vUv.y) * (1.0 - smoothstep(0.8, 1.0, vUv.y)) * staub;
+  } else {
+    c = tint * linse;
+  }
+  gl_FragColor = vec4(min(c * hell * fl, vec3(1.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/**
+ * R30 Große Schadens-Projektion (Nutzer: „bitte die Schadensanzeige auch nochmal groß in den Raum projizieren“):
+ * frei hängende Holo-Fläche (breite × breite/1,833) mit Mitte mitte, Bildseite genau zum Auge auge geneigt (Gieren +
+ * Nicken), Deckenprojektor vor/über der Oberkante mit schwachem Lichtkegel auf die vier Ecken. Gehäuse + Abhängung
+ * gehen als Teile in die Netze von W (keine eigenen Draw-Calls); Fläche + Kegel + Linse = EIN Mesh, EIN ShaderMaterial
+ * (additiv, transparent, depthWrite aus, beidseitig). deckeBei(x, z) = Deckenhöhe dort. Linse: vor (entlang der
+ * Normalen), ueber (über der Oberkante), seit (quer, + = Bild-rechts) — WARUM seit: Abstand zu den Hängeleuchten.
+ * → { mesh, mat, setzeKarte(tex), mitte, normal, breite, hoehe, linse, ecken, aktualisiere(zeit, schirmHell, stoer) }
+ * WARUM Shader statt MeshBasicMaterial: Rückseite mit gespiegeltem u (von hinten lesbar), Raster/Flimmern und Kegel im
+ * selben Draw-Call. WARUM additiv: Licht auf Staub — der dunkle Tafelgrund (#030805) bleibt durchsichtig.
+ */
+export function baueProjektion(W, { mitte, auge, breite, deckeBei, vor = 0.9, ueber = 0.42, seit = 0, karte }) {
+  const { kasten, rohr, dazu, inM } = W;
+  const hoehe = breite / PROJEKTION.format;
+  const z = auge.clone().sub(mitte).normalize(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x);
+  const m = new THREE.Matrix4().makeBasis(x, y, z).setPosition(mitte);
+  const ecken = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => inM(m, a * breite / 2, b * hoehe / 2, 0));
+  // Projektor (Kurzdistanz): kompakter Kopf, auf die Flächenmitte gerichtet, Linse vorn, hängt an EINEM Rohr + Zuleitung
+  // senkrecht von der Decke. WARUM so kompakt (0,34 m): ein langes, zur Mitte gekipptes Gehäuse hob das Heck an die
+  // Hängeleuchte (A) bzw. an die Pendelleuchte (B); die senkrechte Abhängung braucht keinen Platz in der Waagrechten.
+  const linse = inM(m, seit, hoehe / 2 + ueber, vor);
+  const blick = mitte.clone().sub(linse).normalize();
+  const G = PROJEKTOR;
+  const pm = new THREE.Matrix4().lookAt(linse, mitte, new THREE.Vector3(0, 1, 0)).setPosition(linse); // lokal −z → Flächenmitte
+  kasten('rahmen', G.b, G.h, G.l, mal(pm, M(0, 0, G.l / 2 + 0.01)));
+  kasten('spanten', G.b + 0.03, 0.035, G.l * 0.8, mal(pm, M(0, G.h / 2 + 0.0175, G.l * 0.5)));  // Deckel
+  for (const s of [1, -1]) for (let k = 0; k < 3; k++) kasten('kabel', 0.01, G.h * 0.7, 0.03, mal(pm, M(s * (G.b / 2 + 0.005), 0, 0.1 + k * 0.08))); // Kühlrippen
+  kasten('warn', G.b + 0.01, 0.03, 0.012, mal(pm, M(0, -G.h / 2 + 0.03, 0.004)));                 // Warnstreifen an der Front
+  dazu('metall', new THREE.TorusGeometry(0.07, 0.015, 8, 24), mal(pm, M(0, 0.01, 0.0)));          // Linsenring
+  const haenger = [inM(pm, 0, G.h / 2 + 0.035, G.l * 0.45), inM(pm, 0.09, G.h / 2 + 0.035, G.l * 0.85)];
+  rohr('spanten', G.rohr, haenger[0], V(haenger[0].x, deckeBei(haenger[0].x, haenger[0].z), haenger[0].z), 10);
+  rohr('kabel', 0.02, haenger[1], V(haenger[1].x, deckeBei(haenger[1].x, haenger[1].z), haenger[1].z), 8);   // Zuleitung
+  const gehaeuse = W.weltBox(pm, -G.b / 2 - 0.02, G.b / 2 + 0.02, -G.h / 2, G.h / 2 + 0.035, -0.03, G.l + 0.01);
+  const funke = { pos: inM(pm, 0.05, -G.h / 2, G.l * 0.6), normal: V(0, -1, 0) };               // Unterseite (Kurzschluss)
+  // Geometrie: Fläche (4 Ecken, UV 0..1, v = 1 oben), Kegel (4 Dreiecke), Linse (Scheibe, 12 Dreiecke)
+  const pos = [], uv = [], art = [];
+  const dazuEcke = (p, u, v, a) => { pos.push(p.x, p.y, p.z); uv.push(u, v); art.push(a); };
+  const [lu, ru, ro, lo] = ecken;
+  for (const [p, u, v] of [[lu, 0, 0], [ru, 1, 0], [ro, 1, 1], [lu, 0, 0], [ro, 1, 1], [lo, 0, 1]]) dazuEcke(p, u, v, 0);
+  const lp = linse.clone().addScaledVector(blick, 0.012);
+  for (let i = 0; i < 4; i++) { dazuEcke(lp, 0.5, 0, 1); dazuEcke(ecken[i], 0, 1, 1); dazuEcke(ecken[(i + 1) % 4], 1, 1, 1); }
+  const lx = inM(pm, 1, 0, 0).sub(linse), ly = inM(pm, 0, 1, 0).sub(linse), lm = linse.clone().addScaledVector(blick, 0.004);
+  for (let i = 0; i < 12; i++) {
+    const a0 = i / 12 * 2 * Math.PI, a1 = (i + 1) / 12 * 2 * Math.PI, r = 0.07;
+    dazuEcke(lm, 0.5, 0.5, 2);
+    dazuEcke(lm.clone().addScaledVector(lx, Math.cos(a0) * r).addScaledVector(ly, Math.sin(a0) * r), 0.5, 0.5, 2);
+    dazuEcke(lm.clone().addScaledVector(lx, Math.cos(a1) * r).addScaledVector(ly, Math.sin(a1) * r), 0.5, 0.5, 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('art', new THREE.Float32BufferAttribute(art, 1));
+  g.computeBoundingSphere(); g.computeBoundingBox();
+  const P = PROJEKTION;
+  const u = {
+    karte: { value: karte }, hell: { value: 1 }, zeit: { value: 0 }, stoer: { value: 0 }, staerke: { value: P.staerke },
+    rueck: { value: P.rueck }, strahl: { value: P.strahl }, linse: { value: P.linse }, raster: { value: P.raster },
+    gitter: { value: P.gitter }, kante: { value: P.kante }, flimmern: { value: P.flimmern }, tint: { value: new THREE.Color(...P.tint) },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: u, vertexShader: PROJ_VS, fragmentShader: PROJ_FS, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.name = 'projektion:schaden'; mesh.matrixAutoUpdate = false;
+  mesh.renderOrder = 2; // nach den deckenden Netzen (WARUM: additiv, ohne Tiefe schreiben — Reihenfolge nur für Klarheit)
+  const schirmAus = AMBIENTE.schirmAus;
+  return {
+    mesh, mat, mitte: mitte.clone(), normal: z.clone(), breite, hoehe, linse: linse.clone(), ecken, gehaeuse, funke, haenger,
+    /** Karte setzen (dieselbe CanvasTexture wie die Technik-Schadenstafel, UV 0..1, v = 1 oben). */
+    setzeKarte(tex) { if (tex) u.karte.value = tex; },
+    /** Je Bild: nur Zahlen setzen. Helligkeit folgt den Schirmen; im Stromausfall (schirmHell 0,15) → rest. */
+    aktualisiere(zeit, schirmHell, stoer) {
+      const s = Math.max(0, Math.min(1, (schirmHell - schirmAus) / (1 - schirmAus)));
+      u.hell.value = P.rest + (1 - P.rest) * s; u.zeit.value = zeit % 1000; u.stoer.value = Math.min(1, stoer || 0);
+    },
+  };
+}
+
 /** Raumlicht-Umgebung (nur mit Renderer). */
 export function umgebungFuer(renderer, szene, staerke = 0.12) {
   if (!renderer) return null;
@@ -743,10 +880,11 @@ export function tischVerdecker(tz) {
 
 /**
  * Rückgabe-Objekt (Schnittstelle G, gleich für alle Varianten). teile: { szene, W, netze, lampen, hufeisen, kap,
- * uebersicht, verdecker, funken, rauch, lichter, ambiente, umgebung, grenze, eingang, tz, extraMats, variante, decke }
+ * uebersicht, verdecker, funken, rauch, lichter, ambiente, umgebung, grenze, eingang, tz, extraMats, variante, decke,
+ * projektion (R30: Rückgabe von baueProjektion) }
  */
 export function schnittstelle(t) {
-  const { szene, W, netze, lampen, hufeisen: { nav, waf, tec }, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente: A, umgebung, tz } = t;
+  const { szene, W, netze, lampen, hufeisen: { nav, waf, tec }, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente: A, umgebung, tz, projektion: PJ } = t;
   const { kapStand } = kapitaenAugen(tz);
   const tischMitte = new THREE.Vector3(0, 0, tz);
   const schirme = { navigator: nav.mesh, waffen: waf.mesh, technik: tec.mesh, kapitaen: kap.kapSchirm };
@@ -765,7 +903,7 @@ export function schnittstelle(t) {
   };
   const entsorge = () => {
     szene.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
-    for (const m of new Set([...Object.values(W.MAT), lampen.material, ...Object.values(schirme).map((s) => s.material), ...Object.values(lage).map((s) => s.material), uebersicht.material, ...(t.extraMats ?? [])])) m.dispose();
+    for (const m of new Set([...Object.values(W.MAT), lampen.material, ...Object.values(schirme).map((s) => s.material), ...Object.values(lage).map((s) => s.material), uebersicht.material, PJ.mat, ...(t.extraMats ?? [])])) m.dispose();
     for (const x of Object.values(W.T)) x.dispose();
     umgebung?.dispose();
   };
@@ -777,7 +915,14 @@ export function schnittstelle(t) {
     begehbar: { grenze: t.grenze, hindernisse: W.hindernisse },
     eingang: t.eingang,
     kapitaenRing, funken, rauch, verdecker, gruppen: GRUPPEN,
-    setzeAlarm: A.setzeAlarm, stoerung: A.stoerung, flackern: A.flackern, stromausfall: A.stromausfall, aktualisiere: A.aktualisiere,
+    setzeAlarm: A.setzeAlarm, stoerung: A.stoerung, flackern: A.flackern, stromausfall: A.stromausfall,
+    /** Licht + Schirme (Ambiente), danach die Projektion (folgt schirmHell und der Treffer-Störung; nur Zahlen). */
+    aktualisiere(zeit = 0, dt = 0) { A.aktualisiere(zeit, dt); PJ.aktualisiere(zeit, A.schirmHell(), A.alarm.stoer); },
+    /** R30 (E-R30-2): große Schadens-Projektion. setzeKarte(tex) = dieselbe CanvasTexture wie posten.technik.lage. */
+    projektion: { mesh: PJ.mesh, setzeKarte: PJ.setzeKarte, mitte: PJ.mitte, normal: PJ.normal, breite: PJ.breite, hoehe: PJ.hoehe,
+      /** Zusatz: Deckenprojektor (Linse = Spitze des Lichtkegels, huelle = Kopf als Box3 (steht in verdecker), haenger =
+       *  Fußpunkte der senkrechten Abhängung [Rohr, Zuleitung]). */
+      projektor: { linse: PJ.linse, huelle: PJ.gehaeuse, haenger: PJ.haenger } },
     lichter, alarm: A.alarm, kleinteile: W.zahl.kleinteile, netze, entsorge,
     /** Helligkeit der Schirme jetzt (0..1): 1 normal, 0,15 im Stromausfall, flackert beim Anlauf. */
     get schirmHell() { return A.schirmHell(); },
