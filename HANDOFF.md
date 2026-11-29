@@ -9,8 +9,9 @@
 ## HIER STEHEN GEBLIEBEN (2026-11-29, nach Runde 30)
 - **Runde 30 lokal committet, NICHT gepusht.** Nutzer testet mit Checkliste (Chat) und schickt eine nummerierte Liste.
 - **Nutzer fragen:** (1) Ton jetzt „echt“ genug? (`spiel.ton.hoerprobe()`: Alarm Gelb/Rot, dann Treffer leicht/mittel/schwer) — sonst
-  CC0-Aufnahmen als Schicht unter der Synthese (Freigabe + ENTSCHEIDUNGEN nötig). (2) Projektion: so lassen / eigene Kapitänsansicht
-  (Taste) / darf Übersicht überdecken / kleine Fassung (Branch `runde30/setbauer`, df77e19, 1,6 m, ganz im 16:9-Bild)?
+  CC0-Aufnahmen als Schicht unter der Synthese (Freigabe + ENTSCHEIDUNGEN nötig).
+- **Projektion: Nutzer-Entscheidung 2026-11-29 „So lassen“** — große Fassung bleibt, auch wenn sie aus der Kapitäns-Standardansicht
+  links angeschnitten ist (Hinsehen per Alt / A-D). Kleine Fassung (Branch `runde30/setbauer`, df77e19) verworfen; nicht ungefragt ändern.
 - Weiter offen: Turm-Zuweisung NICHT ungefragt bauen (Filter R23/R27); Funken/Rauch fallen in B durch die Galerie (braucht
   Bodenhöhe je x,z in effekte.js — Setbauer bietet `raum.bodenHoehe(x, z)` an); G-Nah-Ansicht ohne Navigator-Knöpfe; Holo-Tisch im
   Stromausfall; Pult-Summer noch leicht tonal (Toningenieur ersetzt sie bei Bedarf durch Klicks).
@@ -24,7 +25,7 @@ Nutzerliste (6 Punkte); Protokoll `.claude/team/protokolle/2026-11-29-runde30.md
 3. **Ton echt statt Glockenspiel** (Toningenieur): Horn-Alarm, Metall-Einschläge in 5 Schichten, Bedienklänge geräuschhaft, Hall ohne
    hohe Sinus-Moden, Ausgangs-Decke; Prüfstand `src/ton/pruefstand.js` (`node tests/ton.mjs --wav <ordner>` rechnet WAVs).
 4. **Schadens-Projektion** (Setbauer): `raum.projektion` (A 3,30 × 1,80 m, B 3,60 × 1,96 m, Bug-Backbord-Ecke, Projektor + Kegel),
-   gleiche Textur wie die Technik-Schadenstafel (schirme.js). Aus der Kapitäns-Standardansicht links angeschnitten (siehe Fragen).
+   gleiche Textur wie die Technik-Schadenstafel (schirme.js). Aus der Kapitäns-Standardansicht links angeschnitten — Nutzer: „So lassen“.
 - Debug: `spiel.raum.projektion`, `spiel.ton.messe().spitzeDb` (Browser −4,1 dBFS bei Alarm Rot + 4 Treffern).
 
 ## Stand davor (2026-11-28, nach Runde 29)
