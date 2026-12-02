@@ -2,6 +2,7 @@
 //        reine, serialisierbare Daten { station, art, ... }; später gehen genau diese Objekte (JSON) über das Netz zum
 //        Host, der sie prüft und in die Simulation (src/sim/zentrale.js) gibt.
 // LIEFERT: STATIONEN (Namen + Anzeige) · BEFEHLE (Schema je Station und Art) · FAHRTSTUFEN · ALARMSTUFEN · BEREICHE ·
+//          ZUENDER_HAND · FLAK_REICHWEITE (R34, weitergereicht aus src/sim/waffen/flak.js) ·
 //          ANWEISUNGEN · ENERGIE_SUMME · HOEHE_MAX · ANSAGE_MAX · ROUTE_MAX · KOORD_MAX · VORHER_MAX ·
 //          pruefeBefehl(b) → { ok, befehl (bereinigte Kopie) | grund }
 // FESTLEGUNGEN (Winkel, alles rad):
@@ -18,6 +19,13 @@
 //             zuweisung { tuerme: [Turm-Index 0..TURM_MAX−1] (1..ZUWEISUNG_MAX), zielId: ganze Zahl > 0 | null } (R31, Nutzer:
 //               „der Waffentechniker soll Geschütze auswählen und Ziele auf seinem Radar anklicken“) — diese Türme richten
 //               sich auf das Ziel (null = zurück an die automatische Zielwahl). Ziel weg/zerstört → Turm wieder automatisch.
+//             hand { turm: Turm-Index 0..TURM_MAX−1 | null } (R34, E-R34-1, Nutzer: „ein Geschütz auswählen und manuell
+//               feuern“) — dieser Turm folgt dem Richtschützen (null = zurück an die Automatik; höchstens EIN Hand-Turm).
+//             richten { rx, ry, rz, feuer: bool, zuender: m } (R34) — Richtung in WELT (stabilisiert: dreht das Schiff,
+//               bleibt das Fadenkreuz stehen), endlich, 0,5 ≤ |v| ≤ 2 (die Sim normiert); zuender = Zünd-Entfernung in m
+//               (ZUENDER_HAND). Keine Ansage. Totmann: feuer verfällt nach ZENTRALE.totmann Schritten ohne richten.
+//               Die Seite sendet Drücken/Loslassen sofort, beim Halten ≥ 2 Hz, sonst ≤ 20 Hz nur bei Änderung.
+//             reichweite { m } (R34, E-R34-2) — Flak-Reichweite in m, FLAK_REICHWEITE.min..max (flak.js).
 //   technik   trupp { nr: 1..3, bereich: BEREICHE-id | null } · energie { antrieb, waffen, reparatur } (ganze Zahlen ≥ 0,
 //             Summe genau ENERGIE_SUMME — WARUM fest: Energie ist knapp, mehr für A heißt weniger für B)
 //   kapitaen  alarm { stufe: 'gruen'|'gelb'|'rot' } · ansage { text (1..ANSAGE_MAX Zeichen, ohne Steuerzeichen) }
@@ -32,6 +40,9 @@
 // REGEL: kein DOM, kein Zufall; Prüfung weist alles ab, was nicht exakt passt (unbekannte Felder, falsche Typen, NaN).
 //        Die bereinigte Kopie enthält NUR die bekannten Felder — WARUM Kopie: der Absender darf sein Objekt danach
 //        weiterverwenden, und ein Netz-Befehl trägt keine fremden Felder in die Simulation.
+
+// R34: eine Quelle für die Reichweiten-Grenzen (flak.js importiert nichts aus src/netz — kein Kreis)
+import { FLAK_REICHWEITE } from '../sim/waffen/flak.js';
 
 export const STATIONEN = {
   navigator: 'Navigator',
@@ -85,8 +96,13 @@ export const KOORD_MAX = 60000;  // m je Achse — weit über jedem Gefechtsfeld
 export const TURM_MAX = 256;      // R31: Turm-Indizes je Schiff (wie flak.js — Türme über 255 sind unbewaffnet)
 export const ZUWEISUNG_MAX = 64; // R31: Türme je Zuweisungs-Befehl
 export const VORHER_MAX = 240;   // Abtastpunkte der Bahn-Vorhersage (je 0,5 s → 120 s), src/sim/route.js
+/** R34 Zünd-Entfernung der Handsteuerung (m). WARUM min 60: = FLAK.zuenderMinStrecke (kein Zünden vor dem Rohr);
+ *  WARUM max 7000: über der größten Reichweite (6000 m) — die Waffe begrenzt den Zünder ohnehin auf ihre Grenze. */
+export const ZUENDER_HAND = Object.freeze({ min: 60, standard: 1000, max: 7000 });
+export { FLAK_REICHWEITE };
 
 const ganz = (x) => Number.isInteger(x);
+const richtAchse = (x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 2;
 const zahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const STEUERZEICHEN = /[\u0000-\u001f\u007f]/;
 const koord = (x) => zahl(x) && Math.abs(x) <= KOORD_MAX;
@@ -124,6 +140,15 @@ export const BEFEHLE = {
     munition: { munition: (m) => m === 'auto' || m === 'flak' || m === 'panzer' },
     zielVorgabe: { zielId: (z) => z === null || (ganz(z) && z > 0) },
     zuweisung: { tuerme: turmListe, zielId: (z) => z === null || (ganz(z) && z > 0) },
+    hand: { turm: (t) => t === null || (ganz(t) && t >= 0 && t < TURM_MAX) },
+    // R34: Länge 0,5..2 — WARUM nicht genau 1: Netz/Rundung; WARUM nicht beliebig: ein Nullvektor hat keine Richtung
+    richten: {
+      rx: richtAchse, ry: richtAchse,
+      rz: (z, b) => richtAchse(z) && richtAchse(b.rx) && richtAchse(b.ry) && Math.hypot(b.rx, b.ry, z) >= 0.5 && Math.hypot(b.rx, b.ry, z) <= 2,
+      feuer: (f) => typeof f === 'boolean',
+      zuender: (z) => zahl(z) && z >= ZUENDER_HAND.min && z <= ZUENDER_HAND.max,
+    },
+    reichweite: { m: (m) => zahl(m) && m >= FLAK_REICHWEITE.min && m <= FLAK_REICHWEITE.max },
   },
   technik: {
     trupp: { nr: (n) => ganz(n) && n >= 1 && n <= TRUPPS, bereich: (b) => b === null || BEREICH_IDS.has(b) },
