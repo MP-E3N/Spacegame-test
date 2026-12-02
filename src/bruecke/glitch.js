@@ -19,6 +19,9 @@ const RUHE = { min: 4, max: 11 };     // s zwischen zwei Ruhe-Glitches (ein Ziel
 const REAKTOR_KRIT = 0.4;
 const SPERRE = 0.8;                  // s: ein Ziel stört frühestens wieder nach …
 const DAUER = { min: 0.12, max: 0.55 };
+// R34 (Nutzer: „die Bildschirm-Glitch-Effekte um 15 % reduzieren“): Glitch-Starts × 0,85 — Ruhe-Abstand ÷ MENGE,
+//      Treffer-Wahrscheinlichkeit × MENGE. Dauer und Heftigkeit je Glitch bleiben (Aussehen gefiel, R33c).
+const MENGE = 0.85;
 
 export function erstelleGlitch({ leinwaende = [], tafeln = [], holo = null, schilder = null }) {
   let an = true, ruheUhr = 4, holoBasis = null;
@@ -106,7 +109,7 @@ export function erstelleGlitch({ leinwaende = [], tafeln = [], holo = null, schi
     const druck = (lage.alarm === 'rot' ? 2.2 : lage.alarm === 'gelb' ? 1.3 : 1) * (1 + 3 * Math.max(0, (lage.schaden ?? 0) - 0.2)) *
       (lage.reaktor !== undefined && lage.reaktor < REAKTOR_KRIT ? 3 + 4 * krit : 1);
     if ((ruheUhr -= dt * druck) <= 0) {
-      ruheUhr = RUHE.min + Math.random() * (RUHE.max - RUHE.min);
+      ruheUhr = (RUHE.min + Math.random() * (RUHE.max - RUHE.min)) / MENGE;
       if (krit > 0) stoere(1 + Math.floor(Math.random() * (1 + 2 * krit)), 0.6 + Math.random() * 0.4);
       else stoere(1, 0.35 + Math.random() * 0.4);
     }
@@ -114,7 +117,7 @@ export function erstelleGlitch({ leinwaende = [], tafeln = [], holo = null, schi
   /** Treffer am Schiff (0..1): je stärker, desto mehr Ziele und desto heftiger. */
   function treffer(staerke) {
     if (!an || !(staerke > 0)) return;
-    const n = Math.random() < 0.3 + staerke ? 1 + Math.floor(Math.random() * (1.5 + 3 * staerke)) : 0;
+    const n = Math.random() < (0.3 + staerke) * MENGE ?1 + Math.floor(Math.random() * (1.5 + 3 * staerke)) : 0;
     if (n) stoere(n, 0.5 + 0.5 * staerke);
   }
   function setze(neu) {

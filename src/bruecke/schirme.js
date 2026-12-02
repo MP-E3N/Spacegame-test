@@ -157,5 +157,5 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
   }
   // R33c: alle Schirm-Leinwände für die Glitch-Regie (glitch.js) — { canvas, ctx, tex }
   const leinwaende = [ueber, nav, waf, tech, kap, wafLage, tecLage, navLage, pilot].filter(Boolean);
-  return { aktualisiere, zeiger, klick, fluglage, leinwaende };
+  return { aktualisiere, zeiger, klick, fluglage, leinwaende, ueberSchirm }; // R34: ueberSchirm folgt dem Lagetisch (bruecke.js)
 }

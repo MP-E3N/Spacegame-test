@@ -703,6 +703,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     zeiger.aktualisiere();
     lagetisch.setzeSchilder(modus === 'posten' && posten === 'kapitaen' && !umsehen && kapAnsicht !== 2);
     lagetisch.aktualisiere(dt);
+    // R34 (Nutzer: „den großen Lageschirm vorne mit dem Holotisch synchronisieren — Reichweite und Orientierung“)
+    if (schirme.ueberSchirm) { schirme.ueberSchirm.massstab = lagetisch.bereich; schirme.ueberSchirm.kursOben = lagetisch.kursOben; }
     schirme.aktualisiere(dt, zeit);
     bugkamera?.aktualisiere(dt, zeit, raum.schirmHell ?? 1);
     regler.aktualisiere(dt);
