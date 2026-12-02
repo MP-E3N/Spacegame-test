@@ -259,6 +259,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // sonst gäbe die Auto-Wiederholung eines gehaltenen W am Navigator (Ruder von Hand) ungewollt Schub
   const gesperrt = new Set();
   function uebernehme(id) {
+    nah = false; // R34 Spieltest: G-Stufen beginnen an jedem Posten beim ganzen Pult
     if (id === 'kapitaen') {
       // am Tisch dort einsteigen, wo man steht (nächster Winkel auf dem Gehbogen)
       kapWinkel = Math.max(RING.winkelMin, Math.min(RING.winkelMax, Math.atan2(-(pos.x - T.mitte.x), -(pos.z - T.mitte.z))));

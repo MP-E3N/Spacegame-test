@@ -4,10 +4,43 @@
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 33e gepusht**, 2026-12-02).
-> **Neuester Stand: Runden 33–33e (Schnellrunden ohne Kickoff auf Nutzerwunsch): Kapitäns-Navigation ohne Zeigerfang, Tafeln
-> scharf, Route eben + blau, Priorität rot, Pause, Bildrauschen + Glitches + Regler, Kopfschwanken, Piloten-Monitore (Route +
-> Bugkamera) — gepusht. Nutzer: „passt“. Offen: Nutzer-Urteil zu Bugkamera (Blickwinkel, FPS) und Navigator-Tafel-Größe.**
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (23 Dateien, ~110 s).
+> **Neuester Stand: Runde 34 (2026-12-02, Team) — Brücke: Aufsatz-Monitore an allen Pulten, Geschützkamera mit Handsteuerung,
+> Schubhebel mit Rasten + Schieber/Kippschalter, Flak-Reichweite 1–6 km (Regler + Schieber + Ring), Übersicht folgt dem Holotisch,
+> Außen-Schirm rechts (O), Glitches −15 %. Lokal committet, NICHT gepusht. Runde 35 (Gegner, Raketen, Action-Kamera) geplant.**
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (24 Dateien, ~140 s).
+
+## Runde 34 (2026-12-02, Team) — Brücke (Nutzerliste 8 Punkte, aufgeteilt: R34 Brücke, R35 Gefecht)
+Protokoll `.claude/team/protokolle/2026-12-02-runde34.md` (Recherche BSG-Kamera/Deadlock/Flak, Entscheidungen E-R34-1 … 6).
+Nutzer-Entscheidungen: A aufteilen · B Maus auf dem Schirm richtet, Taste halten = Feuer · C Schubhebel mit Rasten · D Action-Kamera
+auf dem rechten Schirm UND als Außenansicht (R35) · E Gegner können eigene Raketen abschießen (R35).
+- **Schutzfilter:** Recherche (1. Versuch), Prüfer-Frühwarnung und der KI-Bau wurden von Anthropics Filter abgebrochen
+  (`[general_harms]`). Nutzer: „ohne KI-Teil weiter“. **Offen:** `turmziel.js` liest die Reichweite NICHT (Sperrräume ≤ 2000 m,
+  KI-Zünder ≤ 4 s) → über 2,5 km wirkt der Regler nur auf Hand-Feuer; bei 1000 m zünden Granaten bis ~1,4 km. Im Worktree
+  `../Schwarmfront-wt/ki` liegt eine halbfertige, nicht committete Änderung (nicht übernommen) — Nutzer fragen, ob verwerfen.
+- **Pulte (Setbauer 38c4e15):** Aufsatz in der Schirmebene (Navigator `oben.route`/`voraus` 0,90 × 0,30, Waffen `oben.status`,
+  Technik `oben.reaktor` je 0,54 × 0,18), Geschützkamera-Monitor 0,64 × 0,36 am Schwenkarm links außen am Waffen-Pult,
+  Tastenblöcke/Schieber/Kippschalter statt Hebel/Pilz, Griffe als EIN InstancedMesh (`raum.griffe`), `raum.aussenSchirm` (3,0 m, 16:9)
+  rechts. Übersicht jetzt 0/231 verdeckt (vorher 16 durch die R33e-Monitore). Draw-Calls A 40 / B 44, Kleinteile 44 / 54.
+  Schnittstelle `posten.<id>.bedien.<name> = { setze, wert, art, min, max, rasten, mitte, achse, weg, treffer }`.
+- **Bedienen (PL, bruecke.js):** Griffe folgen dem Sim-Zustand; Ziehen per Maus, Schubhebel rastet in FAHRTSTUFEN und sendet
+  `navigator.fahrt`; Waffen-Schieber (Meter) → `waffen.reichweite`; Technik-Schieber → `technik.energie` (Rest anteilig); Kippschalter
+  bzw. **O** am Kapitänsposten = Außen-Feed. **G am Waffen-Pult:** Pult → Tafel nah → Geschützkamera nah.
+- **Handsteuerung (Waffentechniker b4af423):** `waffen.hand { turm | null }`, `waffen.richten { rx, ry, rz, feuer, zuender }` (Welt),
+  `src/sim/waffen/hand.js`, Totmann 60 Schritte, `tests/hand.mjs`. **Geschützkamera** (`src/bruecke/geschuetzkamera.js`): Turm am
+  Feuerleit-Schirm wählen → Klick auf die Kamera oder H; Maus richtet, Taste/Leertaste = Feuer, Rad = Zünder (AUTO am Ziel),
+  Umschalt+Rad/Y = Tele, ←/→ Turm, Rechtsklick = Automatik. HUD: Visier, Soll-Marke, Ziel + Vorhaltepunkt, Winkel, Zünder, Zustand.
+- **Reichweite:** `FLAK_REICHWEITE` 1000 / 2500 / 6000 m (`flak.js`, `reichweiteWert`), Panzergranate ausgenommen, Großgranate
+  skaliert, Zündergrenze max(4 s, rw/v0·1,05). Regler im ⚙-Feld, Schieber am Waffen-Pult, gestrichelter Ring am Holotisch.
+  Recherche: Serie „Flakwand unter ~6 km“, Deadlock Flak ≈ 1–2 km (Schätzung), über ~4 km nur Flächensperre.
+- **PL sonst:** Übersicht folgt Lagetisch (`lageschirm.kursOben`, Bereich), Glitches × 0,85 (`MENGE`, glitch.js), Außen-Feed
+  (`src/bruecke/aussenfeed.js`, Begleitkamera mit langem Objektiv, `setzeRegie()` für die R35-Action-Kamera), Aufsatz-Inhalte
+  Waffen-Status + Reaktor (schirme.js), Piloten-Monitore im 3:1-Format.
+- **Runde 35 (geplant, Protokoll „Ausblick“):** Gegner-Modelle (heute Labor-Drohnen ×2), Raketenboot, Zange/Ausweichen/Rückzug,
+  Raketen beider Seiten (abfangbar, Flak-Vorrang, 2 eigene Rohre), Action-Kamera nach Recherche (Crash-Zoom 0,15–0,3 s, Nachführen
+  mit Verspätung, Handwackeln 0,3–1,5 Hz, Schnitt 2–5 s, ≥ 4–6 s Pause, Wackel-Regler). Hinweis KI: `MAXZ` = 64 knapp, Raketen nicht
+  in Raumgruppen, Killzone in Zeit statt Metern.
+- **Nutzer fragen:** Geschützkamera-Bedienung verständlich? Bild aus dem Turm zu dunkel? Waffen-Pult-Gesamtbild (Tafel klein, G hilft)?
+  Schubhebel-Gefühl? Außen-Feed-Blickwinkel? Glitch-Menge jetzt richtig?
 
 ## Runde 33 (2026-11-30, Schnellrunde ohne Kickoff auf Nutzerwunsch) — Kapitäns-Navigation
 Nutzer: „Die Navigation über den Kapitänsposten geht nicht ganz — zu Beginn hat es recht gut funktioniert, schau, wann die

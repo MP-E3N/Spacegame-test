@@ -38,3 +38,8 @@
   zwei Stangen, B-Pendel z 0,9, Licht in Grenzbox gekappt, Einrasten bei 1 %. Messung: 0 Treffer bei 15° in 24 Richtungen, 2 %
   Rest nach 8 s, Licht exakt zurück. Lehre: bewegliche Teile über den GANZEN Bewegungsraum prüfen; Übergänge, die etwas exakt
   zurückgeben, brauchen ein Einrasten; nie `sed -i` auf CRLF.
+- 2026-12-02 Runde 34 (Aufsatz, Schwenkarm-Monitor, Bedienelemente, Außen-Schirm) — Beobachtung: die R33e-Monitore verdeckten 7 %
+  der Übersicht, der 5-Punkte-Test sah es nicht; über allen Pulten laufen Kapitäns-Sichtlinien bei 1,86–2,02 m; ein Arm-Monitor
+  außerhalb der Schirmebene blähte das Schirmfeld per Projektion auf. Änderung: Aufsatz in der Feldebene, Prüfraster 21 × 11 mit
+  Gegenprobe, Iteration vom Grundfeld aus, Griffe als EIN InstancedMesh. Messung: Übersicht 0/231, Projektion ≥ 65/66, Draw-Calls A 40.
+  Lehre: Sichtprüfungen im Raster, nicht an 5 Punkten; bewegliche Teile über den ganzen Weg prüfen; Gehäuseprüfung in lokalen Koordinaten.

@@ -66,3 +66,7 @@
   Messung: 12,0/11,3 Abschüsse, −6,5/−7,7 %/min (R22 −5,9/−7,6); Panzerboot mit Panzergranaten 8,6 s, nur Flak 113 s.
   Lehre: Balance an der empfindlichen Größe (Schaden am eigenen Schiff) messen; neue Mechanik hinter Schalter (amSchiff,
   typ), dann bleibt der Prüfstand bitgleich.
+- 2026-12-02 Runde 34 — Handsteuerung als gewöhnlicher Turmbefehl (Punkt an der Kranzachse in Reichweite, toleranz π) statt
+  neuer Richtregel: Grenzen, Sperren und Richttempo kommen umsonst mit (0 Verletzungen bei 4032 Schüssen). Erster Stabilisierungstest
+  „scheiterte“, weil das Ziel am Rand der Turmgrenze lag. Lehre: Testrichtungen in die Sektormitte; Zünder-Messungen im Zielfeuer
+  (Sperrfeuer streicht ohne Ziele eine feste Wand); neue Grenzen als max(alt, neu) → Standard bleibt bitgleich.

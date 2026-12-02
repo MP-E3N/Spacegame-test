@@ -134,3 +134,10 @@
   nachgestellte Ereignisse an derselben Leinwand auswertet, muss die echten schlucken. Prüfweg: pointerLockElement vortäuschen +
   echte Maus (computer-Werkzeug) — reine JS-Ereignisse hätten den Fehler nie gezeigt. Live-Ziele bewegen sich: Klickpositionen
   frisch berechnen, nie aus einem älteren Standbild.
+- 2026-12-02 Runde 34 (Brücke, 8 Wünsche) — Nutzer wollte erst besprechen: Vorschläge je Punkt + Fragen A–E, Antwort in einer
+  Zeile → klare Aufteilung R34/R35. Anthropics Schutzfilter brach drei Aufrufe ab (Recherche mit Vergleich zu echten Waffen,
+  Prüfer-Frühwarnung, KI-Bau) — Recherche nur zu Serie/Spiel lief durch. Lehre: Aufträge rein spielbezogen formulieren, keine
+  Real-Waffen-Vergleiche; bei Abbruch Nutzer sofort informieren und die Arbeit NICHT selbst übernehmen. Schnittstellen-Werte im
+  Bericht genau lesen (Schieber in Metern statt 0..1 fast übersehen). Eine alte Rahmen-Erweiterung (R33e) wirkte doppelt mit dem
+  neuen Schirmfeld → nach jedem Geometrie-Merge den Bildausschnitt ansehen. Shell-Heredocs mit Umlauten/Backticks brachen zweimal →
+  Edit-Skripte per Write-Datei.
