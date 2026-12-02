@@ -69,7 +69,9 @@ export function erstelleTafeln({ raum, cic }) {
     }
     // R33e: Piloten-Monitore auf der Navigator-Haube mit in den Rahmen nehmen (sonst oben angeschnitten) — ihre Ecken in die
     // Ebene des Schirmfelds gelegt (rechts/oben-Anteile) und das Rechteck erweitert
-    const monitore = raum.posten[id].oben;
+    // R34: Setbauer liefert ein Schirmfeld samt Aufsatz/Schwenkarm-Monitor — dann NICHT erweitern (der schräge Arm-Monitor
+    // blähte den Rahmen per Projektion auf, Waffen-Tafel nur noch ~20 % der Bildbreite)
+    const monitore = feld ? null : raum.posten[id].oben;
     if (monitore) {
       let minX = -rW / 2, maxX = rW / 2, minY = -rH / 2, maxY = rH / 2;
       for (const m of Object.values(monitore)) {
@@ -111,10 +113,18 @@ export function erstelleTafeln({ raum, cic }) {
   function rahmen(id, kamera, nurTafel = false) {
     const t = tafeln[id];
     if (!t) return null;
-    const R = nurTafel ? { mitte: t.mitte, w: t.w, h: t.h } : t.rahmen;
+    let R = nurTafel ? { mitte: t.mitte, w: t.w, h: t.h } : t.rahmen, normal = t.normal;
+    // R34: nurTafel === 'kamera' → Nahansicht auf die Geschützkamera am Schwenkarm (Waffen-Pult)
+    const km = nurTafel === 'kamera' ? raum.posten[id]?.oben?.kamera : null;
+    if (km) {
+      km.updateWorldMatrix(true, false);
+      const p = km.geometry.parameters, mitte = km.getWorldPosition(new THREE.Vector3());
+      normal = new THREE.Vector3(0, 0, 1).transformDirection(km.matrixWorld);
+      R = { mitte, w: p.width * 1.12, h: p.height * 1.12 };
+    }
     const tv = Math.tan(THREE.MathUtils.degToRad(kamera.fov) / 2), th = tv * kamera.aspect;
     const d = Math.max((R.w / 2 / FUELLEN.breite) / th, (R.h / 2 / FUELLEN.hoehe) / tv);
-    ziel.stand.copy(R.mitte).addScaledVector(t.normal, d);
+    ziel.stand.copy(R.mitte).addScaledVector(normal, d);
     ziel.blick.copy(R.mitte);
     return ziel;
   }

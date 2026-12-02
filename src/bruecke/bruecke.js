@@ -107,10 +107,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : (tafeln.rahmen(id, kamera, nah) ?? raum.posten[id]));
   /** G am Posten: nah an die Bedientafel ↔ Tafel + Lage-Schirm zusammen. */
   function schalteNah() {
-    nah = !nah;
+    // R34: am Waffen-Pult drei Stufen — Gesamt → Tafel nah → Geschützkamera nah (der Arm-Monitor ist im Gesamtbild klein)
+    nah = posten === 'waffen' && raum.posten.waffen?.oben?.kamera ? (nah === false ? true : nah === true ? 'kamera' : false) : !nah;
     const p = sitzFuer(posten);
     gleite(p.stand, p.blick, () => { modus = 'posten'; pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0; tafeln.zeige(tafelFuer()); });
-    meldung(nah ? 'Nah an der Tafel (G = zurück)' : 'Tafel + Lage-Schirm (G = nah)');
+    meldung(nah === 'kamera' ? 'Geschützkamera nah (G = zurück zum ganzen Pult)' : nah ? 'Nah an der Tafel (G = weiter)' : 'Tafel + Lage-Schirm (G = nah)');
   }
   const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [], grenze: { ...raum.begehbar.grenze, decke: raum.decke ?? RAUM.decke } });
   const bildhoehe = () => effekte.bildhoehe?.(bild.renderer.domElement.height || innerHeight);
@@ -476,7 +477,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const Z = zentrale.zustand;
     const stelle = (id, name, w) => { const b = bedienAn(id)?.[name]; if (b && !(bedienZug && bedienZug.b === b) && Math.abs((b.wert ?? 0) - w) > 1e-4) b.setze(w); };
     stelle('navigator', 'schub', Math.max(-0.25, Math.min(1, gefecht.schiff.z.hebel ?? 0)));
-    stelle('waffen', 'reichweite', Math.max(0, Math.min(1, ((Z.waffen.reichweite ?? 2500) - 1000) / 5000)));
+    stelle('waffen', 'reichweite', Z.waffen.reichweite ?? 2500); // Setbauer: Schieber in Metern (1000 … 6000)
     for (const a of ENERGIE_ACHSEN) stelle('technik', a, (Z.energie[a] ?? 0) / 100);
     stelle('kapitaen', 'feed', feed?.an ? 1 : 0);
   }
@@ -494,7 +495,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       const r = sende({ station: 'navigator', art: 'fahrt', stufe: best.stufe });
       meldung(r && r.ok === false ? 'Fahrt abgewiesen: ' + r.grund : 'Schubhebel: ' + best.name.toUpperCase());
     } else if (id === 'waffen' && name === 'reichweite') {
-      const m = Math.round((1000 + w * 5000) / 100) * 100;
+      const m = Math.round(w / 100) * 100;
       const r = sende({ station: 'waffen', art: 'reichweite', m });
       meldung(r && r.ok === false ? 'Reichweite abgewiesen: ' + r.grund : 'Flak-Reichweite ' + (m / 1000).toFixed(1).replace('.', ',') + ' km');
     } else if (id === 'technik' && ENERGIE_ACHSEN.includes(name)) {
