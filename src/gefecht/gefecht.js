@@ -140,7 +140,8 @@ let brueckeVariante = STANDARD_VARIANTE;
 try { brueckeVariante = localStorage.getItem(VARIANTE_SCHLUESSEL) || STANDARD_VARIANTE; } catch { /* ohne Speicher: Standard */ }
 if (!BRUECKEN_VARIANTEN.some((v) => v.id === brueckeVariante)) brueckeVariante = STANDARD_VARIANTE;
 const raum = erstelleBruecke({ renderer: bild.renderer, variante: brueckeVariante });
-const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung, ton });
+const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung, ton,
+  turmModell: (i) => modell.tuerme?.[gefecht.lafetten[i]?.id] ?? null }); // R34: Geschützkamera hängt am Turm-Modell
 // R33c: Glitch-Knopf (Schirme/Tafeln/Holo, gemerkt) und Regler-Feld (Rauschen-Stärke, Kopfschwanken, gemerkt)
 const merke = (k, v) => { try { localStorage.setItem(k, String(v)); } catch { /* ohne Speicher */ } };
 const lies = (k, std) => { try { return localStorage.getItem(k) ?? std; } catch { return std; } };

@@ -22,6 +22,8 @@ import { erstelleAmbiente } from './ambiente.js';
 import { erstelleRegler } from './regler.js';
 import { erstelleGlitch } from './glitch.js';
 import { erstelleBugkamera } from './bugkamera.js';
+import { erstelleGeschuetzkamera } from './geschuetzkamera.js';
+import { erstelleAussenfeed } from './aussenfeed.js';
 import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
 import { RAUM } from '../grafik/bruecke/raum.js';
 import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
@@ -54,7 +56,7 @@ function blickWinkel(von, nach, aus) {
   return aus;
 }
 
-export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: sendeRoh, leinwand, meldung = () => {}, ton = null }) {
+export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: sendeRoh, leinwand, meldung = () => {}, ton = null, turmModell = null }) {
   // R28 Ton: Befehle mit Klang quittieren (Wegpunkt, Priorität, Schalter) — nur, wenn angenommen
   const ALARM_NR = { gruen: 0, gelb: 1, rot: 2 };
   const sende = (b) => {
@@ -117,11 +119,17 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // R33e: Bugkamera auf dem rechten Piloten-Monitor (Navigator-Haube)
   const bugMesh = raum.posten.navigator?.oben?.voraus ?? null;
   const bugkamera = bugMesh ? erstelleBugkamera({ bild, gefecht, mesh: bugMesh }) : null;
+  // R34 (Nutzer: „Waffentechnik-Station: neuer Bildschirm, über den man ein Geschütz auswählen und manuell feuern kann“)
+  const gkMesh = raum.posten.waffen?.oben?.kamera ?? null;
+  const geschuetz = gkMesh && turmModell ? erstelleGeschuetzkamera({ bild, gefecht, zentrale, mesh: gkMesh, turmModell, sende, turmWahl: cic.turmWahl ?? null, meldung }) : null;
+  let ueberKamera = false; // Fadenkreuz liegt auf der Geschützkamera
+  // R34 (Nutzer: „rechts einen großen Bildschirm für Außenaufnahmen, zum Ein- und Ausschalten an der Kapitänskonsole“)
+  const feed = raum.aussenSchirm ? erstelleAussenfeed({ bild, gefecht, mesh: raum.aussenSchirm }) : null;
   // R33c: digitale Glitches auf Schirmen, Pult-Tafeln und dem Holo (Knopf in gefecht.js)
-  const glitch = erstelleGlitch({ leinwaende: [...(schirme.leinwaende ?? []), ...(bugkamera ? [bugkamera.leinwand] : [])], tafeln: Object.values(tafeln.tafeln ?? {}).map((t) => t.el),
+  const glitch = erstelleGlitch({ leinwaende: [...(schirme.leinwaende ?? []), ...(bugkamera ? [bugkamera.leinwand] : []), ...(geschuetz ? [geschuetz.leinwand] : []), ...(feed ? [feed.leinwand] : [])], tafeln: Object.values(tafeln.tafeln ?? {}).map((t) => t.el),
     holo: lagetisch.gruppe, schilder: document.getElementById('holo-schilder') });
   const glitchLage = { alarm: 'gruen', schaden: 0, reaktor: 1 };
-  addEventListener('pointerup', () => { if (regler.zieht) regler.ende(); });
+  addEventListener('pointerup', () => { if (regler.zieht) regler.ende(); geschuetz?.maus('los'); });
   // Tafel-Knöpfe klicken hörbar (auch die am Fadenkreuz nachgestellten Klicks)
   addEventListener('click', (e) => {
     if (!aktiv || !ton) return;
@@ -351,7 +359,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       e.stopImmediatePropagation(); return;
     }
     const selbst = lenktSelbst();
-    if (!runter) { tasten.delete(e.code); gesperrt.delete(e.code); lagetisch.beiTaste(e); return; } // keyup immer durch (eingabe.js braucht es)
+    if (!runter) { if (posten === 'waffen' && geschuetz?.taste(e.code, 'keyup')) e.stopImmediatePropagation(); tasten.delete(e.code); gesperrt.delete(e.code); lagetisch.beiTaste(e); return; } // keyup immer durch (eingabe.js braucht es)
     if (gesperrt.has(e.code)) { if (!e.repeat) gesperrt.delete(e.code); else { e.stopImmediatePropagation(); return; } }
     // Schieber/Knöpfe der Tafeln nicht fokussiert lassen — sonst bedient die Leertaste/Pfeile sie statt des Spiels
     if (document.activeElement instanceof HTMLInputElement && !istFeld(document.activeElement)) document.activeElement.blur();
@@ -369,6 +377,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       if (e.code === INTERAKTION && kandidat) uebernehme(kandidat);
     } else if (modus === 'posten') {
       if (e.code === INTERAKTION) { stehAuf(); zeiger.fange(); } // R33: vom Kapitänstisch aus war der Zeiger frei — im Laufen wieder fangen
+      else if (posten === 'waffen' && geschuetz?.taste(e.code, 'keydown')) { /* R34: H, Leertaste, ←/→, Y behandelt */ }
       else if (posten !== 'kapitaen' && e.code === 'KeyG') schalteNah();
       else if (posten === 'kapitaen' && e.code === 'KeyV') wechsleAnsicht();
       else if (posten === 'kapitaen' && e.code === 'KeyQ') wechsleAnsicht(kapAnsicht === 2 ? 0 : 2);
@@ -405,6 +414,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (!aktiv) return;
     e.preventDefault();
     if (modus !== 'posten' || !e.deltaY) return;
+    if (posten === 'waffen' && geschuetz && ueberKamera) { geschuetz.rad(e.deltaY, e.shiftKey); return; } // R34: Rad = Zünder, Umschalt = Tele
     if (posten === 'navigator' && regler.hoverI >= 0) { regler.rad(regler.hoverI, e.deltaY, e.shiftKey); zeigeReglerSchild(regler.hoverI, zeiger.gefangen ? zeiger.x : e.clientX, zeiger.gefangen ? zeiger.y : e.clientY); return; }
     // Befund Prüfer R27 (Soll 1): über einer überlaufenden Tafel scrollt das Rad die Tafel
     const px = zeiger.gefangen ? zeiger.x : e.clientX, py = zeiger.gefangen ? zeiger.y : e.clientY;
@@ -470,6 +480,12 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       const h = strahl.intersectObjects(lageMeshes, false, lageTreffer)[0];
       if (h && lageVon.get(h.object) === posten && h.uv) { best = h.distance; art = 'lage'; id = posten; was.u = h.uv.x; was.v = h.uv.y; }
     }
+    // R34: Geschützkamera am Waffen-Posten (UV wie der Lage-Schirm)
+    if (posten === 'waffen' && gkMesh) {
+      lageTreffer.length = 0;
+      const h = strahl.intersectObject(gkMesh, false, lageTreffer)[0];
+      if (h && h.distance < best && h.uv) { best = h.distance; art = 'kamera'; id = posten; was.u = h.uv.x; was.v = h.uv.y; }
+    }
     // R29: Drehregler am Navigator
     if (posten === 'navigator' && regler.meshes.length) {
       reglerTreffer.length = 0;
@@ -501,6 +517,14 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (art === 'bewegung' && w && w.art === 'regler') { regler.hover(w.i); zeigeReglerSchild(w.i, x, y); return true; }
     if (art === 'bewegung') regler.hover(-1);
     if (art === 'druck' && w && w.art === 'regler') { if (taste === 0) regler.start(w.i, x); else if (taste === 2) regler.zurueck(w.i); return true; }
+    // R34 Geschützkamera: Zeiger richtet, Taste = Feuer / Übernehmen, Rechtsklick = Automatik
+    if (geschuetz) {
+      const drauf = !!(w && w.art === 'kamera');
+      if (art === 'bewegung') {
+        if (drauf) { ueberKamera = true; setzeSprung(null); geschuetz.maus('bewegung', w.u, w.v); return true; }
+        if (ueberKamera) { ueberKamera = false; geschuetz.maus('bewegung', null, null); }
+      } else if (art === 'druck' && drauf) return geschuetz.maus('druck', w.u, w.v, taste);
+    }
     if (art === 'bewegung') {
       setzeSprung(w && w.art === 'station' ? w.id : null, x, y);
       if (w && w.art === 'lage') schirme.zeiger?.(w.id, w.u, w.v);
@@ -707,6 +731,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (schirme.ueberSchirm) { schirme.ueberSchirm.massstab = lagetisch.bereich; schirme.ueberSchirm.kursOben = lagetisch.kursOben; }
     schirme.aktualisiere(dt, zeit);
     bugkamera?.aktualisiere(dt, zeit, raum.schirmHell ?? 1);
+    geschuetz?.aktualisiere(dt, zeit, raum.schirmHell ?? 1, modus === 'posten' && posten === 'waffen');
+    feed?.aktualisiere(dt, zeit, raum.schirmHell ?? 1);
     regler.aktualisiere(dt);
 
     // Hinweise
@@ -752,6 +778,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     zeigerFreigeben() { if (aktiv && document.pointerLockElement) { eigenesLoesen = true; document.exitPointerLock(); } },
     get modus() { return modus; }, get posten() { return posten; },
     // Testhilfen (verdecktes Pane, Konsole)
+    geschuetz, feed, // R34 Testhilfen
     test: {
       geheZu(id) { const p = raum.posten[id]; pos.set(p.stand.x, AUGE, p.stand.z); blickWinkel(pos, p.blick, kopf); return id; },
       uebernehme, stehAuf, get pos() { return pos.clone(); }, get kopf() { return { ...kopf }; }, versatz,

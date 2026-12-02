@@ -450,7 +450,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
     setze(el_.freigabe, Wk.feuerFrei ? 'WAFFEN FREI · ' + (W.modus === 'sperrfeuer' ? 'Sperrfeuer' : 'Zielfeuer') : !W.frei ? 'FEUER HALT (Waffen-Posten)' : 'GESICHERT — Alarm ' + ALARM_TEXT[Zs.alarm][0]);
     klasse(el_.freigabe, 'warn', !Wk.feuerFrei);
     // Türme
-    const manuell = flakBefehl?.manuell ?? -1;
+    const manuell = flakBefehl?.manuell ?? zentrale.zustand.waffen.hand?.turm ?? -1; // R34: Handsteuerung der Geschützkamera
     for (let i = 0; i < tuerme.length; i++) {
       const t = tuerme[i], e = el_.turm[i];
       if (t.schuesse !== e.schuesse) { e.schuesse = t.schuesse; e.feuerRest = 0.3; } else e.feuerRest -= dt;
