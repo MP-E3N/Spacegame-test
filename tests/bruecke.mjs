@@ -880,8 +880,10 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
   const zR = zaehle();
   zeile('R31: Form — sirene/schwinge/setzeNeigung · leuchten 2 × InstancedMesh (3) · Sirenen-Licht additiv · Gehäuse in verdecker', 'vollständig',
     (fFehl.length ? fFehl.join('; ') : 'ok') + ` · ${SI.zentren.length} Sirenen · Netze ${meshe.join(', ')}`, !fFehl.length);
-  zeile('R31: Draw-Calls vorher → nachher (Sirenen = 1 Licht-Mesh, Leuchten = 2 Instanz-Netze statt Leuchtgruppen-Netzen)', '≤ vorher + 3',
-    `${DC_VOR} → ${zR.dc}`, zR.dc <= DC_VOR + 3 && meshe.filter((n) => n.startsWith('sirene:')).length === 1);
+  // R33e: + 2 Piloten-Monitore auf der Navigator-Haube (Route, Bugkamera) — gewollt, eigenes Budget
+  const PILOT = 2;
+  zeile('R31: Draw-Calls vorher → nachher (Sirenen = 1 Licht-Mesh, Leuchten = 2 Instanz-Netze statt Leuchtgruppen-Netzen; R33e + 2 Piloten-Monitore)', '≤ vorher + 3 + 2',
+    `${DC_VOR} → ${zR.dc}`, zR.dc <= DC_VOR + 3 + PILOT && meshe.filter((n) => n.startsWith('sirene:')).length === 1);
 
   // Ruhe: grün, Leuchten in Ruhe, Sirene aus
   B.sirene(false); B.setzeNeigung(0); B.setzeAlarm('gruen'); schritt(300);

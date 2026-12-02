@@ -19,6 +19,10 @@ import * as THREE from 'three';
 const BREITE = 640;                   // CSS-Pixel je Tafel (Breite); Höhe nach Seitenverhältnis des Schirms
 const FUELLEN = { breite: 0.88, hoehe: 0.86 };
 const MIN_PX = 36;                    // kleiner im Bild → nicht als DOM zeigen (die Schirm-Textur genügt)
+// R33b: zoom-Stufe · R33e (Nutzer: Schrift „wieder nicht richtig angezeigt — hängt ggf. mit dem Zoom zusammen“): 3 px feste
+// Toleranz fiel bei Kopfschwanken/Neigung/Ruck und großem Zoom ständig auf die unscharfe matrix3d zurück → Toleranz relativ
+// zur Tafelbreite im Bild (6 %, mind. 3 px). Die eckgenaue Lage ist dann bis zu wenigen Pixeln genähert — lesbar geht vor.
+const SCHARF = { anteil: 0.06, min: 3, stufe: 0.02 };
 
 export function erstelleTafeln({ raum, cic }) {
   const wurzel = document.createElement('div');
@@ -63,9 +67,26 @@ export function erstelleTafeln({ raum, cic }) {
       rM = mitte.clone().addScaledVector(rechts, (minX + maxX) / 2).addScaledVector(oben, (minY + maxY) / 2);
       rW = maxX - minX; rH = maxY - minY;
     }
+    // R33e: Piloten-Monitore auf der Navigator-Haube mit in den Rahmen nehmen (sonst oben angeschnitten) — ihre Ecken in die
+    // Ebene des Schirmfelds gelegt (rechts/oben-Anteile) und das Rechteck erweitert
+    const monitore = raum.posten[id].oben;
+    if (monitore) {
+      let minX = -rW / 2, maxX = rW / 2, minY = -rH / 2, maxY = rH / 2;
+      for (const m of Object.values(monitore)) {
+        m.updateWorldMatrix(true, false); m.geometry.computeBoundingBox();
+        const bb = m.geometry.boundingBox;
+        for (const [x, y] of [[bb.min.x, bb.min.y], [bb.max.x, bb.min.y], [bb.min.x, bb.max.y], [bb.max.x, bb.max.y]]) {
+          const d = m.localToWorld(new THREE.Vector3(x, y, 0)).sub(rM);
+          const lx = d.dot(rechts), ly = d.dot(oben);
+          minX = Math.min(minX, lx); maxX = Math.max(maxX, lx); minY = Math.min(minY, ly); maxY = Math.max(maxY, ly + 0.03);
+        }
+      }
+      rM = rM.clone().addScaledVector(rechts, (minX + maxX) / 2).addScaledVector(oben, (minY + maxY) / 2);
+      rW = maxX - minX; rH = maxY - minY;
+    }
     // Proben für die Sichtprüfung: Mitte + 4 Ecken (leicht nach innen)
     const proben = [mitte.clone(), ...ecken.map((e) => e.clone().lerp(mitte, 0.15))];
-    tafeln[id] = { el, W, H, w, h, mitte, normal, ecken, proben, rahmen: { mitte: rM, w: rW, h: rH }, an: false, m: '', frei: true, uhr: Math.random() * 0.1, hell: -1, bedien: false };
+    tafeln[id] = { el, W, H, w, h, mitte, normal, ecken, proben, rahmen: { mitte: rM, w: rW, h: rH }, an: false, m: '', zoom: 1, frei: true, uhr: Math.random() * 0.1, hell: -1, bedien: false };
     el.style.display = 'none';
   }
 
@@ -157,7 +178,31 @@ export function erstelleTafeln({ raum, cic }) {
       const a = X[1] - X[0] + g * X[1], b = X[3] - X[0] + hh * X[3], c = X[0];
       const d = Y[1] - Y[0] + g * Y[1], e = Y[3] - Y[0] + hh * Y[3], f = Y[0];
       const W = t.W, H = t.H;
-      const m = 'matrix3d(' + (a / W) + ',' + (d / W) + ',0,' + (g / W) + ',' + (b / H) + ',' + (e / H) + ',0,' + (hh / H) + ',0,0,1,0,' + c + ',' + f + ',0,1)';
+      // R33b (Nutzer: „auf dem Bildschirm wird die Schrift nicht immer erkennbar angezeigt“): Chrome rastert eine Ebene mit
+      // perspektivischer matrix3d oft in der Auflösung, die sie beim Herangehen (klein, weit weg) hatte, und bleibt dabei,
+      // solange sich die Kamera bewegt (Wackeln, Neigung) → Schrift als Striche. Die EIGENE Tafel liegt am Posten fast genau
+      // als Rechteck im Bild (gemessen: 0,0 px Abweichung) — dann SCHARF: CSS-zoom = Bildmaßstab (Text wird in echter
+      // Bildschirmgröße gesetzt), Transform nur noch eben (Maßstab ≈ 1, Drehung, Verschiebung). Sonst wie bisher matrix3d.
+      let zoom = 1, m = null;
+      if (id === sichtbar) {
+        const exX = (X[1] - X[0] + X[2] - X[3]) / 2, exY = (Y[1] - Y[0] + Y[2] - Y[3]) / 2;
+        const eyX = (X[3] - X[0] + X[2] - X[1]) / 2, eyY = (Y[3] - Y[0] + Y[2] - Y[1]) / 2;
+        const mx = (X[0] + X[1] + X[2] + X[3]) / 4, my = (Y[0] + Y[1] + Y[2] + Y[3]) / 4;
+        let fehler = 0;
+        for (let i = 0; i < 4; i++) {
+          const s = i === 1 || i === 2 ? 0.5 : -0.5, u = i >= 2 ? 0.5 : -0.5;
+          fehler = Math.max(fehler, Math.abs(mx + exX * s + eyX * u - X[i]) + Math.abs(my + exY * s + eyY * u - Y[i]));
+        }
+        if (fehler < Math.max(SCHARF.min, SCHARF.anteil * Math.hypot(exX, exY))) {
+          // Maßstab in Stufen (WARUM: jede zoom-Änderung setzt die Tafel neu — beim Treffer-Wackeln nicht jedes Bild)
+          zoom = Math.max(0.3, Math.round(Math.hypot(exX, exY) / W / SCHARF.stufe) * SCHARF.stufe);
+          const tx = mx - exX / 2 - eyX / 2, ty = my - exY / 2 - eyY / 2;
+          // mit zoom z gilt Bild = z · M(u) (u in ungezoomten CSS-px) — gemessen im Browser: Linear- UND Verschiebungsteil / z
+          m = 'matrix(' + (exX / W / zoom) + ',' + (exY / W / zoom) + ',' + (eyX / H / zoom) + ',' + (eyY / H / zoom) + ',' + (tx / zoom) + ',' + (ty / zoom) + ')';
+        }
+      }
+      if (m === null) m = 'matrix3d(' + (a / W) + ',' + (d / W) + ',0,' + (g / W) + ',' + (b / H) + ',' + (e / H) + ',0,' + (hh / H) + ',0,0,1,0,' + c + ',' + f + ',0,1)';
+      if (zoom !== t.zoom) { t.el.style.zoom = zoom === 1 ? '' : String(zoom); t.zoom = zoom; }
       if (m !== t.m) { t.el.style.transform = m; t.m = m; }
       // Helligkeit wie die Schirme (Stromausfall/Flackern) — Stufen, damit nicht jedes Bild Stil geschrieben wird
       const hs = Math.round(Math.max(0.08, Math.min(1, hell)) * 20) / 20;

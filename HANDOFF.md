@@ -3,8 +3,91 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 32 gepusht**, 2026-11-30).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 33e gepusht**, 2026-12-02).
+> **Neuester Stand: Runden 33–33e (Schnellrunden ohne Kickoff auf Nutzerwunsch): Kapitäns-Navigation ohne Zeigerfang, Tafeln
+> scharf, Route eben + blau, Priorität rot, Pause, Bildrauschen + Glitches + Regler, Kopfschwanken, Piloten-Monitore (Route +
+> Bugkamera) — gepusht. Nutzer: „passt“. Offen: Nutzer-Urteil zu Bugkamera (Blickwinkel, FPS) und Navigator-Tafel-Größe.**
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (23 Dateien, ~110 s).
+
+## Runde 33 (2026-11-30, Schnellrunde ohne Kickoff auf Nutzerwunsch) — Kapitäns-Navigation
+Nutzer: „Die Navigation über den Kapitänsposten geht nicht ganz — zu Beginn hat es recht gut funktioniert, schau, wann die
+Fehler begonnen haben.“ **Gepusht (2026-12-02).**
+- **Wann es anfing:** R24–R26 normaler Browser-Zeiger am Tisch → lief (R25 Nutzer: „guter Schritt“). **R27 (e042b76)** Fadenkreuz
+  per Zeigerfang: seitdem wird jeder Klick/jedes Ziehen am Tisch nachgestellt. Erste Beschwerde direkt danach (R28: „R geht nicht,
+  nicht beschleunigen“), dann R29, R31, R32 — jede Runde ein anderes Fang-Symptom geflickt; echter Fang ist im Agenten-Browser
+  gesperrt (pointerlockerror), alle Prüfungen liefen mit vorgetäuschtem Fang. R32-Restpunkt „erst nach Außenansicht“ = genau der
+  Weg ohne Fang (Außenansicht löst den Fang).
+- **Sim ausgeschlossen:** Routenflug im echten Gefecht (4 Szenarien) bei R26/R27/R27-Neigung/heute gleich (Ankunft 38/51/58 s).
+- **Fix:** Am Kapitänsposten (alle Ansichten) **kein Zeigerfang** — Browser-Zeiger unsichtbar (`body.zeiger-frei`), Fadenkreuz folgt
+  ihm (`zeiger.js` FREI, `frei: tischFrei` aus bruecke.js); Klicks/Ziehen gehen nativ an Tisch, Schilder, Tafeln (wie R24–R26).
+  Beim Einsteigen am Tisch wird der Fang gelöst; Alt am Tisch fängt nur fürs Umsehen (lehnt der Browser ab: Umsehen bis Fensterrand);
+  F (aufstehen) und Klick-Sprung zu einer anderen Station fangen wieder. R28-Kniff „Fadenkreuz auf Tischmitte“ entfernt.
+- **Mit echter Maus geprüft (Pane, ohne Fang):** Kurs zeichnen beim ersten Versuch (3 WP), R + Klick, Strg+Klick (WP 2), Rechtsklick
+  löscht, Entf, W/S, K, Klick auf Kontakt = Priorität, Sprung zum Navigator und zurück, Q-Pult-Knopf VOLLE, keine FEHLER-Meldung.
+- **Nutzer fragen:** Geht die Route jetzt gleich beim ersten Mal? Alt am Tisch: 360° oder stoppt es am Fensterrand?
+- Kann (offen): zwei Tisch-Klicks im selben Sim-Schritt lesen die alte Route (Befehle wirken erst im nächsten Schritt) — für
+  Menschen praktisch unerreichbar, nur im Automatik-Test gesehen.
+
+## Runde 33e (2026-12-02, Schnellfix ohne Kickoff) — **Gepusht (2026-12-02).**
+1. **Technik-Tafel wieder unscharf:** SCHARF (tafeln.js) fiel bei Kopfschwanken/Neigung/Ruck/Zoom auf matrix3d zurück (feste 3-px-
+   Toleranz). Jetzt Toleranz 6 % der Tafelbreite (mind. 3 px). Geprüft: Neigung ±8° + Schwanken 200 % → 8/8 Proben scharf.
+   (Nutzer schrieb „linker Bildschirm“, im Bild war es die rechte Crew-&-Mechanik-Tafel.)
+2. **Bahn-Vorhersage blau** (war grün): fliegbar blau, gedrosselt hellblau, nicht erreicht violett (`ART_FARBE`, lagetisch.js).
+3. **Piloten-Monitore** auf der Navigator-Haube (bausteine.js `nav.oben` → `posten.navigator.oben = { route, voraus }`):
+   links **ROUTE** (`src/bruecke/pilotroute.js`: KURS OBEN, Schiff unten, Maßstab folgt der Route, Route blau, Kontakte, Brocken
+   grau/rot im Kollisionsschlauch, Kopfzeile WP/Rest/Zeit, Warnung „KOLLISIONSKURS“), rechts **BUGKAMERA**
+   (`src/bruecke/bugkamera.js`: Außenszene von der Bugspitze, 768×342 Halbfloat, 15 Hz, ohne Nachbearbeitung; HUD-Schicht mit
+   Fadenkreuz, Fahrtrichtungs-Marke, „⚠ KOLLISION … m · s“ / „KURS FREI“). Navigator-Bildausschnitt um die Monitore erweitert
+   (tafeln.js rahmen). Beide Monitore nehmen an den Glitches teil. Kollisionsschlauch 90 m halbe Breite, 40 s voraus.
+- Nutzer fragen: Bugkamera-Blickwinkel/Höhe ok? FPS mit der Kamera ok (zusätzlicher Render-Durchgang 15 Hz)? Navigator-Tafel jetzt
+  kleiner im Bild — noch lesbar (sonst G = nah)?
+
+## Runde 33d (2026-12-02, ohne Kickoff) — Farben, Reaktor-Glitches, weicher Zoom. **Gepusht (2026-12-02).**
+1. **Farben überall gleich:** Route/Wegpunkte/Schenkel/Geist/gezeichneter Kurs/Navigationsrand **blau** (Lagetisch `ROUTE_FARBE`,
+   Lage-Schirme `FARBE.kurs`, Navigator-Schirm `BLAU`, WP-Schilder), **priorisiertes Ziel rot** (Holo-Raute je Exemplar rot + größer,
+   Schild rot/fett, Lage-Schirme rot, Feuerleit-Schirm rot + „PRIO“-Ring, CIC-Kontaktzeile rot). **Panzerboot jetzt bernstein/gold**
+   (war rot → Verwechslung mit Priorität; bleibt am Quadrat erkennbar).
+2. **Glitches stärker** (glitch.js: Ruhe 4–11 s, Dauer 0,12–0,55 s, mehr Streifen/Blöcke, Signalverlust bei heftigen) und
+   **Reaktor < 40 %** (Bereich `mitte`): Druck ×3…×7, mehrere Ziele je Ereignis. ambiente.js: eigener Flacker-Takt unter 40 %
+   (+ Störung, Stromausfall öfter). Gemessen (Gelb, 2 min): Glitch-Starts 14 / 57 / 142 je min, Flackern 1,5 / 16,5 / 26,5 je min
+   bei Reaktor 100 / 35 / 10 %. Stellschrauben: `RUHE`, `DAUER`, `REAKTOR_KRIT` (glitch.js), `KRIT_TAKT` (ambiente.js).
+3. **Weicher Zoom:** Rad setzt `fovZiel` (stufenlos nach deltaY, Touchpad-tauglich), Bildwinkel gleitet (≈ 90 % in 0,25 s).
+
+## Runde 33c (2026-12-01, ohne Kickoff) — Nutzer: „Rauschen sieht mega gut aus“, Gehen am Tisch „gefällt mir schon sehr“. **Gepusht (2026-12-02).**
+1. **Regler-Feld** (`⚙ REGLER`, gefecht.js): BILDRAUSCHEN 0–200 % (`rauschen.setzeStaerke`, > 100 % = dichteres Korn) und
+   KOPFSCHWANKEN 0–200 % (`bruecke.setzeSchwanken`), gemerkt (`schwarmfront.rauschenStaerke`, `schwarmfront.schwanken`).
+2. **Pause-Schild klein unten links** (außen neben dem Stationsfeld, in der Brücke über der Hinweiszeile, je 0,3 s nachgeführt).
+3. **Umschalt + A/D** am Tisch = schnell (3,4 statt 1,5 m/s, `KAP_GANG.schnell`).
+4. **Glitches** (`src/bruecke/glitch.js`, Knopf `⚡ GLITCH`, gemerkt `schwarmfront.glitch`, Standard an): Schirm-Leinwände
+   (Streifenversatz, Farbband, Pixelblöcke — auch großer Schirm und Projektion), Pult-Tafeln (CSS `.glitch`/`.glitch-stark` über
+   `translate`/filter/clip-path), Holo (zuckt, staucht, blinkt; Schilder springen). Ruhe alle 8–20 s ein Ziel (Alarm Rot/Schaden
+   öfter), Treffer je Stärke 0–3 Ziele, Sperre je Ziel → nie alle zugleich. Debug: `spiel.bruecke.glitch.stoere(n, staerke)`.
+5. **Kopfschwanken:** Gehen = Rollen/Nicken im Schritt + bisheriges Wippen; am Posten langsames „Atmen“ (≈ 0,2–0,4°), alles × Regler.
+- Geprüft (verdecktes Pane, `spiel.bilder`): Umschalt 2,5 m/s gegen 1,2 m/s, Schwanken 0 % = exakt still, Glitch auf 3 Tafeln + Holo
+  und zurückgesetzt, Regler wirken + werden gemerkt. **Nicht mit laufendem Bild geprüft:** Pause-Schild in der Brücke, Aussehen der
+  Glitches in Bewegung → Nutzer urteilt (Häufigkeit/Heftigkeit: `RUHE`, `DAUER` in glitch.js).
+
+## Runde 33b (2026-12-01, ohne Kickoff) — Nutzerliste nach Test von R33 (6 Punkte). **Gepusht (2026-12-02).**
+Nutzer: Route setzen „funktioniert jetzt gut“. Rest:
+1. **Technik-Tafel unlesbar** („Schrift nicht immer erkennbar“; im Bild die Crew-&-Mechanik-Tafel als Striche): Chrome rastert die
+   perspektivische matrix3d-Ebene in der Auflösung vom Herangehen und bleibt dabei, solange die Kamera wackelt. Fix `tafeln.js`
+   SCHARF: die EIGENE Tafel liegt am Posten als Rechteck im Bild (gemessen 0,0 px Abweichung) → CSS-zoom = Bildmaßstab (Stufen 0,02),
+   Transform nur eben (`matrix`), sonst wie bisher matrix3d. Gemessen: mit zoom z müssen Linear- UND Verschiebungsteil / z.
+   Klick-Treffer geprüft (7/7 Knöpfe). **Nicht nachstellbar im Agenten-Browser (zu kleines Bild) → Nutzer prüfen lassen.**
+   Falls er den LINKEN Schirm (Schadenskontrolle, Leinwand-Textur 880×480) meinte: nachfragen.
+2. **Route:** (a) Schenkel Schiff → WP → WP als feste Linie (`lagetisch.js` schenkel, am Tischrand gekürzt) — die Bahn-Vorhersage
+   reicht nur 120 s. (b) Eine Höhe je Route (`routenHoehe`). (c) **Höhenfehler seit R24** (nicht R27): beim Wenden zu einem Punkt
+   HINTER dem Schiff nickte die Führung mit (Nickfehler im Schiffsrahmen → Mitkopplung, Nase −48°, −158 m). `route.js lenke()`:
+   Nickfehler jetzt gegen die Welt-Waagerechte. Messung eng: −158 m → 0 m (Nick ≤ 1,8°); `tests/route.mjs` alles ok.
+3. **Kein Fadenkreuz ohne R:** mein R33-Fehler — FREI-Kreuz wurde immer in die Bildmitte gezeichnet (`sicht === 'posten'` statt
+   `'posten frei'`); mit R sah man die Maus nur am Geist. Behoben; zusätzlich am Tisch nie Fang (auch nicht bei Alt; hängender Fang
+   wird je Bild gelöst), Umsehen am Bildrand dreht weiter (360°). Geprüft: Kreuz folgt der Maus, Klick auf Kontakt = Priorität ohne R.
+4. **Um den Tisch gehen:** Anlauf/Auslauf, 1,5 m/s auf dem Bogen, Schrittwippen + Schritte, Blick eilt 7° voraus (`KAP_GANG`).
+5. **Pause:** Knopf + Taste **P** (`gefecht.js`, Sim steht, Bild/Brücke laufen), Schild „PAUSE“.
+6. **Retro-Bildrauschen:** `src/gefecht/rauschen.js` (Korn-Kachel, Zeilen, Vignette, seltenes Störband), Knopf + **F9**,
+   gemerkt in `localStorage['schwarmfront.rauschen']`, **Standard an**.
+- Nutzer fragen: Tafel jetzt immer scharf? Gehen am Tisch angenehm (Tempo, Wippen)? Rauschen zu stark/schwach, Standard an ok?
+- Beobachtung: bei KURS OBEN drehen sich die Kontakte mit, wenn das Schiff kurvt — Anklicken bewegter Ziele ist schwer (ggf. NORD OBEN).
 
 ## HIER STEHEN GEBLIEBEN (2026-11-29, nach Runde 32)
 - **Runden 30–32 gepusht (2026-11-30).** Nutzer testet mit Checkliste (Chat) und schickt eine nummerierte Liste.

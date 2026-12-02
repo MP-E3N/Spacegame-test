@@ -25,8 +25,8 @@ body:not(.in-bruecke) #holo-schilder { display: none; }
 .holo-schild { position: absolute; left: 0; top: 0; white-space: nowrap; font: 11px/1.25 Consolas, 'Courier New', monospace;
   letter-spacing: 0.04em; padding: 0 4px; background: rgba(4, 6, 6, 0.62); border-left: 2px solid currentColor; will-change: transform; }
 .holo-schild.feind { color: #ffa060; }
-.holo-schild.feind.prio { color: #ff5a3a; font-weight: bold; background: rgba(40, 4, 2, 0.75); }
-.holo-schild.wp { color: #ffd27a; }
+.holo-schild.feind.prio { color: #ff3a2a; font-weight: bold; background: rgba(60, 4, 2, 0.85); border-left-width: 4px; }
+.holo-schild.wp { color: #8ac4ff; } /* R33d: Wegpunkte blau (Feinde orange, Priorität rot) */
 /* R27: Fadenkreuz = Mauszeiger (Nutzer: „nur mein Fadenkreuz sehen und auch verwenden“). Im Laufen Bildmitte, am Posten
    wandert es mit der Maus; klickbare Stellen färben es bernstein, ein möglicher Stationssprung grün-hell. */
 #br-zeiger { display: none; position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 60; pointer-events: none; }
@@ -38,6 +38,8 @@ body.in-bruecke #br-zeiger.an { display: block; }
 #br-zeiger i:nth-child(4) { left: -1px; top: 4px; width: 2px; height: 7px; }
 #br-zeiger b { position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; border-radius: 50%; background: rgba(220, 255, 230, 0.95); }
 #br-zeiger.laufen i { opacity: 0.55; }
+/* R33: am Kapitänstisch ohne Zeigerfang — Browser-Zeiger unsichtbar, das Fadenkreuz folgt ihm (zeiger.js FREI) */
+body.in-bruecke.zeiger-frei, body.in-bruecke.zeiger-frei * { cursor: none !important; }
 #br-zeiger.klickbar i, #br-zeiger.klickbar b { background: #ffc870; }
 #br-zeiger.ziel i, #br-zeiger.ziel b { background: #7affb0; box-shadow: 0 0 6px rgba(120, 255, 170, 0.9); }
 /* Das alte Punkt-Kreuz nur ohne Zeigerfang (dann zeigt der Browser seinen eigenen Zeiger) */
@@ -74,3 +76,24 @@ body:not(.in-bruecke) #tisch-tafel { display: none !important; }
   color: #c9a46a; background: rgba(6, 8, 9, 0.8); border: 1px solid #3a4144; padding: 3px 8px; cursor: pointer; pointer-events: auto; }
 body.in-bruecke #variante-knopf { display: block; }
 #variante-knopf.zeiger-ueber, #variante-knopf:hover { color: #ffc870; border-color: #8a6a34; }
+/* R33c: digitale Glitches der Pult-Tafeln (glitch.js) — Versatz über `translate` (setzt sich zum matrix-Transform der Tafel
+   dazu), Farbverschiebung und kurzes Zerreißen über clip-path; .glitch-stark bei schwerem Beschuss */
+@keyframes tafel-glitch {
+  0% { translate: 0 0; filter: none; clip-path: none; }
+  15% { translate: -7px 0; filter: hue-rotate(70deg) saturate(2.2) contrast(1.4); clip-path: inset(12% 0 58% 0); }
+  30% { translate: 5px 1px; filter: hue-rotate(-50deg) brightness(1.5); clip-path: inset(0 0 0 0); }
+  45% { translate: 0 -2px; filter: contrast(2) brightness(0.6); clip-path: inset(46% 0 22% 0); }
+  60% { translate: -3px 0; filter: hue-rotate(160deg); clip-path: none; }
+  100% { translate: 0 0; filter: none; clip-path: none; }
+}
+@keyframes tafel-glitch-stark {
+  0% { translate: 0 0; filter: none; clip-path: none; opacity: 1; }
+  10% { translate: -16px 2px; filter: hue-rotate(120deg) saturate(3) contrast(1.8); clip-path: inset(5% 0 70% 0); }
+  25% { translate: 12px -3px; filter: invert(0.85) hue-rotate(90deg); clip-path: inset(30% 0 30% 0); }
+  40% { translate: 0 0; filter: brightness(2.2) contrast(2); clip-path: inset(0 0 0 0); opacity: 0.4; }
+  55% { translate: -8px 0; filter: hue-rotate(-100deg) saturate(2.5); clip-path: inset(60% 0 8% 0); opacity: 1; }
+  75% { translate: 4px 1px; filter: contrast(1.6); clip-path: inset(20% 0 50% 0); }
+  100% { translate: 0 0; filter: none; clip-path: none; opacity: 1; }
+}
+#tafel-ebene > .cic-schirmtafel.glitch { animation: tafel-glitch 0.22s steps(6) 1; }
+#tafel-ebene > .cic-schirmtafel.glitch-stark { animation: tafel-glitch-stark 0.34s steps(8) 1; }

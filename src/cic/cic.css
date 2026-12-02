@@ -172,6 +172,7 @@
 .cic-kontakt.nah .abst { color: var(--rot); }
 .cic-kontakt.wahl { background: rgba(255, 224, 138, 0.14); outline: 1px solid rgba(255, 224, 138, 0.5); }
 .cic-kontakt.vorgabe .ken::before { content: '⊕'; color: var(--rot); margin-right: 1px; }
+.cic-kontakt.vorgabe { color: var(--rot); font-weight: bold; } /* R33d: priorisiertes Ziel rot wie auf allen Schirmen */
 .cic-kontakt .hp { height: 6px; border: 1px solid rgba(120, 255, 160, 0.35); }
 .cic-kontakt .hp i { display: block; height: 100%; width: 0; background: var(--phos); box-shadow: 0 0 4px rgba(120, 255, 160, 0.6); }
 .cic-kontakt.panzer .hp i { background: #ffb07a; }

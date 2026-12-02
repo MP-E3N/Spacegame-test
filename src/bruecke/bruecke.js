@@ -20,12 +20,18 @@ import { erstelleTafeln } from './tafeln.js';
 import { erstelleZeiger } from './zeiger.js';
 import { erstelleAmbiente } from './ambiente.js';
 import { erstelleRegler } from './regler.js';
+import { erstelleGlitch } from './glitch.js';
+import { erstelleBugkamera } from './bugkamera.js';
 import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
 import { RAUM } from '../grafik/bruecke/raum.js';
 import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
 
 const AUGE = 1.7, RADIUS = 0.28;
 const TEMPO = { gehen: 2.2, laufen: 4.2, anlauf: 10 };
+// R33b: Gehen um den Lagetisch — m/s auf dem Bogen, Anlauf/Auslauf (1/s), Blick-Vorhalt in Gehrichtung (rad ≈ 7°)
+const KAP_GANG = { tempo: 1.5, schnell: 3.4, anlauf: 4, auslauf: 6, voraus: 0.12 }; // R33c: Umschalt = schnell
+// R33c: Kopfschwanken (rad bei Regler 100 %): Gehen im Schrittakt, Ruhe am Posten (≈ 0,2–0,3°)
+const SCHWANKEN = { gehRoll: 0.008, gehNick: 0.004, ruheNick: 0.0045, ruheGier: 0.005, ruheRoll: 0.0035 };
 const MAUS = 0.0022;
 const NAH = { abstand: 1.5, winkel: 75 * Math.PI / 180 };
 const GLEITEN = 0.45;            // s zum Pult und zurück
@@ -77,7 +83,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const RING = raum.kapitaenRing ?? { mitte: new THREE.Vector3(T.mitte.x, 0, T.mitte.z), radius: Math.hypot(kapSt.x - T.mitte.x, kapSt.z - T.mitte.z), winkelMin: -1.75, winkelMax: 1.75 };
   // hoch: Blickziel über der Holo-Ebene — gebeugt zeigt damit Tisch UND großen Schirm (Spieltest R25: Schirm oben abgeschnitten)
   const ANSICHT = [{ ab: 0.45, auge: 2.02, seite: 0.35, vor: 0.75, hoch: 0.5 }, { ab: 1.5, auge: 3.15, seite: 0.5, vor: 0.1, hoch: 0 }];
-  let kapAnsicht = 0, kapWinkel = 0;
+  let kapAnsicht = 0, kapWinkel = 0, kapV = 0, kapVoraus = 0; // R33b: Gehgeschwindigkeit (rad/s) und Blick-Vorhalt (rad)
+  let schwanken = 1, kopfUhr = 0; // R33c: Regler Kopfschwanken (0..2) und eigene Uhr (läuft auch in der Pause)
   const sitzKap = { stand: new THREE.Vector3(), blick: new THREE.Vector3() };
   function rechneSitzKap() {
     if (kapAnsicht === 2) return tafeln.rahmen('kapitaen', kamera) ?? sitzKap; // Q: Blick aufs Kapitänspult
@@ -100,13 +107,20 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [], grenze: { ...raum.begehbar.grenze, decke: raum.decke ?? RAUM.decke } });
   const bildhoehe = () => effekte.bildhoehe?.(bild.renderer.domElement.height || innerHeight);
   addEventListener('resize', bildhoehe); bildhoehe();
-  let fov = 70, ruck = 0, schrittPhase = 0;
+  let fov = 70, fovZiel = 70, ruck = 0, schrittPhase = 0; // R33d: fovZiel = Rad-Ziel, fov gleitet hin
   const schirme = erstelleSchirme({ raum, gefecht, zentrale, sende, meldung, beiKontakt: (id) => cic.waehleKontakt?.(id), // R31: Radar-Klick am Waffen-Pult
     turmWahl: cic.turmWahl ?? null, weiseZu: cic.weiseZu ? (zielId, tuerme) => ({ ok: cic.weiseZu(zielId, tuerme) !== false }) : null }); // R32: Feuerleit-Schirm
   const tafeln = erstelleTafeln({ raum, cic });
   const ambiente = erstelleAmbiente({ raum, effekte, zentrale, ton });
   // R29: Drehregler unter der Fluglage am Navigator (Kurs, Nick, Roll → Autopilot)
   const regler = erstelleRegler({ raum, gefecht, zentrale, sende, fluglage: schirme.fluglage, meldung, ton });
+  // R33e: Bugkamera auf dem rechten Piloten-Monitor (Navigator-Haube)
+  const bugMesh = raum.posten.navigator?.oben?.voraus ?? null;
+  const bugkamera = bugMesh ? erstelleBugkamera({ bild, gefecht, mesh: bugMesh }) : null;
+  // R33c: digitale Glitches auf Schirmen, Pult-Tafeln und dem Holo (Knopf in gefecht.js)
+  const glitch = erstelleGlitch({ leinwaende: [...(schirme.leinwaende ?? []), ...(bugkamera ? [bugkamera.leinwand] : [])], tafeln: Object.values(tafeln.tafeln ?? {}).map((t) => t.el),
+    holo: lagetisch.gruppe, schilder: document.getElementById('holo-schilder') });
+  const glitchLage = { alarm: 'gruen', schaden: 0, reaktor: 1 };
   addEventListener('pointerup', () => { if (regler.zieht) regler.ende(); });
   // Tafel-Knöpfe klicken hörbar (auch die am Fadenkreuz nachgestellten Klicks)
   addEventListener('click', (e) => {
@@ -238,11 +252,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     tasten.clear(); vel.set(0, 0);
     // R27: Zeigerfang bleibt — am Posten wird das Fadenkreuz zum Mauszeiger (zeiger.js)
     zeiger.mitte();
-    // R28 (Nutzer: „vom Kapitänstisch kann ich keine Route planen“): die Bildmitte zeigt vom Kapitänsplatz aufs Navigator-Pult —
-    // ein erster Klick sprang dorthin. Darum das Fadenkreuz nach dem Einsteigen auf die Tischmitte setzen.
-    zeigerAufTisch = id === 'kapitaen';
     gleite(p.stand, p.blick, () => {
       modus = 'posten'; posten = id; pos.copy(p.stand);
+      // R33: am Kapitänstisch KEIN Zeigerfang — echter (unsichtbarer) Mauszeiger + Fadenkreuz, Klicks nativ (zeiger.js FREI).
+      // Ersetzt den R28-Kniff „Fadenkreuz auf die Tischmitte setzen“ (der war nur unter Fang nötig).
+      if (id === 'kapitaen') gibZeigerFrei();
       blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0;
       cic.zeigePosten(id);
       tafeln.zeige(tafelFuer());
@@ -260,7 +274,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false;
       tafeln.zeige(null); if (lagetisch.navModus) schalteNav(false);
       if (kapAnsicht === 2) kapAnsicht = 0;
-      fov = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
+      fov = fovZiel = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
       kopf.gier += versatz.gier; kopf.nick += versatz.nick; versatz.gier = versatz.nick = 0;
       posten = null; modus = 'laufen';
     }
@@ -289,7 +303,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const rx = T.mitte.x - Math.sin(kapWinkel) * RING.radius, rz = T.mitte.z - Math.cos(kapWinkel) * RING.radius;
     if (id === 'kapitaen' && frei(rx, rz)) { pos.x = rx; pos.z = rz; }
     else if (frei(st.x, st.z)) { pos.x = st.x; pos.z = st.z; }
-    fov = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
+    fov = fovZiel = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
     cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false;
     tafeln.zeige(null); if (lagetisch.navModus) schalteNav(false);
     if (kapAnsicht === 2) kapAnsicht = 0;
@@ -304,7 +318,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   // ---------- Tasten (Einfang-Phase, siehe REGEL) ----------
   // Nur Textfelder (Befund Prüfer R24, Soll 2: ein fokussierter Energie-Schieber schluckte sonst E/Esc)
   const TEXT = new Set(['text', 'search', 'number']);
-  const DURCHLASSEN = new Set(['F8', 'Backquote', 'KeyM']); // Seiten-Tasten des Gefechtstests (gefecht.js, konsole.js)
+  const DURCHLASSEN = new Set(['F8', 'Backquote', 'KeyM', 'KeyP', 'F9']); // Seiten-Tasten des Gefechtstests (gefecht.js, konsole.js; R33b P = Pause, F9 = Bildrauschen)
   const istFeld = (t) => (t instanceof HTMLInputElement && TEXT.has(t.type)) || t instanceof HTMLTextAreaElement;
   function taste(e) {
     if (!aktiv || e.code === 'Tab') return;
@@ -331,6 +345,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
         umsehen = runter; lagetisch.setzeEingabe(!umsehen && posten === 'kapitaen');
         // R31 (Nutzer: „immer den Cursor in der Mitte des Bildschirms zentrieren, wenn man Alt gedrückt hält“)
         if (umsehen) zeiger.mitte(); else versatz.gier = umPi(versatz.gier);
+        // R33b: am Kapitänstisch auch beim Umsehen KEIN Fang (Nutzer: „wenn ich R deaktiviere, habe ich keinen Mauscursor
+        // mehr“ — ein verspätet greifender Fang blieb am Tisch hängen). 360° über den Bildrand, siehe aktualisiere().
       }
       e.stopImmediatePropagation(); return;
     }
@@ -352,12 +368,15 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       tasten.add(e.code);
       if (e.code === INTERAKTION && kandidat) uebernehme(kandidat);
     } else if (modus === 'posten') {
-      if (e.code === INTERAKTION) stehAuf();
+      if (e.code === INTERAKTION) { stehAuf(); zeiger.fange(); } // R33: vom Kapitänstisch aus war der Zeiger frei — im Laufen wieder fangen
       else if (posten !== 'kapitaen' && e.code === 'KeyG') schalteNah();
       else if (posten === 'kapitaen' && e.code === 'KeyV') wechsleAnsicht();
       else if (posten === 'kapitaen' && e.code === 'KeyQ') wechsleAnsicht(kapAnsicht === 2 ? 0 : 2);
       else if (posten === 'kapitaen' && e.code === 'KeyR') schalteNav();
-      else if (posten === 'kapitaen' && (e.code === 'KeyA' || e.code === 'KeyD')) tasten.add(e.code);
+      else if (posten === 'kapitaen' && (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ShiftLeft' || e.code === 'ShiftRight')) {
+        tasten.add(e.code);
+        if (e.code.startsWith('Shift')) lagetisch.beiTaste(e); // Umschalt-Zustand des Tisches weiter mitführen
+      }
       else if (posten === 'kapitaen' && (e.code === 'KeyW' || e.code === 'KeyS')) fahrtStufe(e.code === 'KeyW' ? 1 : -1);
       else lagetisch.beiTaste(e);
     }
@@ -391,15 +410,20 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const px = zeiger.gefangen ? zeiger.x : e.clientX, py = zeiger.gefangen ? zeiger.y : e.clientY;
     const tafel = document.elementFromPoint(px, py)?.closest?.('.cic-schirmtafel.bedienbar');
     if (tafel && tafel.scrollHeight > tafel.clientHeight + 2) { tafel.scrollTop += e.deltaY; return; }
-    fov = Math.max(28, Math.min(75, fov * (e.deltaY > 0 ? 1.08 : 1 / 1.08)));
-    kamera.fov = fov; kamera.updateProjectionMatrix();
+    // R33d (Nutzer: „das Hereinzoomen smoother machen, aktuell sehr zackig“): das Rad setzt nur das Ziel (stufenlos nach deltaY,
+    // auch für Touchpads), aktualisiere() gleitet hin
+    const d = Math.max(-300, Math.min(300, e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY));
+    fovZiel = Math.max(28, Math.min(75, fovZiel * Math.exp(d * 0.0008)));
   }, { passive: false, capture: true });
 
   // ---------- Zeiger (R27) + Sprung zu Stationen ----------
-  const zeiger = erstelleZeiger({ leinwand, istAktiv: () => aktiv, imPosten: () => modus === 'posten', umsehen: () => umsehen, beiLeinwand });
+  // R33: am Kapitänsposten (alle Ansichten) ohne Zeigerfang — siehe zeiger.js „FREI“
+  const tischFrei = () => aktiv && modus === 'posten' && posten === 'kapitaen';
+  const zeiger = erstelleZeiger({ leinwand, istAktiv: () => aktiv, imPosten: () => modus === 'posten', umsehen: () => umsehen, beiLeinwand, frei: tischFrei });
+  /** Zeigerfang lösen, ohne dass das als „aufstehen“ gilt (pointerlockchange prüft eigenesLoesen). */
+  function gibZeigerFrei() { if (document.pointerLockElement) { eigenesLoesen = true; document.exitPointerLock(); } }
   const sprungSchild = document.createElement('div'); sprungSchild.id = 'br-sprung'; document.body.append(sprungSchild);
-  let sprung = null, zeigerAufTisch = false;
-  const tischPunkt = new THREE.Vector3();
+  let sprung = null;
   /** Schild am Fadenkreuz über einem Drehregler (R29). */
   function zeigeReglerSchild(i, x, y) {
     if (i < 0) return;
@@ -497,11 +521,12 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   leinwand.addEventListener('pointerdown', (e) => {
     if (!e.isTrusted || zeiger.gefangen || !aktiv) return;
     if (modus === 'posten' && beiLeinwand('druck', e.clientX, e.clientY, e.button, { strg: e.ctrlKey, umschalt: e.shiftKey })) e.stopImmediatePropagation();
-    if (modus === 'posten') zeiger.fange(e); // R27: ab jetzt wieder das Fadenkreuz
+    // R27: ab jetzt wieder das Fadenkreuz — R33: nicht am Kapitänsposten; nach einem Sprung (gleiten) zum nächsten Posten schon
+    if ((modus === 'posten' || modus === 'gleiten') && !tischFrei()) zeiger.fange(e);
   }, true);
 
   addEventListener('pointerup', (e) => {
-    if (e.isTrusted && aktiv && modus === 'posten' && !zeiger.gefangen && e.button === 0 && !istFeld(document.activeElement)) zeiger.fange(e);
+    if (e.isTrusted && aktiv && modus === 'posten' && !tischFrei() && !zeiger.gefangen && e.button === 0 && !istFeld(document.activeElement)) zeiger.fange(e);
   });
   // ---------- Maus ----------
   leinwand.addEventListener('pointerdown', (e) => {
@@ -590,32 +615,76 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       kopf.gier = glt.vonG + (glt.nachG - glt.vonG) * t; kopf.nick = glt.vonN + (glt.nachN - glt.vonN) * t;
       if (glt.t >= 1) glt.danach?.();
     }
+    // R33d: weicher Zoom — Bildwinkel gleitet exponentiell zum Rad-Ziel (≈ 90 % in 0,25 s)
+    if (Math.abs(fovZiel - fov) > 0.01) { fov += (fovZiel - fov) * Math.min(1, 9 * dt); kamera.fov = fov; kamera.updateProjectionMatrix(); }
     if (modus === 'posten' && !umsehen) {
       const k = Math.min(1, KOPF.zurueck * dt);
       versatz.gier -= versatz.gier * k; versatz.nick -= versatz.nick * k;
     }
+    // R33b: am Kapitänstisch nie gefangen bleiben (ein verspäteter Fang, z. B. aus einem Klick während des Gleitens)
+    if (modus === 'posten' && posten === 'kapitaen' && document.pointerLockElement === leinwand) gibZeigerFrei();
+    // R33b: Umsehen am Tisch ohne Fang — steht der Zeiger am Bildrand, dreht der Kopf weiter (360° wie mit Fang)
+    if (modus === 'posten' && posten === 'kapitaen' && umsehen && !zeiger.gefangen) {
+      const rand = 60, zx = zeiger.x;
+      if (zx < rand) versatz.gier = umPi(versatz.gier + 2.2 * dt * (1 - zx / rand));
+      else if (zx > innerWidth - rand) versatz.gier = umPi(versatz.gier - 2.2 * dt * (1 - (innerWidth - zx) / rand));
+    }
     // Kapitän: A/D = um den Tisch gehen (Sitz rechnet mit dem Winkel, beide Ansichten)
+    // R33b (Nutzer: „um den Holotisch laufen soll sich wie Laufen anfühlen — aktuell drehe ich mich perfekt im Karussell“):
+    // Anlauf/Auslaufen statt fester Drehrate, Gehtempo in m/s auf dem Bogen, Schrittwippen + Schritte wie beim Laufen,
+    // Blick eilt leicht in Gehrichtung voraus (statt starr auf die Tischmitte).
+    let kapGehen = 0;
     if (modus === 'posten' && posten === 'kapitaen') {
       const dw = (tasten.has('KeyD') ? 1 : 0) - (tasten.has('KeyA') ? 1 : 0); // D = nach rechts (w wächst)
-      if (dw && kapAnsicht !== 2) kapWinkel = Math.max(RING.winkelMin, Math.min(RING.winkelMax, kapWinkel + dw * 1.2 * dt));
+      // R33c (Nutzer: „per Shift schnell um den Tisch laufen, sonst dauert es manchmal zu lange“)
+      const eilt = tasten.has('ShiftLeft') || tasten.has('ShiftRight');
+      const vSoll = dw && kapAnsicht !== 2 ? dw * (eilt ? KAP_GANG.schnell : KAP_GANG.tempo) / RING.radius : 0;
+      kapV += (vSoll - kapV) * Math.min(1, (vSoll ? KAP_GANG.anlauf : KAP_GANG.auslauf) * dt);
+      if (!vSoll && Math.abs(kapV) < 1e-3) kapV = 0;
+      const neu = Math.max(RING.winkelMin, Math.min(RING.winkelMax, kapWinkel + kapV * dt));
+      if (neu === RING.winkelMin || neu === RING.winkelMax) kapV = 0;
+      kapWinkel = neu;
+      kapGehen = Math.min(1.4, Math.abs(kapV) * RING.radius / TEMPO.gehen);
+      if (kapGehen > 0.02) {
+        const alt = Math.floor(schrittPhase / Math.PI);
+        schrittPhase += kapGehen * 1.8 * Math.PI * dt;
+        if (ton && Math.floor(schrittPhase / Math.PI) !== alt) { fuss.set(pos.x, 0.05, pos.z); ton.ereignis('schritt', 0.6 + 0.3 * kapGehen, fuss); }
+      }
+      kapVoraus += (-Math.sign(kapV) * KAP_GANG.voraus * Math.min(1, kapGehen) - kapVoraus) * Math.min(1, 3 * dt);
       const p = rechneSitzKap();
-      pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick;
-    }
+      pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier + kapVoraus; kopf.nick = basis.nick;
+    } else { kapV = 0; kapVoraus = 0; }
     kamera.position.copy(pos);
-    if (modus === 'laufen') {
-      const v = Math.min(1.6, Math.hypot(vel.x, vel.y) / TEMPO.gehen);
-      kamera.position.y = AUGE + Math.sin(schrittPhase * 2) * 0.012 * v;
-      kamera.position.x += Math.cos(kopf.gier) * Math.sin(schrittPhase) * 0.006 * v;
-      kamera.position.z -= Math.sin(kopf.gier) * Math.sin(schrittPhase) * 0.006 * v;
+    // R33c (Nutzer: „ein bisschen Kopfschwanken, wenn man läuft und an Konsolen sitzt — mit Regler für die Intensität“):
+    // alles Wippen/Schwanken × schwanken (0..2, Regler in gefecht.js). Gehen: Auf/Ab + seitlich (wie R25) + Rollen im
+    // Schrittakt + leichtes Nicken. Sitzen/Stehen am Posten: langsames „Atmen“ aus überlagerten Sinus (kein Takt erkennbar).
+    let rn = 0, rg = 0, rr = 0;
+    kopfUhr += dt;
+    let gehV = 0;
+    if (modus === 'laufen' || kapGehen > 0.02) {
+      const v = modus === 'laufen' ? Math.min(1.6, Math.hypot(vel.x, vel.y) / TEMPO.gehen) : kapGehen;
+      gehV = v;
+      const k = schwanken;
+      // R33b: am Kapitänstisch wippt die Sitz-Augenhöhe (gebeugt 2,02 m), nicht die Laufhöhe
+      kamera.position.y = (modus === 'laufen' ? AUGE : pos.y) + Math.sin(schrittPhase * 2) * 0.012 * v * k;
+      kamera.position.x += Math.cos(kopf.gier) * Math.sin(schrittPhase) * 0.006 * v * k;
+      kamera.position.z -= Math.sin(kopf.gier) * Math.sin(schrittPhase) * 0.006 * v * k;
+      rr += Math.sin(schrittPhase) * SCHWANKEN.gehRoll * v * k;
+      rn += Math.sin(schrittPhase * 2 + 0.6) * SCHWANKEN.gehNick * v * k;
+    }
+    if (modus === 'posten' || modus === 'gleiten') {
+      const t = kopfUhr, k = schwanken * (1 - Math.min(1, gehV)); // beim Gehen am Tisch übernimmt der Schritt
+      rn += (Math.sin(t * 1.3) * 0.6 + Math.sin(t * 0.71 + 2) * 0.4) * SCHWANKEN.ruheNick * k;
+      rg += (Math.sin(t * 0.53) * 0.6 + Math.sin(t * 0.37 + 1) * 0.4) * SCHWANKEN.ruheGier * k;
+      rr += Math.sin(t * 0.61 + 2) * SCHWANKEN.ruheRoll * k;
     }
     // Treffer-Stoß (R25: „bei Treffern den Raum wackeln lassen … wie stark“): ≤ 4 cm / 1,2°, klingt in ≈ 0,6 s ab
     ruck *= Math.exp(-5 * dt);
-    let rn = 0, rg = 0, rr = 0;
     if (ruck > 0.002) {
       const t = zeit;
       kamera.position.x += (Math.sin(t * 41) + Math.sin(t * 67)) * 0.02 * ruck;
       kamera.position.y += (Math.sin(t * 53) + Math.sin(t * 29)) * 0.02 * ruck;
-      rn = Math.sin(t * 47) * 0.021 * ruck; rg = Math.sin(t * 59 + 1) * 0.015 * ruck; rr = Math.sin(t * 37 + 2) * 0.012 * ruck;
+      rn += Math.sin(t * 47) * 0.021 * ruck; rg += Math.sin(t * 59 + 1) * 0.015 * ruck; rr += Math.sin(t * 37 + 2) * 0.012 * ruck;
     }
     kamera.rotation.set(kopf.nick + versatz.nick + rn, kopf.gier + versatz.gier + rg, rr);
     // R27 (Nutzer: „wenn das Schiff eine Kurve fliegt, soll es sich etwas neigen — das soll man auch im CIC mitbekommen“):
@@ -624,19 +693,18 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (Math.abs(neig) > 1e-4) { qNeig.setFromAxisAngle(LAENGS, -NEIG_ANTEIL * neig); kamera.quaternion.premultiply(qNeig); }
     // Befund Prüfer R25 (Soll 2): project() nutzt matrixWorldInverse — sonst hängen die Schilder ein Bild nach (beim Stoß sichtbar)
     kamera.updateMatrixWorld();
-    if (zeigerAufTisch && modus === 'posten') {
-      zeigerAufTisch = false;
-      tischPunkt.set(T.mitte.x, holoY, T.mitte.z).project(kamera);
-      if (Math.abs(tischPunkt.x) < 1 && Math.abs(tischPunkt.y) < 1) zeiger.setze((tischPunkt.x + 1) / 2 * innerWidth, (1 - tischPunkt.y) / 2 * innerHeight);
-    }
     tafeln.aktualisiere(kamera, true, dt);
     if (ton) { kamera.getWorldDirection(tonVor); ton.setzeHoerer(kamera.position, tonVor, kamera.up); }
     effekte.aktualisiere(dt, kamera);
     ambiente.aktualisiere(dt);
+    glitchLage.alarm = zentrale.zustand.alarm; glitchLage.schaden = 1 - gefecht.schiff.z.hp / (gefecht.welt.werte.hpMax || 1);
+    glitchLage.reaktor = 1; for (const b of zentrale.zustand.bereiche) if (b.id === 'mitte') glitchLage.reaktor = b.zustand;
+    glitch.aktualisiere(dt, glitchLage);
     zeiger.aktualisiere();
     lagetisch.setzeSchilder(modus === 'posten' && posten === 'kapitaen' && !umsehen && kapAnsicht !== 2);
     lagetisch.aktualisiere(dt);
     schirme.aktualisiere(dt, zeit);
+    bugkamera?.aktualisiere(dt, zeit, raum.schirmHell ?? 1);
     regler.aktualisiere(dt);
 
     // Hinweise
@@ -655,7 +723,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (modus === 'laufen') h = '<b>W A S D</b> laufen · <b>Umschalt</b> schneller · ' + (fang ? '<b>Maus</b> umsehen · <b>Esc</b> Zeiger frei' : '<b>Klick</b> = mit der Maus umsehen') + ' · <b>F</b> oder <b>Klick</b> auf ein Pult = übernehmen · <b>Tab</b> Außenansicht · <b>F8</b> CIC-Raum · <b>^</b> Cheat-Menü · <b>M</b> Ton';
     else if (modus === 'posten') {
       const auf = selbstJetzt ? '<b>F</b>/<b>Esc</b> aufstehen · Flugtasten steuern das Schiff (<b>R</b>/<b>Y</b> steigen/sinken)' : '<b>F</b>/<b>Esc</b> aufstehen';
-      h = (fang ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';
+      h = (fang || posten === 'kapitaen' ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';
       if (posten === 'kapitaen' && kapAnsicht === 2) h += '<br><b>Q</b> zurück an den Tisch · Pult mit der Maus bedienen';
       else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen) · <b>Maustaste halten + ziehen</b> = Kurs zeichnen') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Bereich · <b>K</b> Kurs/Nord oben · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
       else h += ' · <b>Rad</b> Zoom · <b>G</b> ' + (nah ? 'Tafel + Lage-Schirm' : 'nah an die Tafel') + (posten === 'navigator' ? '<br><b>Drehregler</b> unter der Fluglage: Rad/ziehen = Soll-Kurs/Nick/Roll für den Autopiloten · <b>Rechtsklick</b> = zurück' : '');
@@ -665,12 +733,15 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   function zeichne() { bild.zeichnen(raum.szene, kamera); }
 
   return {
-    get aktiv() { return aktiv; }, umschalten, aktualisiere, zeichne, kamera, lagetisch, effekte,
+    get aktiv() { return aktiv; }, umschalten, aktualisiere, zeichne, kamera, lagetisch, effekte, glitch,
+    /** R33c: Kopfschwanken 0..2 (1 = Standard), Regler in gefecht.js. */
+    setzeSchwanken(f) { schwanken = Math.max(0, Math.min(2, +f || 0)); }, get schwanken() { return schwanken; },
     /** Treffer am Schiff (gefecht.js, je Bild): Stärke 0..1 → Kamera-Stoß, Licht-Störung (Raum), Funken + Rauch. */
     treffer(staerke) {
       if (!aktiv || !(staerke > 0)) return;
       // R27: welche Effekte kommen, entscheidet die Regie (ambiente.js) — nicht mehr alles gleichzeitig
       const f = ambiente.treffer(staerke);
+      glitch.treffer(staerke); // R33c: Beschuss stört Schirme/Holo
       ton?.ereignis('treffer', staerke);
       ruck = Math.min(1, ruck + staerke * f); // Kann R25: Deckel = Protokollgrenze 4 cm / 1,2°
     },

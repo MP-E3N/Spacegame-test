@@ -16,8 +16,10 @@ import { zuWelt } from '../sim/ki/schiffsrahmen.js';
 import { erstelleSchadensbild } from './schadensbild.js';
 import { erstelleFluglage } from './fluglage.js';
 import { erstelleFeuerleitung } from './feuerleitung.js';
+import { erstellePilotRoute } from './pilotroute.js';
 
 const GRUEN = '#8affa8', MATT = '#4f9a66', BERN = '#e0a040', ROT = '#ff5a3a';
+const BLAU = '#6ab4ff'; // R33d: Route/Wegpunkte (wie Lagetisch und Lage-Schirme)
 const VOR = { x: 0, y: 0, z: 1 };
 
 function textur(mesh, breite, hoehe) {
@@ -57,7 +59,11 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
   // R28: Navigator-Lage-Schirm = Fluglage (Gier/Nick/Roll in drei Ansichten, Schiffbauer)
   const navLage = P.navigator?.lage ? textur(P.navigator.lage, 1056, 480) : null;
   const fluglage = navLage ? erstelleFluglage({ canvas: navLage.canvas, gefecht }) : null;
-  let uhrU = 0, uhrP = 0, uhrL = 0, uhrF = 0;
+  // R33e: Routen-Monitor des Piloten auf der Navigator-Haube (bausteine.js nav.oben.route)
+  const pilotMesh = P.navigator?.oben?.route ?? null;
+  const pilot = pilotMesh ? textur(pilotMesh, 1024, 455) : null;
+  const pilotRoute = pilot ? erstellePilotRoute({ canvas: pilot.canvas, gefecht, zentrale }) : null;
+  let uhrU = 0, uhrP = 0, uhrL = 0, uhrF = 0, uhrR = 0;
   const bug = { x: 0, y: 0, z: 0 }, buch = [];
 
   function kopf(ctx, b, h, titel) {
@@ -77,12 +83,12 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
     kopf(ctx, 512, 320, 'NAVIGATOR · RUDER');
     zuWelt(z, VOR, bug);
     const routeAn = Rt && Rt.folgt && Rt.anzahl > 0;
-    zeile(ctx, 62, 'RUDER', routeAn ? 'ROUTE' : N.kursAktiv ? 'AUTOPILOT' : 'HAND', routeAn ? BERN : GRUEN);
+    zeile(ctx, 62, 'RUDER', routeAn ? 'ROUTE' : N.kursAktiv ? 'AUTOPILOT' : 'HAND', routeAn ? BLAU : GRUEN); // R33d: Route = blau
     zeile(ctx, 96, 'BUG', grad3(Math.atan2(-bug.x, bug.z)) + '°');
     zeile(ctx, 130, 'FAHRT', Math.round(Math.hypot(z.vel.x, z.vel.y, z.vel.z)) + ' m/s');
     zeile(ctx, 164, 'STUFE', N.fahrtAktiv ? FAHRTSTUFEN[N.stufe + 1].name.toUpperCase() : 'Hand');
     zeile(ctx, 198, 'HEBEL', Math.round(z.hebel * 100) + ' %');
-    zeile(ctx, 232, 'WEGPUNKTE', Rt && Rt.anzahl ? (Math.min(Rt.ziel + 1, Rt.anzahl)) + ' / ' + Rt.anzahl : '—');
+    zeile(ctx, 232, 'WEGPUNKTE', Rt && Rt.anzahl ? (Math.min(Rt.ziel + 1, Rt.anzahl)) + ' / ' + Rt.anzahl : '—', Rt && Rt.anzahl ? BLAU : undefined);
     zeile(ctx, 266, 'REST', Rt && Rt.anzahl && Number.isFinite(Rt.restWeg) ? (Rt.restWeg / 1000).toFixed(2) + ' km' : '—');
     tex.needsUpdate = true;
   }
@@ -111,6 +117,7 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
 
   function aktualisiere(dt, zeit) {
     ueberSchirm?.spurTakt(dt); wafSchirm?.spurTakt(dt); wafLageSchirm?.spurTakt(dt);
+    if (pilotRoute && (uhrR += dt) >= 1 / 8) { uhrR = 0; pilotRoute.zeichne(zeit); pilot.tex.needsUpdate = true; pilotMesh.material.color.setScalar(1.1 * (raum.schirmHell ?? 1)); }
     if (fluglage && (uhrF += dt) >= 1 / 24) { uhrF = 0; fluglage.zeichne(zeit); navLage.tex.needsUpdate = true; }
     if ((uhrL += dt) >= 1 / 12) {
       uhrL = 0;
@@ -148,5 +155,7 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
     }
     return true;
   }
-  return { aktualisiere, zeiger, klick, fluglage };
+  // R33c: alle Schirm-Leinwände für die Glitch-Regie (glitch.js) — { canvas, ctx, tex }
+  const leinwaende = [ueber, nav, waf, tech, kap, wafLage, tecLage, navLage, pilot].filter(Boolean);
+  return { aktualisiere, zeiger, klick, fluglage, leinwaende };
 }

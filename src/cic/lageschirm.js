@@ -15,8 +15,9 @@ const RINGE = [500, 1000, 2000, 3000];
 const SPUR = { punkte: 24, takt: 0.25 };      // 24 × 0,25 s = 6 s Spur
 const FARBE = {
   grund: '#040806', ring: 'rgba(110, 220, 140, 0.28)', ringText: 'rgba(130, 230, 160, 0.55)', rose: 'rgba(110, 220, 140, 0.45)',
-  schiff: '#a8ffc0', kurs: 'rgba(240, 190, 90, 0.85)', feind: '#ff9a4a', panzer: '#ff5a3a', spur: 'rgb(255, 150, 70)',
-  wahl: '#ffe08a', vorgabe: '#ff3a2a', schirm: 'rgba(120, 230, 150, 0.35)', sensor: 'rgba(255, 90, 60, 0.5)', strahl: 'rgb(120, 255, 160)',
+  // R33d (Nutzer: Wegpunkte kaum von Feinden zu unterscheiden): Route/Kurs BLAU, priorisiertes Ziel ROT, Panzerboot bernstein (nicht mehr rot)
+  schiff: '#a8ffc0', kurs: 'rgba(90, 175, 255, 0.95)', feind: '#ff9a4a', panzer: '#ffc04a', spur: 'rgb(255, 150, 70)',
+  wahl: '#ffe08a', vorgabe: '#ff2418', schirm: 'rgba(120, 230, 150, 0.35)', sensor: 'rgba(255, 90, 60, 0.5)', strahl: 'rgb(120, 255, 160)',
 };
 
 export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () => {}, feste = null }) {
@@ -192,7 +193,7 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
       const rr = Math.hypot(sx - cx, sy - cy), draussen = rr > R;
       if (draussen) { sx = cx + (sx - cx) * R / rr; sy = cy + (sy - cy) * R / rr; }
       const panzer = g.art === 'panzer' || (g.panzer ?? 0) >= 0.5;
-      ctx.strokeStyle = ctx.fillStyle = panzer ? FARBE.panzer : FARBE.feind; ctx.lineWidth = 1.5;
+      ctx.strokeStyle = ctx.fillStyle = g.id === vorgabe ? FARBE.vorgabe : panzer ? FARBE.panzer : FARBE.feind; ctx.lineWidth = g.id === vorgabe ? 2.5 : 1.5;
       if (panzer) { ctx.fillRect(sx - 4, sy - 4, 8, 8); ctx.strokeRect(sx - 7, sy - 7, 14, 14); }
       else { ctx.beginPath(); ctx.moveTo(sx, sy - 6); ctx.lineTo(sx + 6, sy); ctx.lineTo(sx, sy + 6); ctx.lineTo(sx - 6, sy); ctx.closePath(); ctx.stroke(); }
       ctx.lineWidth = 1;

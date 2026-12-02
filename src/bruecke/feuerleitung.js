@@ -29,7 +29,7 @@ import { zuSchiff } from '../sim/ki/schiffsrahmen.js';
 // Röhrenschirm-Farben wie schadensbild.js / schirme.js
 const GRUEN = '#8affa8', MATT = '#4f9a66', DUNKEL = '#1d3826', RAHMEN = '#2c4a34', BERN = '#e0a040', ROT = '#ff5a3a';
 const GRUND = '#030805', FELD = '#06100a', HELL = '#e8fff0', AUS = '#36523f', BLITZ = '#fff3c0';
-const FEIND = '#ff9a4a', PANZER = '#ff5a3a', SENSOR = 'rgba(255, 90, 60, 0.55)', SCHRIFT = 'px Consolas, monospace';
+const FEIND = '#ff9a4a', PANZER = '#ffc04a', VORGABE = '#ff2418', SENSOR = 'rgba(255, 90, 60, 0.55)', SCHRIFT = 'px Consolas, monospace';
 
 /** Zielfarben (fest, Reihenfolge = Vergabe). WARUM diese: kein Rot (Schaden/Panzerboot), kein Grün (frei/Phosphor), kein
  *  Bernstein (Auswahl) und kein Orange (Feind-Kontakt) — Cyan, Magenta, Violett, Weiß, Zitronengelb, Blau (Rosa verworfen: zu nah an Rot). */
@@ -433,7 +433,8 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     for (let m = 0; m < A.kAnzahl; m++) {
       const x = A.kX[m], y = A.kY[m], id = A.kId[m], p = farbeFuer(id);
       ctx.globalAlpha = A.kRand[m] ? 0.6 : 1;
-      ctx.strokeStyle = ctx.fillStyle = A.kPanzer[m] ? PANZER : FEIND; ctx.lineWidth = 2.5 * f;
+      const prio = id === W_.zielVorgabe; // R33d: priorisiertes Ziel rot (wie Lagetisch und Lage-Schirme)
+      ctx.strokeStyle = ctx.fillStyle = prio ? VORGABE : A.kPanzer[m] ? PANZER : FEIND; ctx.lineWidth = (prio ? 3.5 : 2.5) * f;
       if (A.kPanzer[m]) { ctx.fillRect(x - 6 * f, y - 6 * f, 12 * f, 12 * f); ctx.strokeRect(x - 10 * f, y - 10 * f, 20 * f, 20 * f); }
       else { ctx.beginPath(); ctx.moveTo(x, y - 9 * f); ctx.lineTo(x + 9 * f, y); ctx.lineTo(x, y + 9 * f); ctx.lineTo(x - 9 * f, y); ctx.closePath(); ctx.stroke(); }
       ctx.textAlign = 'left'; ctx.fillText(kennung(id), x + 14 * f, y - 11 * f);
@@ -442,6 +443,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
         ctx.beginPath(); ctx.arc(x, y, 16 * f, 0, Math.PI * 2); ctx.stroke();
         ctx.fillText(MAL[Math.min(64, turmZahl(id))], x + 14 * f, y + 13 * f);
       }
+      if (prio) { ctx.strokeStyle = VORGABE; ctx.lineWidth = 2 * f; ctx.beginPath(); ctx.arc(x, y, 26 * f, 0, Math.PI * 2); ctx.stroke(); ctx.fillText('PRIO', x + 14 * f, y + 26 * f); }
       if (m === zKon) {
         ctx.strokeStyle = HELL; ctx.lineWidth = 2 * f; ctx.setLineDash(STRICH);
         ctx.beginPath(); ctx.arc(x, y, 22 * f, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash(OHNE_STRICH);

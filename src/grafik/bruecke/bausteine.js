@@ -484,6 +484,20 @@ export function baueHufeisen(W, { tz, funken }) {
     bedien: (p) => { hebel(p(-0.3, 0.2), 'griffRot', 0.6); hebel(p(0, 0.2), 'griffGelb', 0.2); hebel(p(0.3, 0.2), 'griffGelb', -0.3); pilz(p(0.78, 0.22)); },
   });
   for (const g of [180, -HUFEISEN.seite, HUFEISEN.seite]) funken.push({ pos: new THREE.Vector3(0, 1.82, -0.8).applyMatrix4(hufeisenM(g, tz)), normal: V(0, 1, 0) });
+  // R33e (Nutzer: „der Pilot braucht noch ein Display mit der Route und eins, wo er sehen kann, was sich vor dem Schiff
+  // befindet — wegen Kollisionen“): zwei Monitore auf der Haube des Navigator-Pults (die Schirmfläche ist voll).
+  // Links ROUTE, rechts BUGKAMERA; leicht zum Piloten gekippt. Material/Karte setzt die Projektleitung (schirme.js, bugkamera.js).
+  const basisN = hufeisenM(180, tz), OB = { b: 0.9, h: 0.4, y: 2.04, d: 0.76, kipp: 0.24, x: 0.49 };
+  nav.oben = {};
+  for (const [name, sx] of [['route', -1], ['voraus', 1]]) {
+    const m = mal(basisN, M(sx * OB.x, OB.y, -OB.d, OB.kipp));
+    W.kasten('rahmen', OB.b + 0.06, OB.h + 0.06, 0.05, mal(m, M(0, 0, -0.03)));
+    W.kasten('rahmen', 0.1, 0.16, 0.08, mal(basisN, M(sx * OB.x, 1.86, -OB.d - 0.06)));   // Fuß auf der Haube
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(OB.b, OB.h), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    mesh.name = 'pilot:' + name;
+    mal(m, M(0, 0, 0.002)).decompose(mesh.position, mesh.quaternion, mesh.scale);
+    nav.oben[name] = mesh;
+  }
   return { nav, waf, tec, rFront: TISCH.rand + HUFEISEN.abstand };
 }
 
@@ -1157,11 +1171,12 @@ export function schnittstelle(t) {
   const schirme = { navigator: nav.mesh, waffen: waf.mesh, technik: tec.mesh, kapitaen: kap.kapSchirm };
   const lage = { navigator: nav.lage, waffen: waf.lage, technik: tec.lage };
   const posten = {
-    navigator: { stand: nav.stand, blick: nav.schirmfeld.mitte.clone(), schirm: nav.mesh, lage: nav.lage, huelle: nav.huelle, schirmfeld: nav.schirmfeld, regler: nav.regler },
+    navigator: { stand: nav.stand, blick: nav.schirmfeld.mitte.clone(), schirm: nav.mesh, lage: nav.lage, huelle: nav.huelle, schirmfeld: nav.schirmfeld, regler: nav.regler, oben: nav.oben ?? null }, // R33e: oben = { route, voraus }
     waffen: { stand: waf.stand, blick: waf.schirmfeld.mitte.clone(), schirm: waf.mesh, lage: waf.lage, huelle: waf.huelle, schirmfeld: waf.schirmfeld },
     technik: { stand: tec.stand, blick: tec.schirmfeld.mitte.clone(), schirm: tec.mesh, lage: tec.lage, huelle: tec.huelle, schirmfeld: tec.schirmfeld },
     kapitaen: { stand: kapStand, blick: new THREE.Vector3(0, TISCH.platte, tz), schirm: kap.kapSchirm, huelle: kap.huelle, schirmfeld: kap.feld },
   };
+  for (const m of Object.values(nav.oben ?? {})) szene.add(m); // R33e Piloten-Monitore
   const kapitaenRing = {
     mitte: tischMitte, radius: RING.radius,
     winkelMin: -RING.winkel * Math.PI / 180, winkelMax: RING.winkel * Math.PI / 180,

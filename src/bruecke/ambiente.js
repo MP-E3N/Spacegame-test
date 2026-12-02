@@ -13,7 +13,9 @@
 //     mittleren/schweren Treffern und dann nur mit Wahrscheinlichkeit (FUNKEN_P)
 const SPERRE = { flackern: 0.9, funken: 8, rauch: 5, stoerung: 0.6, stromausfall: 40 };
 const FUNKEN_P = { mittel: 0.15, schwer: 0.35 };
-const RUHE = { mittel: 34, min: 12 };        // s zwischen Ruhe-Ereignissen (Mittel einer Exponentialverteilung, Untergrenze)
+const RUHE = { mittel: 34, min: 12 };
+// R33d (Nutzer: „wenn der Reaktor unter 40 % kommt, dann auch vermehrt Lichterflackern usw.“): eigener Takt unter REAKTOR_KRIT
+const REAKTOR_KRIT = 0.4, KRIT_TAKT = { min: 0.8, max: 4 }; // s zwischen Flackern bei 40 % → 0 % (wird mit krit kürzer)        // s zwischen Ruhe-Ereignissen (Mittel einer Exponentialverteilung, Untergrenze)
 
 export function erstelleAmbiente({ raum, effekte, zentrale, ton = null, zufall = Math.random }) {
   const rnd = zufall;
@@ -21,6 +23,7 @@ export function erstelleAmbiente({ raum, effekte, zentrale, ton = null, zufall =
   const zaehler = { flackern: 0, stromausfall: 0, funken: 0, rauch: 0, stoerung: 0 };
   let last = 0;                // Belastung durch Beschuss der letzten Sekunden (0..~3)
   let naechste = 8 + rnd() * 14; // erstes Ruhe-Ereignis bald, damit man es auch merkt
+  let kritUhr = 2;
 
   const frei = (art) => gesperrt[art] <= 0;
   const sperre = (art, f = 1) => { gesperrt[art] = SPERRE[art] * f; zaehler[art]++; };
@@ -93,6 +96,17 @@ export function erstelleAmbiente({ raum, effekte, zentrale, ton = null, zufall =
 
   function aktualisiere(dt) {
     for (const k in gesperrt) if (gesperrt[k] > 0) gesperrt[k] -= dt;
+    const rz = reaktor();
+    if (rz < REAKTOR_KRIT) {
+      const krit = (REAKTOR_KRIT - rz) / REAKTOR_KRIT;
+      if ((kritUhr -= dt) <= 0) {
+        kritUhr = zwischen(KRIT_TAKT.min, KRIT_TAKT.max) * (1 - 0.6 * krit);
+        const r = rnd();
+        if (r < 0.06 + 0.1 * krit) stromausfall(zwischen(0.5, 1.2 + 1.5 * krit));
+        else if (r < 0.3 && frei('stoerung')) { raum.stoerung?.(0.4 + 0.5 * krit); sperre('stoerung'); }
+        else flackern(zwischen(0.5, 1), zwischen(0.15, 0.9)); // Sperre 0,9 s gilt weiter (auch nach Stromausfall)
+      }
+    }
     last *= Math.exp(-dt / 6);
     naechste -= dt;
     if (naechste <= 0) {

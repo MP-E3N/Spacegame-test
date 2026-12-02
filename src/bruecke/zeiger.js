@@ -3,7 +3,12 @@
 //        Der Zeiger bleibt auch am Posten gefangen (Pointer Lock). Am Posten wandert das Fadenkreuz mit der Maus über
 //        das Bild; alle Klicks werden an der Fadenkreuz-Stelle nachgestellt: DOM-Knöpfe/Schieber/Felder der Tafeln,
 //        Schilder am Tisch, und die Leinwand (Lagetisch, Pult-Schirme, Sprung zu Stationen — über beiLeinwand()).
-// LIEFERT: erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinwand }) →
+//        R33 (Nutzer: „die Navigation über den Kapitänsposten geht nicht ganz — zu Beginn hat es recht gut funktioniert“):
+//        Seit R27 lief jeder Klick/jedes Ziehen am Tisch über nachgestellte Ereignisse unter Zeigerfang; jede Runde (R28,
+//        R29, R31, R32) flickte ein anderes Fang-Symptom. Am Kapitänstisch gilt darum FREI (frei() = true): KEIN Fang, der
+//        echte Mauszeiger ist unsichtbar und das Fadenkreuz folgt ihm — Klicks/Ziehen gehen nativ an Tisch, Schilder und
+//        Tafeln wie in R24–R26 (dort lief die Route gut). An den anderen Posten bleibt alles wie bisher.
+// LIEFERT: erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinwand, frei? }) →
 //          { get x, get y, get gefangen, mitte(), aktualisiere(), fange(e?) }
 //   beiLeinwand(art 'bewegung'|'druck'|'los', x, y, taste, { strg, umschalt }) → true = selbst behandelt (sonst geht das
 //   nachgestellte Ereignis an die Leinwand, d. h. an den Lagetisch).
@@ -13,13 +18,15 @@
 
 const KLICKBAR = 'button, input, select, textarea, label, .cic-kontakt, .cic-turm, .cic-bereich, .holo-schild, [data-klick]';
 
-export function erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinwand }) {
+export function erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinwand, frei = () => false }) {
   const kreuz = document.createElement('div'); kreuz.id = 'br-zeiger';
   kreuz.innerHTML = '<i></i><i></i><i></i><i></i><b></b>';
   document.body.append(kreuz);
   let x = innerWidth / 2, y = innerHeight / 2, ueber = null, runter = null, runterLeinwand = false, schieber = null, taste = -1;
+  let freiBekannt = false; // R33: Fadenkreuz im FREI-Modus erst zeigen, wenn die echte Mausstelle bekannt ist
   const gefangen = () => document.pointerLockElement === leinwand;
   const fangAktiv = () => istAktiv() && gefangen() && imPosten();
+  const freiAktiv = () => istAktiv() && !gefangen() && frei();
 
   function mitte() { x = innerWidth / 2; y = innerHeight / 2; }
   function fange(e) {
@@ -56,7 +63,10 @@ export function erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinw
   }
 
   function bewegung(e) {
-    if (!fangAktiv() || !e.isTrusted) return;
+    if (!e.isTrusted) return;
+    // R33: FREI am Kapitänstisch — nur mitlaufen, das echte Ereignis geht unverändert weiter (Tisch, Schilder, Tafeln)
+    if (freiAktiv()) { x = e.clientX; y = e.clientY; freiBekannt = true; markiere(e.target); return; }
+    if (!fangAktiv()) return;
     // R31-Befund (Nutzer: „er zeichnet nur einen Punkt, alle anderen bleiben auf einer Stelle stehen“): unter Zeigerfang
     // liefert der Browser weiter ECHTE pointermove an die Leinwand — mit eingefrorenem clientX/Y. Der Lagetisch bekam so
     // abwechselnd Fadenkreuz-Stelle und feste Stelle. Darum die echten hier schlucken; es zählen nur die nachgestellten.
@@ -123,18 +133,25 @@ export function erstelleZeiger({ leinwand, istAktiv, imPosten, umsehen, beiLeinw
   let altX = -1, altY = -1, altSicht = '';
   /** Je Bild: Kreuz an die Zeiger-Stelle (im Laufen Bildmitte) und nur zeigen, solange der Zeiger gefangen ist. */
   function aktualisiere() {
-    const sicht = istAktiv() && gefangen() ? (imPosten() ? 'posten' : 'laufen') : '';
+    const istFrei = freiAktiv();
+    if (!istFrei) freiBekannt = false;
+    const sicht = istAktiv() && gefangen() ? (imPosten() ? 'posten' : 'laufen') : istFrei && freiBekannt ? 'posten frei' : '';
+    document.body.classList.toggle('zeiger-frei', istFrei);
     if (sicht !== altSicht) {
       altSicht = sicht; kreuz.className = sicht ? 'an ' + sicht : '';
       if (!sicht) { markiere(null); schieber = null; runterLeinwand = false; }
     }
     if (!sicht) return;
-    const px = sicht === 'posten' ? x : innerWidth / 2, py = sicht === 'posten' ? y : innerHeight / 2;
+    // R33: über einem Kontakt auf dem Tisch setzt der Lagetisch cursor:pointer — im FREI-Modus zeigt das Kreuz es an
+    if (istFrei) kreuz.classList.toggle('klickbar', !!ueber || leinwand.style.cursor === 'pointer');
+    // R33b: beim Umsehen im FREI-Modus steht das Kreuz in der Bildmitte (wie mit Fang, R31) — x/y laufen für den Bildrand weiter
+    const mitteZeigen = sicht === 'laufen' || (istFrei && umsehen());
+    const px = mitteZeigen ? innerWidth / 2 : x, py = mitteZeigen ? innerHeight / 2 : y;
     if (px !== altX || py !== altY) { kreuz.style.transform = 'translate(' + px + 'px,' + py + 'px)'; altX = px; altY = py; }
   }
 
   return {
-    get x() { return x; }, get y() { return y; }, get gefangen() { return gefangen(); }, mitte, fange, aktualisiere,
+    get x() { return x; }, get y() { return y; }, get gefangen() { return gefangen(); }, get frei() { return freiAktiv(); }, mitte, fange, aktualisiere,
     setze(nx, ny) { x = nx; y = ny; },
     /** Zeiger-Ziel-Anzeige (z. B. „Sprung möglich“): Klasse am Kreuz. */
     zeigeZiel(an) { kreuz.classList.toggle('ziel', !!an); },

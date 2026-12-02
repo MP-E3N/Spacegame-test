@@ -25,6 +25,7 @@ import { erstelleBruecke, BRUECKEN_VARIANTEN } from '../grafik/bruecke/raum.js';
 import { erstelleBrueckenAnsicht } from '../bruecke/bruecke.js';
 import { erstelleKonsole } from './konsole.js';
 import { erstelleTon } from '../ton/ton.js';
+import { erstelleRauschen } from './rauschen.js';
 
 const SCHRITT = 1 / 60;
 const LEER_BEFEHL = Object.freeze({});
@@ -96,6 +97,40 @@ addEventListener('keydown', (e) => {
   if (e.code !== 'KeyM' || e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   setzeTon(!ton.istStumm);
 }, true);
+// R33b (Nutzer: „bitte einen Pause-Button hinzufügen“): P / Knopf hält die Simulation an (Bild, Brücke und Umsehen laufen weiter)
+let pausiert = false, pauseUhr = 0;
+const pauseKnopf = document.createElement('button'); pauseKnopf.id = 'pause-knopf'; pauseKnopf.type = 'button';
+pauseKnopf.title = 'Spiel anhalten / weiter (Taste P)';
+const pauseSchild = document.createElement('div'); pauseSchild.id = 'pause-schild';
+pauseSchild.innerHTML = '⏸ PAUSE<small>P = weiter</small>';
+function setzePause(an, melden = true) {
+  pausiert = !!an; pauseUhr = 0;
+  document.body.classList.toggle('pausiert', pausiert);
+  pauseKnopf.textContent = pausiert ? '▶ WEITER (P)' : '⏸ PAUSE (P)'; pauseKnopf.classList.toggle('an', pausiert);
+  if (melden) zeigeMeldung(pausiert ? 'PAUSE — Simulation angehalten (P = weiter)' : 'Weiter');
+}
+setzePause(false, false);
+pauseKnopf.addEventListener('click', () => setzePause(!pausiert));
+document.body.append(pauseKnopf, pauseSchild);
+// R33b (Nutzer: „digitales Bildrauschen, retromäßig, mit Button zum Aktivieren und Deaktivieren“): F9 / Knopf, gemerkt
+const RAUSCHEN_SCHLUESSEL = 'schwarmfront.rauschen';
+const rauschen = erstelleRauschen();
+const rauschenKnopf = document.createElement('button'); rauschenKnopf.id = 'rauschen-knopf'; rauschenKnopf.type = 'button';
+rauschenKnopf.title = 'Retro-Bildrauschen an/aus (Taste F9)';
+function setzeRauschen(an, melden = true) {
+  rauschen.setze(an);
+  rauschenKnopf.textContent = an ? '▦ RAUSCHEN AN (F9)' : '▦ RAUSCHEN AUS (F9)'; rauschenKnopf.classList.toggle('an', an);
+  try { localStorage.setItem(RAUSCHEN_SCHLUESSEL, an ? '1' : '0'); } catch { /* ohne Speicher */ }
+  if (melden) zeigeMeldung('Bildrauschen ' + (an ? 'AN' : 'AUS') + ' (F9)');
+}
+{ let gemerkt = '1'; try { gemerkt = localStorage.getItem(RAUSCHEN_SCHLUESSEL) ?? '1'; } catch { /* Standard: an */ } setzeRauschen(gemerkt === '1', false); }
+rauschenKnopf.addEventListener('click', () => setzeRauschen(!rauschen.an));
+document.body.append(rauschenKnopf);
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+  if (e.code === 'KeyP') setzePause(!pausiert);
+  else if (e.code === 'F9') { e.preventDefault(); setzeRauschen(!rauschen.an); }
+}, true);
 // R28 (Nutzer: „erstelle eine andere Variante, gib mir eine Möglichkeit durchzuwechseln“): Wahl gemerkt, F8/Knopf wechselt
 // und lädt die Seite neu (WARUM neu laden: Raum, Lichter und Shader hängen an vielen Stellen — ein sauberer Neuaufbau ist sicherer)
 const VARIANTE_SCHLUESSEL = 'schwarmfront.brueckeVariante';
@@ -106,6 +141,33 @@ try { brueckeVariante = localStorage.getItem(VARIANTE_SCHLUESSEL) || STANDARD_VA
 if (!BRUECKEN_VARIANTEN.some((v) => v.id === brueckeVariante)) brueckeVariante = STANDARD_VARIANTE;
 const raum = erstelleBruecke({ renderer: bild.renderer, variante: brueckeVariante });
 const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung, ton });
+// R33c: Glitch-Knopf (Schirme/Tafeln/Holo, gemerkt) und Regler-Feld (Rauschen-Stärke, Kopfschwanken, gemerkt)
+const merke = (k, v) => { try { localStorage.setItem(k, String(v)); } catch { /* ohne Speicher */ } };
+const lies = (k, std) => { try { return localStorage.getItem(k) ?? std; } catch { return std; } };
+const glitchKnopf = document.createElement('button'); glitchKnopf.id = 'glitch-knopf'; glitchKnopf.type = 'button';
+glitchKnopf.title = 'Digitale Störungen auf Schirmen und Holo an/aus';
+function setzeGlitch(an, melden = true) {
+  bruecke.glitch.setze(an);
+  glitchKnopf.textContent = an ? '⚡ GLITCH AN' : '⚡ GLITCH AUS'; glitchKnopf.classList.toggle('an', an);
+  merke('schwarmfront.glitch', an ? '1' : '0');
+  if (melden) zeigeMeldung('Glitches ' + (an ? 'AN' : 'AUS'));
+}
+setzeGlitch(lies('schwarmfront.glitch', '1') === '1', false);
+glitchKnopf.addEventListener('click', () => setzeGlitch(!bruecke.glitch.an));
+const reglerKnopf = document.createElement('button'); reglerKnopf.id = 'regler-knopf'; reglerKnopf.type = 'button';
+reglerKnopf.textContent = '⚙ REGLER'; reglerKnopf.title = 'Rauschen-Stärke und Kopfschwanken einstellen';
+const reglerFeld = document.createElement('div'); reglerFeld.id = 'regler-feld';
+reglerFeld.innerHTML = '<label>BILDRAUSCHEN <b class="w-r"></b></label><input type="range" class="r-r" min="0" max="200" step="5">' +
+  '<label>KOPFSCHWANKEN <b class="w-k"></b></label><input type="range" class="r-k" min="0" max="200" step="5">';
+reglerKnopf.addEventListener('click', () => { const an = !reglerFeld.classList.contains('an'); reglerFeld.classList.toggle('an', an); reglerKnopf.classList.toggle('an', an); });
+const rR = reglerFeld.querySelector('.r-r'), rK = reglerFeld.querySelector('.r-k'), wR = reglerFeld.querySelector('.w-r'), wK = reglerFeld.querySelector('.w-k');
+function setzeRauschStaerke(p) { rauschen.setzeStaerke(p / 100); rR.value = String(p); wR.textContent = p + ' %'; merke('schwarmfront.rauschenStaerke', p); }
+function setzeSchwanken(p) { bruecke.setzeSchwanken(p / 100); rK.value = String(p); wK.textContent = p + ' %'; merke('schwarmfront.schwanken', p); }
+rR.addEventListener('input', () => setzeRauschStaerke(+rR.value));
+rK.addEventListener('input', () => setzeSchwanken(+rK.value));
+setzeRauschStaerke(+lies('schwarmfront.rauschenStaerke', '100'));
+setzeSchwanken(+lies('schwarmfront.schwanken', '100'));
+document.body.append(glitchKnopf, reglerKnopf, reglerFeld);
 addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
 function naechsteVariante() {
   const i = BRUECKEN_VARIANTEN.findIndex((v) => v.id === brueckeVariante), n = BRUECKEN_VARIANTEN[(i + 1) % BRUECKEN_VARIANTEN.length];
@@ -213,7 +275,7 @@ function frame(jetzt) {
   const nav = zentrale.zustand.navigator, rt = zentrale.zustand.route;
   const autopilot = nav.kursAktiv || (rt && rt.folgt && rt.anzahl > 0);
   // Befund Prüfer R24 (Soll 4): auch seitlich/hoch/Nachbrenner zählen als Hand am Ruder (sonst überschießt die Route)
-  if ((!drinnen || selbst) && ((autopilot && (befehl.gieren || befehl.nicken || befehl.rollen || befehl.quer || befehl.hoch || befehl.nachbrenner)) || ((nav.fahrtAktiv || autopilot) && befehl.hebel))) {
+  if (!pausiert && (!drinnen || selbst) && ((autopilot && (befehl.gieren || befehl.nicken || befehl.rollen || befehl.quer || befehl.hoch || befehl.nachbrenner)) || ((nav.fahrtAktiv || autopilot) && befehl.hebel))) {
     zentrale.befehl({ station: 'navigator', art: 'kursAus' });
     zeigeMeldung(rt?.anzahl ? 'Route angehalten — Ruder von Hand (Navigator-Posten: ROUTE FOLGEN)' : 'Navigator aus — Ruder und Fahrt von Hand');
   }
@@ -226,12 +288,22 @@ function frame(jetzt) {
   if (befehl.stopp) offen.stopp = true;
   if (befehl.daempferUmschalten) offen.daempfer = !offen.daempfer;
 
-  rest += dt; zeit += dt;
+  // R33b: in der Pause steht die Simulation (keine Schritte, keine Spielzeit); dargestellt wird weiter (Effekte mit dt 0)
+  const simDt = pausiert ? 0 : dt;
+  rest += simDt; zeit += simDt;
   while (rest >= SCHRITT) { simSchritt(befehl); rest -= SCHRITT; }
+  rauschen.aktualisiere(dt);
+  // R33c: Pause-Schild unten links — in der Brücke direkt über der Hinweiszeile (deren Höhe wechselt je Posten), außen neben dem Stationsfeld
+  if (pausiert && (pauseUhr -= dt) <= 0) {
+    pauseUhr = 0.3;
+    const h = drinnen ? document.getElementById('br-hinweis')?.getBoundingClientRect() : null;
+    pauseSchild.style.setProperty('--pause-links', drinnen ? '12px' : '270px');
+    pauseSchild.style.setProperty('--pause-unten', h && h.height > 0 ? Math.round(innerHeight - h.top + 6) + 'px' : '12px');
+  }
   if (schadenImBild > 0) { zeigeMeldung('KOLLISION — Rumpf −' + Math.max(1, Math.round(schadenImBild / welt.werte.hpMax * 100)) + ' %'); schadenImBild = 0; }
   if (trefferImBild > 0) { bruecke.treffer(Math.min(1, trefferImBild / 45)); /* R25: 3 Autokanonen-Treffer = voller Stoß */ document.body.classList.add('treffer'); setTimeout(() => document.body.classList.remove('treffer'), 120); trefferImBild = 0; }
   if (sim.z.zerstoert && !wrackGemeldet) { zeigeMeldung(SCHIFFSNAME + ' ZERSTÖRT — N = Neustart'); wrackGemeldet = true; }
-  darstellen(dt, rest / SCHRITT);
+  darstellen(simDt, rest / SCHRITT);
   if (drinnen) {
     // WARUM darstellen trotzdem: Flak-Effekte und Turm-Modelle laufen weiter, sonst platzt beim Hinausgehen alles auf einmal
     bruecke.aktualisiere(dt, zeit);

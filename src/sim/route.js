@@ -107,7 +107,7 @@ function achse(fehler, ist, M, B) {
 }
 
 // Vorlagen (keine neuen Objekte je Schritt) — WARUM modulweit: werden in jedem Aufruf vollständig neu belegt
-const tD = { x: 0, y: 0, z: 0 }, tL = { x: 0, y: 0, z: 0 }, tU = { x: 0, y: 0, z: 0 };
+const tD = { x: 0, y: 0, z: 0 }, tL = { x: 0, y: 0, z: 0 }, tU = { x: 0, y: 0, z: 0 }, tN = { x: 0, y: 0, z: 0 };
 const BUG = { x: 0, y: 0, z: 1 }, OBEN = { x: 0, y: 1, z: 0 };
 const DREH_STD = SCHIFF.drehMax, BESCHL_STD = SCHIFF.drehBeschl;
 const TAN_STEIG = Math.tan(ROUTE.steigMax), COS_AUSRICHT = Math.cos(ROUTE.ausrichtWinkel);
@@ -141,14 +141,19 @@ function lenke(z, W, f, s) {
   // Peilung und Drehraten dann im WAAGERECHTEN Rahmen (Schiffsrahmen um die Neigung zurückgerollt) — WARUM: im geneigten
   // Rahmen erscheint ein waagerechtes Ziel seitlich „oben“; die Route nickte dann hoch (gemessen R27: Nase +3,9°,
   // Neigung 10,4° statt ≤ 10°). Ohne Neigung (c = 1, sn = 0) wie bisher.
-  let dx = d.x, dy = d.y, rx = dr.x, ry = dr.y;
+  let dx = d.x, rx = dr.x, ry = dr.y;
   if (neigt) {
     const lu = l2(u.x, u.y), c = u.y / lu, sn = -u.x / lu;
-    dx = d.x * c + d.y * sn; dy = d.y * c - d.x * sn;
+    dx = d.x * c + d.y * sn;
     rx = dr.x * c + dr.y * sn; ry = dr.y * c - dr.x * sn;
   }
   const fG = Math.atan2(dx, d.z);            // > 0: Ziel links → gieren +
-  const fN = Math.atan2(dy, l2(dx, d.z));    // > 0: Ziel oben → nicken +
+  // R33 (Nutzer: „das Schiff geht teilweise hoch und runter, es soll immer auf einer Ebene sein“): Nickfehler gegen die
+  // WELT-Waagerechte (Soll-Steigwinkel − Ist-Nasenwinkel) statt im Schiffsrahmen. WARUM: lag der Punkt HINTER dem Schiff,
+  // erschien er bei leicht gesenkter Nase im Schiffsrahmen „unten“ → das Schiff nickte weiter runter (Mitkopplung; Messung:
+  // Nase −48°, 158 m Höhenverlust beim Wenden, seit R24).
+  const nase = zuWelt(z, BUG, tN);
+  const fN = Math.atan2(tD.y, l2(tD.x, tD.z)) - Math.asin(klemme(nase.y, -1, 1)); // > 0: Nase hoch → nicken +
   // WARUM M·f: gefecht.js multipliziert das Ruder mit drehFaktor — so ergibt sich trotzdem die gewollte Rate
   s.gieren = achse(fG, ry, M.gieren * f, B.gieren);
   s.nicken = achse(fN, -rx, M.nicken * f, B.nicken);

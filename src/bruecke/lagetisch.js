@@ -38,8 +38,13 @@ function ringSchritt(bereich) {
 }
 const HELL = 1.6; // WARUM > 1: Holo-Linien sollen leicht im Bloom glimmen (Schwelle 1,1), nicht weiß ausbrennen
 // WARUM gesättigt und ohne HELL (Spieltest R24, Muss): AgX entsättigt helle Farben — mit HELL 1,6 sah die Bahn weiß aus
-const ART_FARBE = [[0.08, 0.85, 0.2], [1.0, 0.6, 0.02], [1.0, 0.1, 0.04]];
+// R33e (Nutzer: „die Linien, die ich zeichne, sind noch grün — bitte blau“): Bahn fliegbar BLAU, gedrosselt HELLBLAU,
+// nicht erreicht VIOLETT (Rot gehört jetzt dem priorisierten Ziel)
+const ART_FARBE = [[0.12, 0.45, 1.0], [0.45, 0.85, 1.0], [0.6, 0.2, 0.95]];
 const TAKT = { route: 0.5, geist: 0.2 };
+// R33d (Nutzer: „Wegpunkte kaum von den Feinden zu unterscheiden — gleiche Farbe“): Route/Wegpunkte BLAU, priorisiertes Ziel ROT
+const ROUTE_FARBE = 0x4aa8ff, ROUTE_HELL = 0x9ad0ff, FEIND_FARBE = new THREE.Color(0xff7a3a).multiplyScalar(HELL),
+  PANZER_FARBE = new THREE.Color(0xffb040).multiplyScalar(HELL), PRIO_FARBE = new THREE.Color(0xff1a10).multiplyScalar(HELL * 1.3);
 const WP_TEXT = Array.from({ length: ROUTE_MAX }, (_, i) => 'WP' + (i + 1)); // fest — keine Zeichenkette je Bild (Kann R25)
 
 function linienMat(farbe, deck = 0.85) {
@@ -101,7 +106,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   // R26 (Nutzer: „der Navi-Modus als Kapitän soll getoggelt werden — ich will nicht aus Versehen die Route neu planen“):
   // Wegpunkte setzen/löschen nur im Navigationsmodus (Taste R / Knopf), sonst wählt ein Klick nur Kontakte.
   let navModus = false;
-  const RAND_FARBE = { aus: new THREE.Color(0x5ae088).multiplyScalar(HELL), an: new THREE.Color(0xffb040).multiplyScalar(HELL) };
+  const RAND_FARBE = { aus: new THREE.Color(0x5ae088).multiplyScalar(HELL), an: new THREE.Color(ROUTE_FARBE).multiplyScalar(HELL) }; // R33d: Navigationsmodus = blauer Rand
   function setzeNavModus(an) {
     navModus = !!an; geist.sichtbar = false; geist.zieht = false;
     randMat.color.copy(navModus ? RAND_FARBE.an : RAND_FARBE.aus);
@@ -124,9 +129,10 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
 
   // ---------- Kontakte ----------
   const ziele = gefecht.angreifer.ziele;
-  const feindMat = flaechenMat(0xff7a3a, 0.95);
+  const feindMat = flaechenMat(0xffffff, 0.95); // Farbe je Exemplar (setColorAt) — R33d
   const feinde = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.028), feindMat, ziele.length);
   feinde.frustumCulled = false; feinde.count = 0; gruppe.add(feinde);
+  for (let i = 0; i < ziele.length; i++) feinde.setColorAt(i, FEIND_FARBE); // WARUM vorab: Farbattribut vor dem ersten Bild (Shader mit Exemplar-Farbe)
   const feindStiele = segmente(ziele.length * 3, linienMat(0xff7a3a, 0.55)); gruppe.add(feindStiele);
 
   // Ziel-Priorität: roter Ring um den vorgegebenen Kontakt
@@ -186,18 +192,21 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   let tafelUhr = 0;
 
   // ---------- Route + Geist ----------
-  const wpMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.032), flaechenMat(0xffb040, 0.95), ROUTE_MAX);
+  const wpMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.032), flaechenMat(ROUTE_FARBE, 0.95), ROUTE_MAX);
   wpMesh.frustumCulled = false; wpMesh.count = 0; gruppe.add(wpMesh);
-  const wpStiele = segmente(ROUTE_MAX * 4, linienMat(0xffb040, 0.7)); gruppe.add(wpStiele); // Stiel + Fußkreuz
-  const wpPfeile = segmente(ROUTE_MAX * 3, linienMat(0xffe08a, 0.95)); gruppe.add(wpPfeile);
-  const geistMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.04), flaechenMat(0xffe08a, 0.9, true)); geistMesh.visible = false; gruppe.add(geistMesh);
-  const geistStiel = segmente(4, linienMat(0xffe08a, 0.8)); gruppe.add(geistStiel);
+  const wpStiele = segmente(ROUTE_MAX * 4, linienMat(ROUTE_FARBE, 0.7)); gruppe.add(wpStiele); // Stiel + Fußkreuz
+  const wpPfeile = segmente(ROUTE_MAX * 3, linienMat(ROUTE_HELL, 0.95)); gruppe.add(wpPfeile);
+  const geistMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.04), flaechenMat(ROUTE_HELL, 0.9, true)); geistMesh.visible = false; gruppe.add(geistMesh);
+  const geistStiel = segmente(4, linienMat(ROUTE_HELL, 0.8)); gruppe.add(geistStiel);
   const geistPfeil = segmente(3, linienMat(0xffffff, 0.9)); gruppe.add(geistPfeil);
+  // R33 (Nutzer: „wenn ich per Strg neue Punkte setze, wird keine Linie gezeichnet, nur die ersten beiden“): die
+  // Bahn-Vorhersage reicht nur 120 s und endet am Tischrand — darum zusätzlich die Schenkel Schiff → WP → WP als feste Linie
+  const schenkel = segmente(ROUTE_MAX, linienMat(ROUTE_FARBE, 0.7)); gruppe.add(schenkel);
   // R31: gezeichneter Kurs (fester Puffer, ZEICHNEN_MAX Punkte)
   const ZEICHNEN_MAX = 160;
   const zeichenGeo = new THREE.BufferGeometry();
   zeichenGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ZEICHNEN_MAX * 3), 3)); zeichenGeo.setDrawRange(0, 0);
-  const zeichenLinie = new THREE.Line(zeichenGeo, linienMat(0xffe08a, 1)); zeichenLinie.frustumCulled = false; gruppe.add(zeichenLinie);
+  const zeichenLinie = new THREE.Line(zeichenGeo, linienMat(ROUTE_HELL, 1)); zeichenLinie.frustumCulled = false; gruppe.add(zeichenLinie);
   const zeichnen = { aktiv: false, n: 0, xs: new Float32Array(ZEICHNEN_MAX), zs: new Float32Array(ZEICHNEN_MAX) };
 
   // Bahn als flaches Leuchtband (Spieltest R24: die 1-px-Linie war zu dünn, um grün/gelb/rot zu erkennen).
@@ -222,12 +231,24 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   const sz = () => gefecht.schiff.z;
   const hx = (wx) => (wx - sz().pos.x) * s, hz = (wz) => (wz - sz().pos.z) * s;
   const hy = (wy) => Math.max(-H, Math.min(H, (wy - sz().pos.y) * s));
-  const m4 = new THREE.Matrix4(), v3 = new THREE.Vector3(), q0 = new THREE.Quaternion(), eins = new THREE.Vector3(1, 1, 1);
+  const m4 = new THREE.Matrix4(), v3 = new THREE.Vector3(), q0 = new THREE.Quaternion(), eins = new THREE.Vector3(1, 1, 1), groessePrio = new THREE.Vector3(1.6, 1.6, 1.6);
 
   function stiel(p, o, x, y, z, kreuz = 0.025) {
     // senkrechter Stiel vom Punkt zur Ebene + kleines Fußkreuz auf der Ebene
     p.set([x, y, z, x, 0, z, x - kreuz, 0, z, x + kreuz, 0, z, x, 0, z - kreuz, x, 0, z + kreuz], o);
     return o + 18;
+  }
+  /** Strecke a→b, auf die Tischscheibe (Radius R) gekürzt; ganz außerhalb → nichts. → neuer Versatz. */
+  function schenkelStueck(p, o, ax, ay, az, bx, by, bz) {
+    const dx = bx - ax, dz = bz - az, A = dx * dx + dz * dz;
+    if (A < 1e-12) return o;
+    // t, an denen |a + t·d| = R (Schnitt mit dem Rand)
+    const B = 2 * (ax * dx + az * dz), C = ax * ax + az * az - R * R, D = B * B - 4 * A * C;
+    if (D <= 0) return o;
+    const w = Math.sqrt(D), t0 = Math.max(0, (-B - w) / (2 * A)), t1 = Math.min(1, (-B + w) / (2 * A));
+    if (t1 <= t0) return o;
+    p.set([ax + dx * t0, ay + (by - ay) * t0, az + dz * t0, ax + dx * t1, ay + (by - ay) * t1, az + dz * t1], o);
+    return o + 6;
   }
   function pfeil(p, o, x, y, z, peil, l = 0.12) {
     const dx = -Math.sin(peil), dz = Math.cos(peil), ex = x + dx * l, ez = z + dz * l, k = l * 0.35;
@@ -258,10 +279,16 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     for (let i = Rt.ziel; i < Rt.anzahl; i++) { const p = Rt.punkte[i]; aus.push({ x: p.x, y: p.y, z: p.z, ausrichtung: p.ausrichtung }); }
     return aus;
   }
+  /** R33 (Nutzer: „das Schiff soll immer auf einer Ebene sein“): EINE Höhe je Route — Anhängen nimmt die Höhe der
+   *  bestehenden Route, eine neue Route die des Schiffs. WARUM: vorher bekam jeder Punkt die Schiffshöhe beim Setzen. */
+  function routenHoehe(anhaengen) {
+    const Rt = zentrale.zustand.route;
+    return anhaengen && Rt && Rt.anzahl > Rt.ziel ? Rt.punkte[Rt.anzahl - 1].y : sz().pos.y;
+  }
   function geistPunkt() {
     const z = sz();
-    // R25 (Nutzer: „Navigation erstmal nur auf 2D beschränken“): Wegpunkt immer auf der Höhe des Schiffs
-    return { x: z.pos.x + geist.x / s, y: z.pos.y, z: z.pos.z + geist.z / s, ausrichtung: geist.ausrichtung };
+    // R25 (Nutzer: „Navigation erstmal nur auf 2D beschränken“): Wegpunkt auf der Ebene der Route
+    return { x: z.pos.x + geist.x / s, y: routenHoehe(geist.anhaengen), z: z.pos.z + geist.z / s, ausrichtung: geist.ausrichtung };
   }
   function vorschlag() {
     const liste = geist.anhaengen ? restRoute() : [];
@@ -520,7 +547,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       const d = Math.hypot(dx, dy, dzw), x = dx * s, zz = dzw * s;
       if (!g.aktiv || d > rs || x * x + zz * zz > R * R) { aus(feindSchilder[i]); continue; }
       const y = hy(g.pos.y);
-      m4.compose(v3.set(x, y, zz), q0, eins); feinde.setMatrixAt(n++, m4);
+      m4.compose(v3.set(x, y, zz), q0, g.id === vorgabe ? groessePrio : eins); feinde.setColorAt(n, g.id === vorgabe ? PRIO_FARBE : g.art === 'panzer' || (g.panzer ?? 0) >= 0.5 ? PANZER_FARBE : FEIND_FARBE); feinde.setMatrixAt(n++, m4);
       o = stiel(sp, o, x, y, zz, 0.018);
       const prio = g.id === vorgabe;
       if (prio) { prioRing.visible = true; prioRing.position.set(x, y, zz); prioRing.scale.setScalar(0.055 + 0.01 * Math.sin(performance.now() / 160)); }
@@ -531,7 +558,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
         stelle(feindSchilder[i], x, y, zz, text, prio ? 'prio' : '', bw, bh);
       }
     }
-    feinde.count = n; feinde.instanceMatrix.needsUpdate = true;
+    feinde.count = n; feinde.instanceMatrix.needsUpdate = true; if (feinde.instanceColor) feinde.instanceColor.needsUpdate = true;
     feindStiele.geometry.attributes.position.needsUpdate = true; feindStiele.geometry.setDrawRange(0, o / 3);
     // Wegpunkte
     let w = 0, ow = 0, op = 0;
@@ -544,6 +571,18 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       if (schilderAn) stelle(wpSchilder[i], x, y, zz, WP_TEXT[i], undefined, bw, bh);
     }
     for (let i = 0; i < ROUTE_MAX; i++) if (!schilderAn || !Rt || i < Rt.ziel || i >= Rt.anzahl) aus(wpSchilder[i]);
+    // Schenkel (R33): vom Schiff zum angeflogenen Punkt, dann Punkt zu Punkt; am Tischrand abgeschnitten
+    let os = 0;
+    const sp2 = schenkel.geometry.attributes.position.array;
+    if (Rt && Rt.anzahl > Rt.ziel) {
+      let ax = 0, ay = 0, az = 0;
+      for (let i = Rt.ziel; i < Rt.anzahl; i++) {
+        const p = Rt.punkte[i], bx = hx(p.x), by = hy(p.y), bz = hz(p.z);
+        os = schenkelStueck(sp2, os, ax, ay, az, bx, by, bz);
+        ax = bx; ay = by; az = bz;
+      }
+    }
+    schenkel.geometry.attributes.position.needsUpdate = true; schenkel.geometry.setDrawRange(0, os / 3);
     wpMesh.count = w; wpMesh.instanceMatrix.needsUpdate = true;
     wpStiele.geometry.attributes.position.needsUpdate = true; wpStiele.geometry.setDrawRange(0, ow / 3);
     wpPfeile.geometry.attributes.position.needsUpdate = true; wpPfeile.geometry.setDrawRange(0, op / 3);
