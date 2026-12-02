@@ -20,6 +20,9 @@
 //   3) Montage-Rahmen = Schiffslage NACH dem Schiffsschritt (flak.setzeRahmen)
 //   4) Turm-KI bekommt die Ziele als Momentaufnahme im Schiffsrahmen (inSchiffsrahmen — nie Lagedifferenzen)
 //   5) Flak führt aus (Welt-Ziele für den Schaden)
+//   R34 (E-R34-1/2): vor der KI flak.setzeReichweite(fbZ.reichweite) (Zentrale waffen.reichweite bzw. flakBefehl.reichweite);
+//   fbZ.manuell = Hand-Turm der Zentrale (flakBefehl.manuell geht vor). Nach der KI schreibt src/sim/waffen/hand.js den
+//   Befehl des Hand-Turms, DANACH sperrt tuermeAus (Schaden/Besatzung) — feuerFrei/Wrack gelten auch für die Hand.
 // REGEL: kein DOM, kein Math.random (jedes Modul hat einen Startwert), fester Schritt. Eigene Flak schadet dem eigenen
 //        Schiff nicht (Entscheidung 5). Killzone am Schiff 900/1000 m (Entscheidung 6).
 // FORM-SCHIFF (R21, Nutzer: „ich kann gespeicherte Formen nicht im Gefecht testen“):
@@ -35,7 +38,8 @@
 //     schussfeld[i] = Anteil erreichbarer Richtungen (Gier × Nick in den Turm-Grenzen) — für beide Wege berechnet.
 import { erstelleSimWelt } from './welt.js';
 import { SCHIFFSDATEN, rumpfSperre, registriereSchiff } from './schiffe/index.js';
-import { erstelleFlak, FLAK } from './waffen/flak.js';
+import { erstelleFlak, FLAK, reichweiteWert } from './waffen/flak.js';
+import { handBefehl } from './waffen/hand.js';
 import { schiffsLafetten } from './waffen/lafetten.js';
 import { erstelleTurmKi, TURMKI } from './ki/turmziel.js';
 import { erstelleAngreifer, ANGREIFER } from './ki/angreifer.js';
@@ -152,7 +156,8 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
   const ergebnis = { kollision: null, treffer: 0 };
   // R23 Gefechtszentrale (CIC, Protokoll E5): Stationen wirken über die Zentrale-Sim. WARUM eigene feste Objekte
   // steuerMix/fbZ: keine neuen Objekte im Schritt; ohne Befehle/Treffer, Alarm Rot = keine Wirkung (bitgleich).
-  const zentrale = erstelleZentrale({ kugeln: daten.kugeln, laenge: daten.laenge });
+  // R34: Turmzahl + stumme Türme → zentrale weist waffen.hand auf solche Türme sofort ab
+  const zentrale = erstelleZentrale({ kugeln: daten.kugeln, laenge: daten.laenge, waffen: { anzahl: lafetten.length, stumm: stumm.map((s) => s.index) } });
   const LEER = [];
   const lageZ = { schiffZ: schiff.z, treffer: LEER, tuerme: flak.tuerme, ziele: angreifer.ziele, welle: angreifer.welle, werte: null };
   const steuerMix = {}, fbZ = {};
@@ -266,9 +271,18 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     fbZ.feuerFrei = (flakBefehl.feuerFrei ?? true) && wz.feuerFrei; fbZ.modus = flakBefehl.modus ?? wa.modus;
     fbZ.hauptMunition = flakBefehl.hauptMunition ?? wa.munition; fbZ.zielVorgabe = flakBefehl.zielVorgabe ?? wa.zielVorgabe;
     fbZ.zuweisung = flakBefehl.zuweisung ?? (wa.zugewiesen > 0 ? wa.zuweisung : undefined); // R31
+    // R34 (E-R34-1/2): Hand-Turm schweigt in der KI (befehl.manuell, R23-Weg), Reichweite aus EINER Quelle für Flak + KI.
+    // WARUM undefined statt −1: ohne Hand bleibt fbZ wie R33 (die KI liest fehlendes manuell als −1 — bitgleich).
+    const H = wa.hand, handT = H.turm >= 0 && H.turm < flak.tuerme.length ? H.turm : -1;
+    fbZ.manuell = flakBefehl.manuell ?? (handT >= 0 ? handT : undefined);
+    fbZ.reichweite = reichweiteWert({ reichweite: flakBefehl.reichweite ?? wa.reichweite });
+    flak.setzeReichweite(fbZ.reichweite); // vor der KI: turmZustand[i].reichweite ist dann schon die neue
     let fb = fbZ;
     if (schiff.z.zerstoert) { Object.assign(halt, fbZ); halt.feuerFrei = false; fb = halt; }
     const befehle = ki.schritt(dt, fb, zieleLokal, flak.tuerme);
+    // R34: Hand-Befehl nach der KI und VOR tuermeAus — WARUM: beschädigte/unbesetzte Türme feuern auch von Hand nicht;
+    // feuerFrei (Feuer halt, Alarm Grün, Wrack) gilt ebenso. Nur wenn die KI genau diesen Turm loslässt.
+    if (handT >= 0 && fb.manuell === handT) handBefehl(befehle[handT], flak.tuerme[handT], H, flak.rahmen, !!fb.feuerFrei, fb.hauptMunition);
     for (const i of wz.tuermeAus) befehle[i].feuer = false; // beschädigt / ohne Energie / ohne Besatzung
     flak.schritt(dt, befehle, angreifer.ziele);
     zaehler.schuesse += flak.ereignisse.schuesse.length;

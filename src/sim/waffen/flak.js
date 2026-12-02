@@ -2,7 +2,8 @@
 //        Wechsel feuern, Streuung mit festem Startwert, Streukugel je Granate (Runde 8), Geschoss-Pool, Zeitzünder
 //        (Annäherungszünder abschaltbar), Flächenschaden + Splitterwolke an ALLEN Zielen im Wirkradius.
 // LIEFERT: FLAK (Zahlen) · erstelleFlak({ startwert, lafetten, schiff? }) → { tuerme, geschosse, splitter, ereignisse, schritt(dt, befehle, ziele),
-//          zuruecksetzen(), pruefsumme(), einstellen(waffe), einstellung, setzeRahmen(r), rahmen (nur lesen), erreichbar(i, g, n) } — Felder siehe Protokoll Runde 6, Entscheidung 3.
+//          zuruecksetzen(), pruefsumme(), einstellen(waffe), einstellung, setzeRahmen(r), rahmen (nur lesen), erreichbar(i, g, n),
+//          setzeReichweite(m) (R34) } · FLAK_REICHWEITE · reichweiteWert(befehl) (R34) — Felder siehe Protokoll Runde 6, Entscheidung 3.
 //          WAFFEN_REGLER (Export, R11): { deckelQuer, deckelTiefe: { min, max, standard, schritt, text } } — die Seite setzt
 //          befehl.waffe, flaklabor.js ruft je Takt flak.einstellen(befehl.waffe) (fehlt/NaN → Standard aus FLAK, geklemmt).
 // REGEL: fester Schritt 1/60 s, kein Math.random (zufall je Turm), keine neuen Objekte im Schritt (Pools, Ereignis-Vorrat).
@@ -39,6 +40,12 @@
 //          Schritt, voller Schaden über treffe(), Ereignis ereignisse.einschlaege { pos, zielId, richtung }; endet still
 //          nach WAFFEN_TYP.schwer.panzer.reichweite.
 //        · Panzerung ziel.panzer (0..1, fehlt = 0): Detonations- und Splitterschaden × (1 − panzer); Panzergranate voll.
+// R34 (E-R34-2, Nutzer: „Regler, die die Flak-Reichweite umstellen können“): FLAK_REICHWEITE { min, standard, max } +
+//        reichweiteWert(befehl) (befehl.reichweite, fehlt/NaN → Standard, sonst geklemmt) — EINE Quelle für Befehls-
+//        schema, Gefecht und KI. flak.setzeReichweite(m) (je Schritt erlaubt, gleiche Zahl = nichts): Gatling t.reichweite
+//        = m, Großgranate 3000 · m / 2500, Panzergranate unverändert (Direktfeuer, ihre 3000 m sind Lebensdauer).
+//        Zündergrenze am Schiff je Turm max(FLAK.zuenderMax, t.reichweite / t.v0 · 1,05) (beim Standard = 4 s → bitgleich).
+//        flak.einstellung.reichweite = eingestellter Wert. Prüfstand (ohne schiff): Zündergrenze bleibt FLAK.zuenderMax.
 //        · Ereignisse tragen zusätzlich `sorte` (Schuss, Detonation) und `gewicht` (Detonation: Größe für die Grafik).
 import { zufall } from '../zufall.js';
 import { LAFETTEN } from './lafetten.js';
@@ -123,6 +130,18 @@ export const FLAK = {
   poolGeschosse: 256,
   vorratEreignisse: 128,
 };
+
+/**
+ * Flak-Reichweite (R34, E-R34-2): Stationsbefehl waffen.reichweite { m }. WARUM min 1000: darunter schluckt die Killzone
+ * (500/600 m bzw. 900/1000 m am Schiff) den ganzen Bereich; WARUM max 6000: Recherche „unter ~6 km“ — über ~4 km ist es
+ * nur noch Flächensperre (Sensor 3,4 km), das sieht der Nutzer am Regler selbst. Standard = FLAK.reichweite (bitgleich).
+ */
+export const FLAK_REICHWEITE = Object.freeze({ min: 1000, standard: FLAK.reichweite, max: 6000 });
+/** Wirksame Reichweite (m) aus befehl.reichweite: Zahl → geklemmt, fehlt/NaN → Standard. */
+export function reichweiteWert(befehl) {
+  const m = befehl ? befehl.reichweite : undefined, R = FLAK_REICHWEITE;
+  return Number.isFinite(m) ? Math.min(R.max, Math.max(R.min, m)) : R.standard;
+}
 
 // Regler der Waffe (R11, Nutzer: „die Area frei vergrößern“). Nur der Deckel OHNE Leuchtspur und der Längsdeckel —
 // WARUM nicht deckelQuerLeucht: die Leuchtspur muss gerade aus dem Rohr kommen (0,10 · d bleibt fest).
@@ -275,9 +294,11 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   function ladeWerte(t) {
     if (t.typ === 'schwer') {
       const M = WAFFEN_TYP.schwer[t.munition];
-      t.v0 = M.v0; t.reichweite = M.reichweite;
+      // R34: die Großgranate wächst mit der Flak-Reichweite (3000 · rw / 2500 — beim Standard exakt 3000), die
+      // Panzergranate nicht (Direktfeuer ohne Zünder)
+      t.v0 = M.v0; t.reichweite = t.munition === 'flak' ? M.reichweite * einstellung.reichweite / FLAK_REICHWEITE.standard : M.reichweite;
       t.richtGeschw[0] = WAFFEN_TYP.schwer.richtGeschw[0]; t.richtGeschw[1] = WAFFEN_TYP.schwer.richtGeschw[1];
-    } else { t.v0 = gatlingAn ? WAFFEN_TYP.flak.v0 : FLAK.v0; t.reichweite = FLAK.reichweite; }
+    } else { t.v0 = gatlingAn ? WAFFEN_TYP.flak.v0 : FLAK.v0; t.reichweite = einstellung.reichweite; }
   }
   let zeiger = 0, schrittNr = 0;
   const NS = amSchiff ? (schiff.poolSplitter ?? FLAK.poolSplitterSchiff) : FLAK.poolSplitter;
@@ -346,13 +367,22 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   const MITTE = []; // Mitte zwischen den Rohren je Lafette (einmal angelegt)
   // Eingestellte Deckel (R11). WARUM an der Instanz statt in FLAK: zwei Flak-Instanzen (Tests, später Koop) dürfen sich nicht
   // gegenseitig umstellen; ohne einstellen() gelten die FLAK-Werte (bitgleich zu R10).
-  const einstellung = { deckelQuer: FLAK.deckelQuer, deckelTiefe: FLAK.deckelTiefe };
+  // R34: reichweite (m) — nur über setzeReichweite() (Stationsbefehl), NICHT über einstellen() (Labor-Regler je Takt)
+  const einstellung = { deckelQuer: FLAK.deckelQuer, deckelTiefe: FLAK.deckelTiefe, reichweite: FLAK_REICHWEITE.standard };
   /** Regler übernehmen (je Takt erlaubt, keine neuen Objekte): fehlt/NaN → Standard, sonst in [min, max] geklemmt. */
   function einstellen(waffe) {
     for (const k in WAFFEN_REGLER) {
       const R = WAFFEN_REGLER[k], w = waffe ? waffe[k] : undefined;
       einstellung[k] = Number.isFinite(w) ? Math.min(R.max, Math.max(R.min, w)) : R.standard;
     }
+  }
+
+  /** R34: Flak-Reichweite setzen (m, geklemmt wie reichweiteWert). Gleiche Zahl → nichts (je Schritt aufrufbar). */
+  function setzeReichweite(m) {
+    const rw = reichweiteWert({ reichweite: m });
+    if (rw === einstellung.reichweite) return;
+    einstellung.reichweite = rw;
+    for (const t of tuerme) ladeWerte(t);
   }
 
   function zuruecksetzen() {
@@ -366,6 +396,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     for (const v of [rahmen.pos, rahmen.vel, rahmen.vorPos]) v.x = v.y = v.z = 0;
     for (const q of [rahmen.rot, rahmen.vorRot]) { q.x = q.y = q.z = 0; q.w = 1; }
     einstellung.deckelQuer = FLAK.deckelQuer; einstellung.deckelTiefe = FLAK.deckelTiefe; // Umschalter mit zurücksetzen (Lehre R8)
+    einstellung.reichweite = FLAK_REICHWEITE.standard; // R34, vor ladeWerte()
     splitter.rest.fill(0); splitter.anzahlAktiv = 0; splitter.zeiger = 0; splitter.pos.fill(0); splitter.sorte.fill(0);
     zeiger = 0; schrittNr = 0;
     for (const t of tuerme) {
@@ -683,7 +714,10 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     const rz = Math.cos(g) * cn;
     if (l.oben === false) { rx = -rx; ry = -ry; } // Turm-Rahmen → Schiff
     if (!panzer) {
-      zuender = Math.min(FLAK.zuenderMax, Math.max(FLAK.zuenderMinStrecke / v0, zuender)) * (1 + (t.rnd() + t.rnd() - 1) * zStreu);
+      // R34: Zündergrenze am Schiff aus der Reichweite (max(4 s, rw/v0 · 1,05)) — WARUM 1,05: die Granate soll die
+      // eingestellte Reichweite sicher erreichen; WARUM max mit 4 s: beim Standard (2500 m) bleibt alles bitgleich
+      const zMax = amSchiff ? Math.max(FLAK.zuenderMax, t.reichweite / v0 * 1.05) : FLAK.zuenderMax;
+      zuender = Math.min(zMax, Math.max(FLAK.zuenderMinStrecke / v0, zuender)) * (1 + (t.rnd() + t.rnd() - 1) * zStreu);
       if (rahmen.aktiv) {
         // Mindestabstand (R14/5): im Schiffsrahmen fliegt die Granate geradlinig mit v0 (das Schiffstempo erbt sie).
         // Liegt der Zündort näher als mindestAbstand an der Schiffsmitte, zündet sie erst beim Austritt aus der Kugel.
@@ -752,6 +786,6 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   }
 
   zuruecksetzen();
-  return { tuerme, geschosse, splitter, ereignisse, schritt, zuruecksetzen, pruefsumme, einstellen, einstellung, setzeRahmen, rahmen,
+  return { tuerme, geschosse, splitter, ereignisse, schritt, zuruecksetzen, pruefsumme, einstellen, einstellung, setzeRahmen, rahmen, setzeReichweite,
     erreichbar, amSchiff, get schrittNr() { return schrittNr; } };
 }

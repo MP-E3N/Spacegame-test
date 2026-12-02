@@ -18,7 +18,9 @@
 //     hebelMax 0..1 (Antriebsschaden × Antriebsenergie) · nachbrennerFrei (bool) · drehFaktor 0..1 (Heckschaden, optional)
 //     feuerFrei (Waffen-Freigabe UND Alarmstufe) · tuermeAus [Indizes in flak.tuerme] · turmGrund [je Turm 0 ok,
 //     1 Batterie beschädigt, 2 keine Energie/Besatzung] · reparatur (HP/s an den Rumpf) · sensorReichweite (m, Bugschaden)
-//   zustand = { takt, alarm, energie {antrieb, waffen, reparatur}, waffen {frei, modus, munition, zielVorgabe},
+//   zustand = { takt, alarm, energie {antrieb, waffen, reparatur}, waffen {frei, modus, munition, zielVorgabe, zuweisung,
+//              zugewiesen, hand (R34) { turm (−1 = keiner), rx, ry, rz (Welt-Einheitsvektor; 0,0,0 = noch nicht gerichtet),
+//              feuer, zuender (m), still (Schritte seit dem letzten richten, gedeckelt) }, reichweite (R34, m)},
 //              navigator {kursAktiv, peilung, hoehe, rolle (R29), fahrtAktiv, stufe}, bereiche [{ id, name, punkte, max, zustand 0..1,
 //              rumpfSchaden, treffer }], trupps [{ nr, bereich, weg, arbeit ('frei'|'unterwegs'|'repariert'|'bereit') }],
 //              route (R24, src/sim/route.js: { anzahl, punkte, ziel, folgt, phase, restWeg, restZeit, drossel, … }),
@@ -33,7 +35,7 @@
 //        Zeichenketten bei seltenen Ereignissen, sonst nichts). Ohne Befehle, ohne Treffer, Alarm Rot = keine Wirkung
 //        auf das Gefecht (steuer null, hebelMax 1, alle Türme an, feuerFrei = Waffen-Freigabe) — WARUM: Einbau ändert
 //        nichts, solange niemand die Zentrale bedient.
-import { pruefeBefehl, BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, TRUPPS, TURM_MAX } from '../netz/stationsbefehle.js';
+import { pruefeBefehl, BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, TRUPPS, TURM_MAX, ZUENDER_HAND, FLAK_REICHWEITE } from '../netz/stationsbefehle.js';
 import { zuSchiff } from './ki/schiffsrahmen.js';
 import { SCHIFF } from './werte.js';
 import { neigungsGewicht } from './schiff.js';
@@ -91,6 +93,8 @@ export const ZENTRALE = {
   hebelK: 4,              // Hebel-Rate je Hebel-Fehler (1/s) — Fahrtstufe wird in ≈ 1 s eingesteuert
   // ---------- Ansagen / Warteschlange ----------
   ansagePlaetze: 16, warteschlange: 32,
+  // R34 Totmann der Handsteuerung: Schritte ohne waffen.richten, bis feuer verfällt (60 = 1 s; die Seite sendet beim Halten ≥ 2 Hz)
+  totmann: 60,
   einschlagPlaetze: 48,   // R28: Ring der letzten Einschläge (Schadenstafel). WARUM 48: ≈ 1 Minute Dauerbeschuss bleibt sichtbar
   schadenStufen: [0.5, 0.15], // Bereichs-Zustand: darunter Meldung „beschädigt“ bzw. „ausgefallen“
 };
@@ -113,7 +117,12 @@ function rumpfLaenge(kugeln, laenge) {
   return { zMin: -L / 2, zMax: L / 2 };
 }
 
-export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null } = {}) {
+/**
+ * R34 waffen = { anzahl, stumm } (optional, vom Gefecht): Turmzahl und Indizes stummer Türme — hand auf einen Turm, den es
+ * nicht gibt (unbewaffnet, ≥ anzahl), der stumm ist oder dessen Batterie beschädigt ist, wird sofort abgewiesen (grund).
+ * Ohne Angabe prüft nur das Schema (0..TURM_MAX−1).
+ */
+export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null, waffen: turmInfo = null } = {}) {
   const Z = ZENTRALE;
   const band = { ...Z.band, ...(bereiche ?? {}) };
   const { zMin, zMax } = rumpfLaenge(kugeln, laenge);
@@ -124,7 +133,10 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     takt: 0, alarm: Z.alarmStart,
     energie: { ...Z.energieStandard },
     // R31: zuweisung[turm] = zielId oder −1 (automatisch); zugewiesen = Anzahl ≠ −1 (fester Vorrat)
-    waffen: { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zuweisung: new Int32Array(TURM_MAX).fill(-1), zugewiesen: 0 },
+    waffen: { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zuweisung: new Int32Array(TURM_MAX).fill(-1), zugewiesen: 0,
+      // R34 (E-R34-1/2): Handsteuerung (fest, Befehle werden hineinkopiert) und Flak-Reichweite
+      hand: { turm: -1, rx: 0, ry: 0, rz: 0, feuer: false, zuender: ZUENDER_HAND.standard, still: 0 },
+      reichweite: FLAK_REICHWEITE.standard },
     navigator: { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 },
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
@@ -165,6 +177,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     Object.assign(zustand.energie, Z.energieStandard);
     Object.assign(zustand.waffen, { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zugewiesen: 0 });
     zustand.waffen.zuweisung.fill(-1);
+    handAus(); zustand.waffen.reichweite = FLAK_REICHWEITE.standard; // R34
     Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 });
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
@@ -181,9 +194,26 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
   }
 
   // ---------- Befehle ----------
+  /** R34: Hand-Zustand auf Grundwerte (Neustart, hand null). */
+  function handAus() {
+    Object.assign(zustand.waffen.hand, { turm: -1, rx: 0, ry: 0, rz: 0, feuer: false, zuender: ZUENDER_HAND.standard, still: 0 });
+  }
+  /** R34: Grund, warum Turm t nicht von Hand gerichtet werden kann (null = geht). */
+  function handGrund(t) {
+    const n = turmInfo?.anzahl ?? (turmQuelle ? turmQuelle.length : TURM_MAX);
+    if (t >= n) return 'Turm ' + t + ' gibt es nicht (unbewaffnet)';
+    if (turmInfo?.stumm?.includes(t)) return 'Turm ' + t + ' hat kein Schussfeld';
+    if (wirkung.turmGrund[t] === 1) return 'Turm ' + t + ' beschädigt';
+    return null;
+  }
+
   function befehl(b) {
     const p = pruefeBefehl(b);
     if (!p.ok) { zustand.abgewiesen++; return p; }
+    if (p.befehl.art === 'hand' && p.befehl.turm !== null) {
+      const g = handGrund(p.befehl.turm);
+      if (g) { zustand.abgewiesen++; return { ok: false, grund: g }; }
+    }
     if (inSchlange >= schlange.length) { zustand.abgewiesen++; return { ok: false, grund: 'Warteschlange voll' }; }
     schlange[inSchlange++] = p.befehl;
     zustand.angenommen++;
@@ -247,6 +277,26 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
         let a = 0; for (let i = 0; i < W.zuweisung.length; i++) if (W.zuweisung[i] >= 0) a++;
         W.zugewiesen = a; break;
       }
+      // R34 (E-R34-1): Handsteuerung — Ansage nur beim Wechsel, richten still (kommt bis 20× je Sekunde)
+      case 'waffen.hand': {
+        const H = W.hand, t = b.turm ?? -1;
+        if (t === H.turm) break;
+        ansage(kenn, t >= 0 ? 'Turm ' + t + ' auf Handsteuerung' : 'Turm ' + H.turm + ' zurück an die Automatik');
+        // WARUM Richtung leer: der neue Turm hält seine Lage, bis der erste Richtbefehl kommt (hand.js)
+        const z = H.zuender; handAus(); H.turm = t; if (t >= 0) H.zuender = z;
+        break;
+      }
+      case 'waffen.richten': {
+        const H = W.hand;
+        if (H.turm < 0) break; // ohne Hand-Turm wirkungslos (kann vor einem hand-Befehl ankommen)
+        const l = Math.hypot(b.rx, b.ry, b.rz);
+        H.rx = b.rx / l; H.ry = b.ry / l; H.rz = b.rz / l; H.feuer = b.feuer; H.zuender = b.zuender; H.still = 0;
+        break;
+      }
+      case 'waffen.reichweite':
+        if (b.m !== W.reichweite) ansage(kenn, 'Flak-Reichweite ' + Math.round(b.m) + ' m');
+        W.reichweite = b.m;
+        break;
       case 'technik.trupp': setzeTrupp(b.nr, b.bereich); break;
       case 'technik.energie': zustand.energie.antrieb = b.antrieb; zustand.energie.waffen = b.waffen; zustand.energie.reparatur = b.reparatur; break;
       case 'kapitaen.alarm':
@@ -371,6 +421,10 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     // 1) Befehle der Warteschlange (Reihenfolge des Eingangs)
     for (let i = 0; i < inSchlange; i++) { fuehreAus(schlange[i]); schlange[i] = null; }
     inSchlange = 0;
+    // R34 Totmann (E-R34-1): ohne richten verfällt feuer nach Z.totmann Schritten. WARUM: geht das Loslassen im Netz
+    // verloren (oder verliert die Seite den Fokus), feuerte der Turm sonst endlos. still gedeckelt → Prüfsumme endlich.
+    const H = zustand.waffen.hand;
+    if (H.turm >= 0) { if (H.still < Z.totmann) H.still++; else H.feuer = false; }
     const z = lage.schiffZ, tuerme = lage.tuerme ?? [];
     if (z) { letzteZ = z; letzteWerte = lage.werte ?? null; }
     const A = Z.alarm[zustand.alarm];
@@ -445,7 +499,10 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       for (let k = 0; k < n && k < liste.length; k++) G[liste[k]] = 1;
     }
     let platz = Math.floor(Math.min(1, vWaffen) * A.besetzung * tuerme.length + 1e-9);
-    for (const i of reihe) if (G[i] === 0) { if (platz > 0) platz--; else G[i] = 2; }
+    // R34: der Hand-Turm wird zuerst besetzt (Alarm Gelb / wenig Energie) — WARUM: der Richtschütze sitzt dran
+    const hT = H.turm >= 0 && H.turm < tuerme.length ? H.turm : -1;
+    if (hT >= 0 && G[hT] === 0) { if (platz > 0) platz--; else G[hT] = 2; }
+    for (const i of reihe) if (i !== hT && G[i] === 0) { if (platz > 0) platz--; else G[i] = 2; }
     for (let i = 0; i < tuerme.length; i++) if (G[i]) aus.push(i);
 
     // 7) Zielvorgabe verfällt, wenn das Ziel weg ist (abgeschossen / Platz neu belegt)
@@ -467,6 +524,10 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     s += (W.frei ? 5 : 0) + MODUS_CODE[W.modus] * 7 + MUN_CODE[W.munition] * 11 + (W.zielVorgabe ?? 0) * 13;
     // R31 Zuweisung — WARUM nur bei zugewiesen > 0: ohne Zuweisung bitgleich zu R30
     if (W.zugewiesen > 0) for (let i = 0; i < W.zuweisung.length; i++) if (W.zuweisung[i] >= 0) s += (W.zuweisung[i] + 1) * (i + 1) * 0.11;
+    // R34 — WARUM nur aktiv/abweichend: ohne Hand und mit Standard-Reichweite bitgleich zu R33
+    const H = W.hand;
+    if (H.turm >= 0) s += (H.turm + 1) * 0.23 + H.rx * 0.29 + H.ry * 0.31 + H.rz * 0.37 + (H.feuer ? 0.41 : 0) + H.zuender * 0.0043 + H.still * 0.047;
+    if (W.reichweite !== FLAK_REICHWEITE.standard) s += (W.reichweite - FLAK_REICHWEITE.standard) * 0.0031;
     s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31 + N.rolle * 37;
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });
