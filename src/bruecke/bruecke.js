@@ -47,6 +47,12 @@ const INTERAKTION = 'KeyF';
 const FLUGTASTEN = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyZ', 'KeyX', 'KeyT', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 const LAUFTASTEN = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
+// R34: Schild am Fadenkreuz über einem Bedienelement
+const BEDIEN_TEXT = {
+  schub: '⇕ SCHUBHEBEL — ziehen, rastet in den Fahrtstufen', reichweite: '⇔ FLAK-REICHWEITE 1–6 km — ziehen',
+  antrieb: '⇔ ENERGIE ANTRIEB — ziehen', waffen: '⇔ ENERGIE WAFFEN — ziehen', reparatur: '⇔ ENERGIE REPARATUR — ziehen',
+  feed: '⏻ AUSSEN-FEED ein/aus — Klick (oder O)',
+};
 const LAENGS = new THREE.Vector3(0, 0, 1), qNeig = new THREE.Quaternion(), NEIG_ANTEIL = 0.6, vLinks = new THREE.Vector3();
 const winkelDiff = (a, b) => { let d = (a - b) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return d; };
 /** Blickrichtung → Kamera-Gier/Nick (Three-Kamera schaut nach −Z; rotation.y = g schaut nach (−sin g, 0, −cos g)). */
@@ -124,12 +130,13 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const geschuetz = gkMesh && turmModell ? erstelleGeschuetzkamera({ bild, gefecht, zentrale, mesh: gkMesh, turmModell, sende, turmWahl: cic.turmWahl ?? null, meldung }) : null;
   let ueberKamera = false; // Fadenkreuz liegt auf der Geschützkamera
   // R34 (Nutzer: „rechts einen großen Bildschirm für Außenaufnahmen, zum Ein- und Ausschalten an der Kapitänskonsole“)
-  const feed = raum.aussenSchirm ? erstelleAussenfeed({ bild, gefecht, mesh: raum.aussenSchirm }) : null;
+  const feedMesh = raum.aussenSchirm?.mesh ?? raum.aussenSchirm ?? null; // Setbauer S1: { mesh, mitte, normal, breite, hoehe }
+  const feed = feedMesh ? erstelleAussenfeed({ bild, gefecht, mesh: feedMesh }) : null;
   // R33c: digitale Glitches auf Schirmen, Pult-Tafeln und dem Holo (Knopf in gefecht.js)
   const glitch = erstelleGlitch({ leinwaende: [...(schirme.leinwaende ?? []), ...(bugkamera ? [bugkamera.leinwand] : []), ...(geschuetz ? [geschuetz.leinwand] : []), ...(feed ? [feed.leinwand] : [])], tafeln: Object.values(tafeln.tafeln ?? {}).map((t) => t.el),
     holo: lagetisch.gruppe, schilder: document.getElementById('holo-schilder') });
   const glitchLage = { alarm: 'gruen', schaden: 0, reaktor: 1 };
-  addEventListener('pointerup', () => { if (regler.zieht) regler.ende(); geschuetz?.maus('los'); });
+  addEventListener('pointerup', () => { if (regler.zieht) regler.ende(); bedienEnde(); geschuetz?.maus('los'); });
   // Tafel-Knöpfe klicken hörbar (auch die am Fadenkreuz nachgestellten Klicks)
   addEventListener('click', (e) => {
     if (!aktiv || !ton) return;
@@ -382,6 +389,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       else if (posten === 'kapitaen' && e.code === 'KeyV') wechsleAnsicht();
       else if (posten === 'kapitaen' && e.code === 'KeyQ') wechsleAnsicht(kapAnsicht === 2 ? 0 : 2);
       else if (posten === 'kapitaen' && e.code === 'KeyR') schalteNav();
+      else if (posten === 'kapitaen' && e.code === 'KeyO') schalteFeed(); // R34 Außen-Feed
       else if (posten === 'kapitaen' && (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ShiftLeft' || e.code === 'ShiftRight')) {
         tasten.add(e.code);
         if (e.code.startsWith('Shift')) lagetisch.beiTaste(e); // Umschalt-Zustand des Tisches weiter mitführen
@@ -451,6 +459,70 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     }
     if (id) sprungSchild.style.transform = 'translate(' + Math.round(x + 16) + 'px,' + Math.round(y + 12) + 'px)';
   }
+  // ---------- R34 Bedienelemente (Setbauer S1: posten.<id>.bedien.<name> = { setze, wert, art, min, max, rasten, mitte, achse, weg, treffer }) ----------
+  // Nutzer: „Pilot hat einen Schubregler, der sich auch bewegt bzw. bedient werden kann, um Schub anzupassen“ (Rasten = Fahrtstufen).
+  // Griffe FOLGEN dem Sim-Zustand (W/S, Kapitän, Tafel) und lassen sich mit der Maus ziehen; beim Loslassen rastet der Hebel ein
+  // und der Befehl geht raus. Kippschalter: Klick.
+  const ENERGIE_ACHSEN = ['antrieb', 'waffen', 'reparatur'];
+  const bedienAn = (id) => raum.posten[id]?.bedien ?? null;
+  let bedienZug = null; // { id, name, b, sx, sy, vx, vy, w0, l2 }
+  const _p1 = new THREE.Vector3(), _p2 = new THREE.Vector3(), _a = { x: 0, y: 0 }, _e = { x: 0, y: 0 };
+  function bildPx(v, aus) {
+    const r = leinwand.getBoundingClientRect();
+    _p1.copy(v).project(kamera); aus.x = r.left + (_p1.x + 1) / 2 * r.width; aus.y = r.top + (1 - _p1.y) / 2 * r.height; return aus;
+  }
+  /** Sim-Zustand → Griffstellung (jedes Bild, außer dem Griff, der gerade gezogen wird). */
+  function bedienFolgen() {
+    const Z = zentrale.zustand;
+    const stelle = (id, name, w) => { const b = bedienAn(id)?.[name]; if (b && !(bedienZug && bedienZug.b === b) && Math.abs((b.wert ?? 0) - w) > 1e-4) b.setze(w); };
+    stelle('navigator', 'schub', Math.max(-0.25, Math.min(1, gefecht.schiff.z.hebel ?? 0)));
+    stelle('waffen', 'reichweite', Math.max(0, Math.min(1, ((Z.waffen.reichweite ?? 2500) - 1000) / 5000)));
+    for (const a of ENERGIE_ACHSEN) stelle('technik', a, (Z.energie[a] ?? 0) / 100);
+    stelle('kapitaen', 'feed', feed?.an ? 1 : 0);
+  }
+  function schalteFeed(an = !feed?.an) {
+    if (!feed) return;
+    feed.setze(an); bedienAn('kapitaen')?.feed?.setze(an ? 1 : 0); ton?.ereignis('schalter');
+    meldung('Außen-Feed ' + (an ? 'EIN' : 'AUS'));
+  }
+  /** Griff losgelassen / Schalter umgelegt → Befehl. */
+  function bedienAus(id, name, b) {
+    const w = b.wert ?? 0;
+    if (id === 'navigator' && name === 'schub') {
+      let best = FAHRTSTUFEN[0]; for (const f of FAHRTSTUFEN) if (Math.abs(f.hebel - w) < Math.abs(best.hebel - w)) best = f;
+      b.setze(best.hebel);
+      const r = sende({ station: 'navigator', art: 'fahrt', stufe: best.stufe });
+      meldung(r && r.ok === false ? 'Fahrt abgewiesen: ' + r.grund : 'Schubhebel: ' + best.name.toUpperCase());
+    } else if (id === 'waffen' && name === 'reichweite') {
+      const m = Math.round((1000 + w * 5000) / 100) * 100;
+      const r = sende({ station: 'waffen', art: 'reichweite', m });
+      meldung(r && r.ok === false ? 'Reichweite abgewiesen: ' + r.grund : 'Flak-Reichweite ' + (m / 1000).toFixed(1).replace('.', ',') + ' km');
+    } else if (id === 'technik' && ENERGIE_ACHSEN.includes(name)) {
+      // ein Schieber gezogen: der Rest verteilt sich anteilig auf die anderen zwei (Summe 100)
+      const E = zentrale.zustand.energie, neu = Math.round(Math.max(0, Math.min(100, w * 100)));
+      const andere = ENERGIE_ACHSEN.filter((a) => a !== name), rest = 100 - neu, summe = andere.reduce((x, a) => x + E[a], 0);
+      const e = { [name]: neu };
+      e[andere[0]] = summe > 0 ? Math.round(rest * E[andere[0]] / summe) : Math.round(rest / 2);
+      e[andere[1]] = rest - e[andere[0]];
+      const r = sende({ station: 'technik', art: 'energie', antrieb: e.antrieb, waffen: e.waffen, reparatur: e.reparatur });
+      meldung(r && r.ok === false ? 'Energie abgewiesen: ' + r.grund : 'Energie: Antrieb ' + e.antrieb + ' · Waffen ' + e.waffen + ' · Reparatur ' + e.reparatur);
+    } else if (id === 'kapitaen' && name === 'feed') schalteFeed(w > 0.5);
+  }
+  function bedienDruck(w, x, y) {
+    const b = w.b;
+    if (b.art === 'kipp') { b.setze((b.wert ?? 0) > 0.5 ? 0 : 1); bedienAus(w.id, w.name, b); return true; }
+    // Zugrichtung im Bild: Mitte und Mitte + achse · weg projizieren → Pixel je ganzem Weg
+    bildPx(b.mitte, _a); bildPx(_p2.copy(b.mitte).addScaledVector(b.achse, b.weg), _e);
+    const vx = _e.x - _a.x, vy = _e.y - _a.y;
+    bedienZug = { id: w.id, name: w.name, b, sx: x, sy: y, vx, vy, w0: b.wert ?? 0, l2: Math.max(1, vx * vx + vy * vy) };
+    return true;
+  }
+  function bedienZiehe(x, y) {
+    const z = bedienZug, b = z.b, lo = b.min ?? 0, hi = b.max ?? 1;
+    const anteil = ((x - z.sx) * z.vx + (y - z.sy) * z.vy) / z.l2; // Anteil am ganzen Weg
+    b.setze(Math.max(lo, Math.min(hi, z.w0 + anteil * (hi - lo))));
+  }
+  function bedienEnde() { if (!bedienZug) return; const z = bedienZug; bedienZug = null; bedienAus(z.id, z.name, z.b); }
   const strahl = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitP = new THREE.Vector3(), tischEbene = new THREE.Plane(new THREE.Vector3(0, 1, 0), -holoY);
   const lageMeshes = [], lageVon = new Map(), lageTreffer = [], reglerTreffer = [];
   for (const id of POSTEN_IDS_ALLE()) { const m = raum.posten[id].lage; if (m) { lageMeshes.push(m); lageVon.set(m, id); } }
@@ -479,6 +551,16 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       lageTreffer.length = 0;
       const h = strahl.intersectObjects(lageMeshes, false, lageTreffer)[0];
       if (h && lageVon.get(h.object) === posten && h.uv) { best = h.distance; art = 'lage'; id = posten; was.u = h.uv.x; was.v = h.uv.y; }
+    }
+    // R34: Bedienelemente des eigenen Postens (Treffer-Kasten umfasst den ganzen Weg)
+    const bed = bedienAn(posten);
+    if (bed && !(posten === 'kapitaen' && kapAnsicht !== 2)) {
+      for (const name in bed) {
+        const b = bed[name];
+        if (!b.treffer || !ray.intersectBox(b.treffer, hitP)) continue;
+        const d = hitP.distanceTo(ray.origin);
+        if (d < best) { best = d; art = 'bedien'; id = posten; was.name = name; was.b = b; }
+      }
     }
     // R34: Geschützkamera am Waffen-Posten (UV wie der Lage-Schirm)
     if (posten === 'waffen' && gkMesh) {
@@ -513,9 +595,19 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (posten === 'kapitaen' && lagetisch.navModus) { if (sprung) setzeSprung(null); return false; } // R28: Planen hat Vorrang
     if (umsehen && art === 'bewegung') { setzeSprung(null); return false; }
     if (art === 'bewegung' && regler.zieht) { regler.ziehe(x); zeigeReglerSchild(regler.hoverI, x, y); return true; }
+    if (art === 'bewegung' && bedienZug) { bedienZiehe(x, y); return true; } // R34
     const w = trifft(x, y);
     if (art === 'bewegung' && w && w.art === 'regler') { regler.hover(w.i); zeigeReglerSchild(w.i, x, y); return true; }
     if (art === 'bewegung') regler.hover(-1);
+    if (w && w.art === 'bedien') { // R34
+      if (art === 'bewegung') {
+        sprung = '__bedien'; tafeln.markiere(null); zeiger.zeigeZiel(true); sprungSchild.classList.add('an');
+        setzeHtml(sprungSchild, BEDIEN_TEXT[w.name] ?? w.name);
+        sprungSchild.style.transform = 'translate(' + Math.round(x + 16) + 'px,' + Math.round(y + 12) + 'px)';
+        return true;
+      }
+      if (art === 'druck' && taste === 0) return bedienDruck(w, x, y);
+    }
     if (art === 'druck' && w && w.art === 'regler') { if (taste === 0) regler.start(w.i, x); else if (taste === 2) regler.zurueck(w.i); return true; }
     // R34 Geschützkamera: Zeiger richtet, Taste = Feuer / Übernehmen, Rechtsklick = Automatik
     if (geschuetz) {
@@ -732,6 +824,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     schirme.aktualisiere(dt, zeit);
     bugkamera?.aktualisiere(dt, zeit, raum.schirmHell ?? 1);
     geschuetz?.aktualisiere(dt, zeit, raum.schirmHell ?? 1, modus === 'posten' && posten === 'waffen');
+    bedienFolgen();
     feed?.aktualisiere(dt, zeit, raum.schirmHell ?? 1);
     regler.aktualisiere(dt);
 
@@ -778,7 +871,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     zeigerFreigeben() { if (aktiv && document.pointerLockElement) { eigenesLoesen = true; document.exitPointerLock(); } },
     get modus() { return modus; }, get posten() { return posten; },
     // Testhilfen (verdecktes Pane, Konsole)
-    geschuetz, feed, // R34 Testhilfen
+    geschuetz, feed, schalteFeed, bedienAus, // R34 Testhilfen
     test: {
       geheZu(id) { const p = raum.posten[id]; pos.set(p.stand.x, AUGE, p.stand.z); blickWinkel(pos, p.blick, kopf); return id; },
       uebernehme, stehAuf, get pos() { return pos.clone(); }, get kopf() { return { ...kopf }; }, versatz,

@@ -75,6 +75,9 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   const kreis = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => { const a = i / 96 * Math.PI * 2; return new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); }));
   const ringMat = linienMat(0x2f9a58, 0.55);
   const ringe = Array.from({ length: RINGE_MAX }, () => { const l = new THREE.LineLoop(kreis, ringMat); gruppe.add(l); return l; });
+  // R34: Flak-Reichweite als gestrichelter Bernstein-Ring (Regler im ⚙-Feld / Schieber am Waffen-Pult)
+  const flakKreis = kreis.clone(); const flakRing = new THREE.LineLoop(flakKreis, new THREE.LineDashedMaterial({ color: new THREE.Color(0xffb040).multiplyScalar(HELL * 1.6), dashSize: 0.025, gapSize: 0.02, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+  flakRing.computeLineDistances(); flakRing.frustumCulled = false; gruppe.add(flakRing);
   // Gradring (R28): Leinwand-Textur auf einer flachen Scheibe um den Tisch, 000 = Welt +Z (Bugseite bei NORD OBEN), Uhrzeigersinn
   const gradRing = (() => {
     const N = 1024, c = typeof document !== 'undefined' ? document.createElement('canvas') : null;
@@ -520,6 +523,10 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     // Ringe in runden Abständen
     const schritt = ringSchritt(bereich);
     for (let i = 0; i < RINGE_MAX; i++) { const rr = (i + 1) * schritt; ringe[i].visible = rr <= bereich * 1.001; ringe[i].scale.setScalar(rr * s); }
+    const rwFlak = zentrale.zustand.waffen.reichweite ?? 2500;
+    flakRing.visible = rwFlak <= bereich * 1.001; flakRing.scale.setScalar(rwFlak * s);
+    // WARUM neu messen: die Striche sollen auf dem Tisch gleich lang bleiben, egal wie groß der Ring ist
+    if (flakRing.visible && flakRing.userData.r !== rwFlak * s) { flakRing.userData.r = rwFlak * s; flakRing.material.dashSize = flakRing.material.gapSize = 0.025 / Math.max(0.05, rwFlak * s); }
     if (tafel && schilderAn && (tafelUhr += dt) >= 0.15) {
       tafelUhr = 0;
       const kt = String(Math.round(((kurs * 180 / Math.PI) % 360 + 360) % 360) % 360).padStart(3, '0') + '°';

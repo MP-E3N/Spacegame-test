@@ -14,6 +14,7 @@ import { erstelleAngreiferGeschossGrafik } from '../grafik/waffen/angreifergesch
 import { erstelleDrohnenGrafik } from '../labor/drohnen.js';
 import { lokaleGeschwindigkeit } from '../sim/schiff.js';
 import { erstelleGefecht } from '../sim/gefecht.js';
+import { FLAK_REICHWEITE } from '../sim/waffen/flak.js';
 import { leseEingabe } from '../eingabe.js';
 import { zeigeHud, zeigeMeldung, hilfeUmschalten, ladenFertig, zeigeSchiff } from '../hud.js';
 import { formZuSchiff } from '../sim/form/bauteile.js';
@@ -156,10 +157,13 @@ function setzeGlitch(an, melden = true) {
 setzeGlitch(lies('schwarmfront.glitch', '1') === '1', false);
 glitchKnopf.addEventListener('click', () => setzeGlitch(!bruecke.glitch.an));
 const reglerKnopf = document.createElement('button'); reglerKnopf.id = 'regler-knopf'; reglerKnopf.type = 'button';
-reglerKnopf.textContent = '⚙ REGLER'; reglerKnopf.title = 'Rauschen-Stärke und Kopfschwanken einstellen';
+reglerKnopf.textContent = '⚙ REGLER'; reglerKnopf.title = 'Rauschen-Stärke, Kopfschwanken und Flak-Reichweite einstellen';
 const reglerFeld = document.createElement('div'); reglerFeld.id = 'regler-feld';
 reglerFeld.innerHTML = '<label>BILDRAUSCHEN <b class="w-r"></b></label><input type="range" class="r-r" min="0" max="200" step="5">' +
-  '<label>KOPFSCHWANKEN <b class="w-k"></b></label><input type="range" class="r-k" min="0" max="200" step="5">';
+  '<label>KOPFSCHWANKEN <b class="w-k"></b></label><input type="range" class="r-k" min="0" max="200" step="5">' +
+  // R34 (Nutzer: „Regler hinzufügen, die die Flak-Reichweite umstellen können“) — Stationsbefehl waffen.reichweite, wie der Schieber am Waffen-Pult
+  '<label title="Serie: Flakwand unter ~6 km · über ~4 km nur noch Flächensperre">FLAK-REICHWEITE <b class="w-f"></b></label>' +
+  '<input type="range" class="r-f" min="' + FLAK_REICHWEITE.min + '" max="' + FLAK_REICHWEITE.max + '" step="100">';
 reglerKnopf.addEventListener('click', () => { const an = !reglerFeld.classList.contains('an'); reglerFeld.classList.toggle('an', an); reglerKnopf.classList.toggle('an', an); });
 const rR = reglerFeld.querySelector('.r-r'), rK = reglerFeld.querySelector('.r-k'), wR = reglerFeld.querySelector('.w-r'), wK = reglerFeld.querySelector('.w-k');
 function setzeRauschStaerke(p) { rauschen.setzeStaerke(p / 100); rR.value = String(p); wR.textContent = p + ' %'; merke('schwarmfront.rauschenStaerke', p); }
@@ -168,6 +172,16 @@ rR.addEventListener('input', () => setzeRauschStaerke(+rR.value));
 rK.addEventListener('input', () => setzeSchwanken(+rK.value));
 setzeRauschStaerke(+lies('schwarmfront.rauschenStaerke', '100'));
 setzeSchwanken(+lies('schwarmfront.schwanken', '100'));
+const rF = reglerFeld.querySelector('.r-f'), wF = reglerFeld.querySelector('.w-f');
+const kmText = (m) => (m / 1000).toFixed(1).replace('.', ',') + ' km';
+rF.addEventListener('input', () => { wF.textContent = kmText(+rF.value); });
+rF.addEventListener('change', () => {
+  const r = zentrale.befehl({ station: 'waffen', art: 'reichweite', m: +rF.value });
+  zeigeMeldung(r && r.ok === false ? 'Reichweite abgewiesen: ' + r.grund : 'Flak-Reichweite ' + kmText(+rF.value));
+  rF.blur(); // WARUM: sonst bedienen Pfeiltasten danach den Regler statt des Schiffs
+});
+// Anzeige folgt dem Sim-Zustand (Schieber am Waffen-Pult, Neustart) — außer während man zieht
+setInterval(() => { if (document.activeElement !== rF) { const m = zentrale.zustand.waffen.reichweite ?? FLAK_REICHWEITE.standard; rF.value = String(m); wF.textContent = kmText(m); } }, 300);
 document.body.append(glitchKnopf, reglerKnopf, reglerFeld);
 addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
 function naechsteVariante() {
