@@ -23,8 +23,18 @@
 //          lotrecht zur Welt (Ruhelage rad zur +X-Seite) und pendeln gedämpft nach; Ausschlag gedeckelt 15° ·
 //          leuchten { gehaeuse, flaeche (InstancedMesh × 3), drehpunkte, koerper, laenge, ausschlag(), winkel(i),
 //          stelle(i, ax, az) } · sirenen { mesh, zentren, gehaeuse (Box3, in verdecker), licht, an, phase } }
-//          · BRUECKEN_VARIANTEN [{ id, name }] · RAUM (Maße A) · PROJ_A · TISCH · RING · ALARM · ALARMSTUFEN · STOER ·
-//          GRUPPEN · AMBIENTE · PROJEKTION · PROJEKTOR · PENDEL · SIRENE (aus bausteine.js weitergereicht)
+//          R34 (E-R34-4/5/6): posten.<id>.oben = { name: Mesh } (Plane, MeshBasicMaterial, Karte setzt die Projektleitung):
+//          navigator { route, voraus } (je 0,90 × 0,30 = 3:1, im Aufsatz über dem Schirmfeld), waffen { status (0,54 ×
+//          0,18 = 3:1), kamera (0,64 × 0,36 = 16:9, Schwenkarm links außen, unter der Haube) }, technik { reaktor (0,54 ×
+//          0,18 = 3:1) }, kapitaen {} · posten.<id>.bedien = { name: { setze(w) → w, wert, art 'hebel'|'schieber'|'kipp',
+//          min, max, rasten (Werte | null), mitte, achse (Welt, Griff min → max), weg (m), treffer (Box3 Welt, ganzer Weg
+//          + 2 cm), griff(ziel) } }: navigator.schub (−0,25 … 1, Rasten = FAHRTSTUFEN), waffen.reichweite (1000 … 6000 m),
+//          technik.antrieb/waffen/reparatur (0 … 1), kapitaen.feed (Kipp 0/1); Einrasten/Ziehen macht die Projektleitung ·
+//          posten.<id>.schirmfeld umfasst Aufsatz (+ Waffen-Kamera); posten.<id>.blick = Feld OHNE Kamera ·
+//          aussenSchirm { mesh, mitte, normal, breite, hoehe } (rechts, 3,0 m 16:9, in verdecker + Dimmen) · griffe
+//          (InstancedMesh aller Griffe)
+//          · BRUECKEN_VARIANTEN [{ id, name }] · RAUM (Maße A) · PROJ_A · AUSSEN_A · TISCH · RING · ALARM · ALARMSTUFEN ·
+//          STOER · GRUPPEN · AMBIENTE · PROJEKTION · PROJEKTOR · PENDEL · SIRENE · AUFSATZ · AUSSEN (aus bausteine.js)
 // REGEL: Raum-Achsen wie Schiff lokal: +Z = Bug, +X = Backbord, +Y oben, Boden y = 0, Augenhöhe 1,7 m.
 //        Lichtanzahl und -typen fest (1 Halbkugel + 4 Punktlichter, ohne Schatten) — Alarm, Störung, Flackern und
 //        Stromausfall ändern nur Farben/Stärken. Je Material EIN Netz (mergeGeometries), Lampen als InstancedMesh →
@@ -55,18 +65,22 @@
 //        Schein haben, Schirme (Farbe 1,0) gar keinen, sonst wird Schrift unlesbar.
 import * as THREE from 'three';
 import {
-  werkstatt, baueHufeisen, baueLagetisch, baueUebersicht, baueAmbiente, baueProjektion, kapitaenAugen, schnittstelle,
-  umgebungFuer, rundeVerdecker, tischVerdecker, bauePendel, pendelSteuerung, baueSirenen, sirenenOrte, sirenenSteuerung,
+  AUSSEN, werkstatt, baueHufeisen, baueLagetisch, baueUebersicht, baueAmbiente, baueProjektion, kapitaenAugen, schnittstelle,
+  umgebungFuer, rundeVerdecker, tischVerdecker, bauePendel, pendelSteuerung, baueSirenen, sirenenOrte, sirenenSteuerung, baueAussenSchirm,
   M, mal, V, TISCH,
 } from './bausteine.js';
 import { erstelleRaumB } from './raum_b.js';
 
-export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR, PENDEL, SIRENE } from './bausteine.js';
+export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR, PENDEL, SIRENE, AUFSATZ, AUSSEN } from './bausteine.js';
 export const RAUM = { hx: 6, hz: 5, decke: 4.8, auge: 1.7, spanten: [-3.7, -1.25, 1.2, 3.65], traeger: [-3.7, -1.25, 1.2] };
 /** R30 Schadens-Projektion in A: Flächenmitte (Raum), Breite (m), Projektor-Linse vor/über/seitlich (baueProjektion).
  *  WARUM Bug-Backbord-Ecke über der Waffenstation: vom Kapitän 27°–57° links der Mitte, die Übersicht reicht bis 22° →
  *  nichts überdeckt sich; Oberkante 3,69 m unter der Kabelpritsche (3,735 m), Unterkante 1,91 m über den Köpfen. */
 export const PROJ_A = { mitte: [4.2, 2.8, 3.15], breite: 3.3, vor: 1.2, ueber: 0.1, seit: -0.4 };
+/** R34 Außen-Schirm in A: spiegelbildlich zur Projektion (Bug-Steuerbord-Ecke über/hinter der Technik), Mitte auf Höhe y.
+ *  WARUM y 2,76 statt 2,80: mit Rahmen (7 cm) und Rückneigung bleiben so ≥ 3 cm unter der Kabelpritsche (3,735 m).
+ *  arme = Höhe der Ausleger (Wandgurt 3,3 m). */
+export const AUSSEN_A = { y: 2.76, arme: 3.3 };
 /** Wählbare Varianten (Umschalter der Projektleitung, Schnittstelle G R28). */
 export const BRUECKEN_VARIANTEN = [{ id: 'a', name: 'Hufeisen' }, { id: 'b', name: 'Gefechtsstand' }];
 
@@ -232,8 +246,21 @@ function erstelleRaumA({ renderer, zufall }) {
   // ---------- R30 Schadens-Projektion (Bug-Backbord-Ecke über/hinter der Waffenstation) ----------
   const proj = baueProjektion(W, { mitte: V(...PROJ_A.mitte), auge: kapitaenAugen(TZ).kapAuge, breite: PROJ_A.breite, vor: PROJ_A.vor, ueber: PROJ_A.ueber, seit: PROJ_A.seit, deckeBei: () => DECKE, karte: T.schaden });
 
+  // ---------- R34 Außen-Schirm rechts (E-R34-6): Spiegelbild der Projektion, zwei waagrechte Ausleger auf Gurthöhe ----------
+  // WARUM Ausleger statt Deckenstangen: über der Ecke liegen Kabelpritsche (x −4,09 … −4,51) und Rohre (ab x −4,7) — eine
+  // Stange träfe sie; außen greift der Ausleger an den Wandgurt, innen an die Bug-Steife bei x −3,1.
+  const aussen = baueAussenSchirm(W, { mitte: V(-PROJ_A.mitte[0], AUSSEN_A.y, PROJ_A.mitte[2]), auge: kapitaenAugen(TZ).kapAuge });
+  {
+    const dy = aussen.rueck(0, 1).y - aussen.rueck(0, 0).y, ly = (AUSSEN_A.arme - aussen.rueck(0, 0).y) / dy, lx = AUSSEN.breite / 2 - 0.35;
+    const po = aussen.rueck(lx, ly), pi = aussen.rueck(-lx, ly);
+    const qo = V(-HX + 0.12, po.y, po.z), qi = V(-3.1, pi.y, HZ - 0.18);
+    for (const [p, q] of [[po, qo], [pi, qi]]) { rohr('spanten', 0.035, p, q, 10); rohr('rahmen', 0.05, p.clone().lerp(q, 0.04), p.clone().lerp(q, 0.09), 12); }
+    kasten('rahmen', 0.03, 0.22, 0.22, M(qo.x - 0.015, qo.y, qo.z));
+    kasten('rahmen', 0.22, 0.22, 0.03, M(qi.x, qi.y, qi.z - 0.015));
+  }
+
   // ---------- Netze bauen ----------
-  const { netze, lampen, lampenF, blinkIdx } = W.baueNetze(szene);
+  const { netze, lampen, lampenF, blinkIdx, griffe } = W.baueNetze(szene);
   const schirme = { navigator: nav.mesh, waffen: waf.mesh, technik: tec.mesh, kapitaen: kap.kapSchirm };
   for (const [k, s] of Object.entries(schirme)) { s.name = 'schirm:' + k; szene.add(s); }
   const lageSchirme = { navigator: nav.lage, waffen: waf.lage, technik: tec.lage };
@@ -241,14 +268,15 @@ function erstelleRaumA({ renderer, zufall }) {
   for (const r of nav.regler) { szene.add(r.mesh); r.setze(0); } // R29: Drehregler unter der Fluglage (eigene Meshes, drehbar)
   szene.add(uebersicht);
   szene.add(proj.mesh); // R30: Projektion (EIN Mesh, Geometrie schon in Raumlage)
-  for (const s of [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht, proj.mesh]) s.updateMatrixWorld(true);
+  for (const s of [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht, proj.mesh, aussen.mesh]) s.updateMatrixWorld(true);
 
   // ---------- Hüllen + Verdecker (R27: Hover/Klick vom Tisch, Sichtprüfung der DOM-Tafeln) ----------
   // Hüllen enthalten ihre Schirme sicher (expandByObject); Kapitänspult: Boden bis Oberkante, Breite 0,8 m.
   for (const st of [nav, waf, tec]) { st.huelle.expandByObject(st.mesh); if (st.lage) st.huelle.expandByObject(st.lage); }
   for (const r of nav.regler) nav.huelle.expandByObject(r.mesh);
+  for (const st of [nav, waf, tec]) for (const o of Object.values(st.oben)) { o.updateMatrixWorld(true); st.huelle.expandByObject(o); } // R34 Aufsatz + Schwenkarm
   kap.huelle = weltBox(kap.kapB, -0.42, 0.42, 0, 1.17, -0.34, 0.02).expandByObject(kap.kapSchirm);
-  kap.feld = W.schirmfeld(kap.kapFlM(0.016), 0.58, 0.27);
+  kap.huelle.union(weltBox(mal(kap.kapFlM(0), M(0.345, 0, 0, Math.PI / 2)), -0.04, 0.04, 0, 0.11, -0.06, 0.08)); // R34 Feed-Schalter + Klappe
   // Verdecker: grob, eher zu groß als zu klein (WARUM: eine Tafel darf lieber kurz fehlen als durch ein Pult scheinen).
   // Die Hüllen der Pulte stehen als dieselben Objekte darin → eigene Hülle per Identität überspringen.
   const verdecker = [nav.huelle, waf.huelle, tec.huelle, kap.huelle, ...tischVerdecker(TZ)];
@@ -261,6 +289,7 @@ function erstelleRaumA({ renderer, zufall }) {
   }
   verdecker.push(weltBox(ueM, -UE.b / 2 - 0.07, UE.b / 2 + 0.07, -UE.h / 2 - 0.07, UE.h / 2 + 0.07, -0.14, 0.01));      // großer Schirm
   verdecker.push(proj.gehaeuse); funken.push(proj.funke); // R30: Projektor (die Fläche selbst ist Licht → kein Verdecker)
+  verdecker.push(...aussen.boxen);                         // R34: Außen-Schirm (4 Streifen)
   verdecker.push(...sirenen.gehaeuse);                     // R31: Sirenen (Kuppel + Sockel + Abhängung unten)
   rundeVerdecker(verdecker);
 
@@ -273,7 +302,7 @@ function erstelleRaumA({ renderer, zufall }) {
   const umgebung = umgebungFuer(renderer, szene, 0.12);
 
   // ---------- Alarm + Störung + Ambiente (R27, bausteine.js) ----------
-  const dimmFarbe = [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht].map((s) => s.material).concat(MAT.deko);
+  const dimmFarbe = [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht].map((s) => s.material).concat(MAT.deko, aussen.mesh.material); // R34: Außen-Schirm dimmt mit
   const ambiente = baueAmbiente({ MAT, lampen, lampenF, blinkIdx, himmel, tischLicht, raumLichter, dimmFarbe, rnd });
   // R31: Pendel bewegen die drei Raumlichter mit; die Sirene leiht das Heck-Licht (Gruppe 2)
   const leuchten = pendelSteuerung(pendel, { lichter: raumLichter, lampeMat: [MAT.lampe0, MAT.lampe1, MAT.lampe2], gruppen: [0, 1, 2], rnd });
@@ -281,7 +310,7 @@ function erstelleRaumA({ renderer, zufall }) {
 
   return schnittstelle({
     szene, W, netze, lampen, hufeisen: huf, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente, umgebung, tz: TZ,
-    variante: 'a', decke: DECKE, projektion: proj, pendel, leuchten, sirenen, sirene,
+    variante: 'a', decke: DECKE, projektion: proj, pendel, leuchten, sirenen, sirene, aussen, griffe,
     grenze: { minX: -HX + 0.3, maxX: HX - 0.3, minZ: -HZ + 0.3, maxZ: HZ - 0.3 },
     eingang: { pos: new THREE.Vector3(0, RAUM.auge, -HZ + 0.8), blick: new THREE.Vector3(0, 2.0, TZ + 2.0) },
   });
