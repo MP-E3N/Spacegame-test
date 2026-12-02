@@ -12,8 +12,11 @@ const SCHLAUCH = 90;    // m halbe Breite (wie pilotroute.js)
 const VORAUS_S = 40;    // s Vorausschau für die Warnung
 
 export function erstelleBugkamera({ bild, gefecht, mesh, takt = 15 }) {
-  const ziel = new THREE.WebGLRenderTarget(AUFL.b, AUFL.h, { type: THREE.HalfFloatType, samples: 2 });
-  const kam = new THREE.PerspectiveCamera(48, AUFL.b / AUFL.h, 2, 12000);
+  // R34: Bildformat folgt dem Monitor (Aufsatz 3:1 statt Haube 2,25:1)
+  const p = mesh.geometry?.parameters, format = p?.width && p?.height ? p.width / p.height : AUFL.b / AUFL.h;
+  const B = AUFL.b, H0 = Math.round(B / format);
+  const ziel = new THREE.WebGLRenderTarget(B, H0, { type: THREE.HalfFloatType, samples: 2 });
+  const kam = new THREE.PerspectiveCamera(48 * (AUFL.b / AUFL.h) / format, format, 2, 12000); // gleicher Querwinkel wie vorher
   // Bugspitze aus den Kollisionskugeln (lokal +Z vorn): weitester Punkt nach vorn, etwas über der Mitte
   let vorn = 120, hoch = 10;
   for (const k of gefecht.daten?.kugeln ?? gefecht.welt?.daten?.kugeln ?? []) { vorn = Math.max(vorn, k.z + k.r); hoch = Math.max(hoch, (k.y + k.r) * 0.4); }
@@ -22,7 +25,7 @@ export function erstelleBugkamera({ bild, gefecht, mesh, takt = 15 }) {
 
   // Bild-Ebene: die Render-Textur; darüber eine transparente Leinwand (HUD)
   mesh.material.map = ziel.texture; mesh.material.color.setRGB(1, 1, 1); mesh.material.needsUpdate = true;
-  const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 455;
+  const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = Math.round(1024 / format);
   const ctx = canvas.getContext('2d');
   const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
   const hud = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));

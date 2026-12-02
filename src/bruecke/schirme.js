@@ -22,6 +22,8 @@ const GRUEN = '#8affa8', MATT = '#4f9a66', BERN = '#e0a040', ROT = '#ff5a3a';
 const BLAU = '#6ab4ff'; // R33d: Route/Wegpunkte (wie Lagetisch und Lage-Schirme)
 const VOR = { x: 0, y: 0, z: 1 };
 
+/** Seitenverhältnis einer PlaneGeometry (Breite/Höhe) oder null. */
+export const seiten = (m) => { const p = m?.geometry?.parameters; return p?.width && p?.height ? p.width / p.height : null; };
 function textur(mesh, breite, hoehe) {
   const canvas = document.createElement('canvas');
   canvas.width = breite; canvas.height = hoehe;
@@ -61,8 +63,47 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
   const fluglage = navLage ? erstelleFluglage({ canvas: navLage.canvas, gefecht }) : null;
   // R33e: Routen-Monitor des Piloten auf der Navigator-Haube (bausteine.js nav.oben.route)
   const pilotMesh = P.navigator?.oben?.route ?? null;
-  const pilot = pilotMesh ? textur(pilotMesh, 1024, 455) : null;
+  // R34: Leinwand im Seitenverhältnis des Monitors (Aufsatz 3:1, Setbauer) — sonst verzerrt
+  const pilot = pilotMesh ? textur(pilotMesh, 1200, Math.round(1200 / (seiten(pilotMesh) ?? 1024 / 455))) : null;
   const pilotRoute = pilot ? erstellePilotRoute({ canvas: pilot.canvas, gefecht, zentrale }) : null;
+  // R34 Aufsatz-Monitore (Setbauer, 3:1): Waffen-Status und Reaktor/Energie — Kennzahlen auf einen Blick
+  const statusMesh = P.waffen?.oben?.status ?? null, reaktorMesh = P.technik?.oben?.reaktor ?? null;
+  const status = statusMesh ? textur(statusMesh, 960, Math.round(960 / (seiten(statusMesh) ?? 3))) : null;
+  const reaktor = reaktorMesh ? textur(reaktorMesh, 960, Math.round(960 / (seiten(reaktorMesh) ?? 3))) : null;
+  function zeichneStatus() {
+    const { ctx, canvas: c, tex } = status, W = c.width, H = c.height, Wz = Zs.waffen, Wk = zentrale.wirkung;
+    ctx.fillStyle = '#040806'; ctx.fillRect(0, 0, W, H);
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = 'bold 26px Consolas, monospace';
+    ctx.fillStyle = Wk.feuerFrei ? GRUEN : BERN; ctx.fillText(Wk.feuerFrei ? 'FEUER FREI' : 'GESICHERT', 18, H * 0.22);
+    ctx.fillStyle = GRUEN; ctx.font = '21px Consolas, monospace';
+    ctx.fillText((Wz.modus === 'zielfeuer' ? 'ZIELFEUER' : 'SPERRFEUER') + ' · REICHWEITE ' + ((Wz.reichweite ?? 2500) / 1000).toFixed(1).replace('.', ',') + ' km', 18, H * 0.5);
+    const aus = Wk.tuermeAus?.length ?? 0, n = gefecht.flak.tuerme.length;
+    ctx.fillStyle = aus ? BERN : MATT; ctx.fillText('TÜRME ' + (n - aus) + '/' + n + ' BEREIT · ABSCHÜSSE ' + (gefecht.zaehler?.abschuesse ?? 0), 18, H * 0.78);
+    const h = Wz.hand?.turm ?? -1;
+    ctx.textAlign = 'right'; ctx.font = 'bold 24px Consolas, monospace';
+    ctx.fillStyle = h >= 0 ? BERN : MATT; ctx.fillText(h >= 0 ? 'HAND · TURM ' + String(h).padStart(2, '0') : 'AUTOMATIK', W - 18, H * 0.22);
+    if (Wz.zielVorgabe !== null) { ctx.fillStyle = ROT; ctx.font = '21px Consolas, monospace'; ctx.fillText('PRIO ZIEL ' + String(Wz.zielVorgabe).padStart(2, '0'), W - 18, H * 0.5); }
+    tex.needsUpdate = true;
+  }
+  function zeichneReaktor() {
+    const { ctx, canvas: c, tex } = reaktor, W = c.width, H = c.height, E = Zs.energie;
+    ctx.fillStyle = '#040806'; ctx.fillRect(0, 0, W, H);
+    const mitte = Zs.bereiche.find((b) => b.id === 'mitte'), rz = mitte ? mitte.zustand : 1;
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = 'bold 24px Consolas, monospace';
+    ctx.fillStyle = rz < 0.4 ? ROT : rz < 0.7 ? BERN : GRUEN; ctx.fillText('REAKTOR ' + Math.round(rz * 100) + ' %', 18, H * 0.2);
+    ctx.textAlign = 'right'; ctx.fillStyle = GRUEN;
+    ctx.fillText('RUMPF ' + Math.round(100 * gefecht.schiff.z.hp / (gefecht.welt?.werte?.hpMax || 1)) + ' %', W - 18, H * 0.2);
+    const reihen = [['ANTRIEB', E.antrieb], ['WAFFEN', E.waffen], ['REPARATUR', E.reparatur]];
+    ctx.font = '19px Consolas, monospace';
+    reihen.forEach(([name, wert], i) => {
+      const y = H * (0.45 + i * 0.19), x0 = 190, b = W - x0 - 90;
+      ctx.textAlign = 'left'; ctx.fillStyle = MATT; ctx.fillText(name, 18, y);
+      ctx.strokeStyle = '#2c4a34'; ctx.strokeRect(x0, y - 9, b, 18);
+      ctx.fillStyle = GRUEN; ctx.fillRect(x0 + 1, y - 8, Math.max(0, (b - 2) * wert / 100), 16);
+      ctx.textAlign = 'right'; ctx.fillText(wert + ' %', W - 18, y);
+    });
+    tex.needsUpdate = true;
+  }
   let uhrU = 0, uhrP = 0, uhrL = 0, uhrF = 0, uhrR = 0;
   const bug = { x: 0, y: 0, z: 0 }, buch = [];
 
@@ -131,6 +172,8 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
       if (nav) zeichneNavigator();
       if (waf) { wafSchirm.zeichne(zeit); waf.tex.needsUpdate = true; }
       if (tech) zeichneTechnik();
+      if (status) zeichneStatus();
+      if (reaktor) zeichneReaktor();
       if (kap) zeichneKapitaen();
     }
   }
@@ -156,6 +199,6 @@ export function erstelleSchirme({ raum, gefecht, zentrale, sende = () => {}, mel
     return true;
   }
   // R33c: alle Schirm-Leinwände für die Glitch-Regie (glitch.js) — { canvas, ctx, tex }
-  const leinwaende = [ueber, nav, waf, tech, kap, wafLage, tecLage, navLage, pilot].filter(Boolean);
+  const leinwaende = [ueber, nav, waf, tech, kap, wafLage, tecLage, navLage, pilot, status, reaktor].filter(Boolean);
   return { aktualisiere, zeiger, klick, fluglage, leinwaende, ueberSchirm }; // R34: ueberSchirm folgt dem Lagetisch (bruecke.js)
 }
