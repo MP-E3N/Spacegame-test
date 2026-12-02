@@ -3,7 +3,8 @@
 //        für die Bedienschirme.
 // LIEFERT: brueckenTexturen() → { wand, wandRelief, boden, bodenRelief, tafel, tafelLeucht, deko, glas, warn,
 //          schirmGruen, schirmBernstein, bedien, schaden } (alles THREE.DataTexture) · KACHEL = { wand, boden, tafel,
-//          warn, bedien } (m je Kachel)
+//          warn, bedien } (m je Kachel) · R34: schildUV(text) → { u0, u1, v0, v1, verh } (Schilder-Atlas in bedien) ·
+//          SCHILD_TEXTE
 // REGEL: kein DOM (DataTexture statt Canvas) → der Raum lässt sich in node bauen und zählen (tests/bruecke.mjs).
 //        Fester Startwert (zufall) → gleiches Bild bei jedem Start. Bildzeile 0 = OBEN (wird beim Erzeugen gedreht,
 //        weil DataTexture keine flipY kennt: Zeile 0 der Daten = v 0 = unten).
@@ -254,7 +255,60 @@ function bedienTextur(rnd) {
   }
   for (let k = 0; k < 8; k++) f.kreis(rnd() * N, rnd() * N, 6 + rnd() * 14, g8(34), g8(34), g8(30), 0.12);
   f.rauschen(rnd, 0.03);
+  // R34: Schilder-Atlas oben im Bild (Zeilen 0 … ~130 = v 0,49 … 1). WARUM dort: die Bedienplatten kacheln nur v 0 … 0,4
+  // (0,4 m Tiefe bei 1 m je Kachel) — der Atlas taucht auf keiner Platte auf, braucht aber kein eigenes Material
+  // (= kein Draw-Call). Nach dem Rauschen gemalt → Schrift scharf; verbraucht kein rnd (Bild sonst bitgleich).
+  for (const [text, r] of schildLage) {
+    f.rechteck(r.x, r.y, r.w, r.h, g8(26), g8(28), g8(26));
+    let x0 = r.x + SCHILD.rand;
+    for (const ch of text) {
+      const gl = GLYPHEN[ch];
+      if (gl) for (let j = 0; j < 7; j++) for (let i = 0; i < 5; i++) if (gl[j][i] === '1') f.rechteck(x0 + i * SCHILD.px, r.y + SCHILD.rand + j * SCHILD.px, SCHILD.px, SCHILD.px, g8(214), g8(208), g8(180));
+      x0 += 6 * SCHILD.px;
+    }
+  }
   return f.textur();
+}
+
+/** R34 Beschriftung der Bedienelemente: 5×7-Pixelschrift, nur die gebrauchten Zeichen (Zeile 0 oben). */
+const GLYPHEN = Object.fromEntries(Object.entries({
+  A: '01110 10001 10001 11111 10001 10001 10001', B: '11110 10001 10001 11110 10001 10001 11110',
+  C: '01110 10001 10000 10000 10000 10001 01110', E: '11111 10000 10000 11110 10000 10000 11111',
+  F: '11111 10000 10000 11110 10000 10000 10000', G: '01110 10001 10000 10111 10001 10001 01111',
+  H: '10001 10001 10001 11111 10001 10001 10001', I: '01110 00100 00100 00100 00100 00100 01110',
+  K: '10001 10010 10100 11000 10100 10010 10001', L: '10000 10000 10000 10000 10000 10000 11111',
+  M: '10001 11011 10101 10101 10001 10001 10001', N: '10001 10001 11001 10101 10011 10001 10001',
+  O: '01110 10001 10001 10001 10001 10001 01110', P: '11110 10001 10001 11110 10000 10000 10000',
+  R: '11110 10001 10001 11110 10100 10010 10001', S: '01111 10000 10000 01110 00001 00001 11110',
+  T: '11111 00100 00100 00100 00100 00100 00100', U: '10001 10001 10001 10001 10001 10001 01110',
+  V: '10001 10001 10001 10001 10001 01010 00100', W: '10001 10001 10001 10101 10101 10101 01010',
+  Z: '11111 00001 00010 00100 01000 10000 11111', Ü: '01010 00000 10001 10001 10001 10001 01110',
+  1: '00100 01100 00100 00100 00100 00100 01110', 2: '01110 10001 00001 00010 00100 01000 11111',
+  3: '11111 00010 00100 00010 00001 10001 01110', 4: '00010 00110 01010 10010 11111 00010 00010',
+  5: '11111 10000 11110 00001 00001 10001 01110', 6: '00110 01000 10000 11110 10001 10001 01110',
+}).map(([k, v]) => [k, v.split(' ')]));
+/** Alle Schilder (Text muss hier stehen, sonst wirft schildUV). */
+export const SCHILD_TEXTE = ['ZURÜCK', 'HALT', 'LANGSAM', 'HALBE', 'VOLLE', 'REICHWEITE KM', 'ANTRIEB', 'WAFFEN', 'REPARATUR',
+  'AUSSEN', 'SCHUB', '1', '2', '3', '4', '5', '6'];
+/** px = Pixel je Schriftpunkt, rand = Rand um die Schrift (px), zeile = Zeilenabstand im Atlas (px), N = Bildbreite. */
+const SCHILD = { px: 2, rand: 2, zeile: 20, y0: 4, luecke: 4, N: 256 };
+/** text → { x, y, w, h } in Bildpixeln (Zeile 0 oben); einfacher Zeilen-Packer, fest → gleiche UVs bei jedem Bau. */
+const schildLage = new Map();
+{
+  let x = 0, y = SCHILD.y0;
+  for (const t of SCHILD_TEXTE) {
+    const w = ([...t].length * 6 - 1) * SCHILD.px + 2 * SCHILD.rand, h = 7 * SCHILD.px + 2 * SCHILD.rand;
+    if (x + w > SCHILD.N) { x = 0; y += SCHILD.zeile; }
+    schildLage.set(t, { x, y, w, h });
+    x += w + SCHILD.luecke;
+  }
+}
+/** UV-Rechteck eines Schilds in T.bedien (v = 1 oben) + Seitenverhältnis Breite/Höhe. */
+export function schildUV(text) {
+  const r = schildLage.get(text);
+  if (!r) throw new Error('Schild ohne Atlas-Eintrag: ' + text);
+  const N = SCHILD.N;
+  return { u0: r.x / N, u1: (r.x + r.w) / N, v0: 1 - (r.y + r.h) / N, v1: 1 - r.y / N, verh: r.w / r.h };
 }
 
 /** Schadenstafel der Technik (R25): Schiffsriss von oben mit 8 Abteilungen, Rumpf grün, zwei Abteilungen bernstein,

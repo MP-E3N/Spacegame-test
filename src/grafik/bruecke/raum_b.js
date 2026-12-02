@@ -17,8 +17,8 @@
 //        Oberkante des großen Schirms (Lehre R25: Hängendes gegen die Oberkante prüfen).
 import * as THREE from 'three';
 import {
-  werkstatt, baueHufeisen, baueLagetisch, baueUebersicht, baueAmbiente, baueProjektion, kapitaenAugen, schnittstelle,
-  umgebungFuer, rundeVerdecker, tischVerdecker, bauePendel, pendelSteuerung, baueSirenen, sirenenOrte, sirenenSteuerung,
+  AUSSEN, werkstatt, baueHufeisen, baueLagetisch, baueUebersicht, baueAmbiente, baueProjektion, kapitaenAugen, schnittstelle,
+  umgebungFuer, rundeVerdecker, tischVerdecker, bauePendel, pendelSteuerung, baueSirenen, sirenenOrte, sirenenSteuerung, baueAussenSchirm,
   M, mal, V,
 } from './bausteine.js';
 
@@ -31,6 +31,10 @@ export const RAUM_B = { ri: 6.3, rg: 4.75, gh: 0.45, rf: 4.2, decke: 4.8, wand: 
  *  WARUM die Seiten-Pendel (R30) auf (±3,0|1,2): bei (±3,3|1,9) hing die Pendelleuchte genau, wo der Projektor hängt.
  *  R31: weiter auf (±3,0|0,9) — bei 15° Ausschlag schlug die Backbord-Leuchte bei (3,0|1,2) an den Projektor-Kopf. */
 export const PROJ_B = { d: 5.0, t: 1.1, y: 2.95, breite: 3.6, vor: 0.9, ueber: 0.12, seit: 0 };
+/** R34 Außen-Schirm in B: Spiegelbild der Projektion vor der Bug-Steuerbord-Diagonale (Seite 7), Mitte auf Höhe y; arme =
+ *  Höhe der Ausleger zum Wandgurt (3,0 m); lx = Abstand der Ausleger von der Mitte (quer, m) — WARUM 0,9: bei 1,1 läge der
+ *  äußere vor der Ecksäule. WARUM y 2,90 (Projektion 2,95): so bleibt die Drehsirene ≥ 0,3 m vom Gehäuse. */
+export const AUSSEN_B = { y: 2.9, arme: 3.0, lx: 0.9 };
 const T8 = Math.tan(Math.PI / 8), C8 = Math.cos(Math.PI / 8);
 const VORRAUM = RAUM_B.rg * T8; // = halbe Breite der Heck-Seite der Senke (1,97 m)
 
@@ -324,8 +328,21 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
   const pjP = P(1, PROJ_B.d, PROJ_B.t);
   const proj = baueProjektion(W, { mitte: V(pjP.x, PROJ_B.y, pjP.z), auge: kapitaenAugen(TZ).kapAuge, breite: PROJ_B.breite, vor: PROJ_B.vor, ueber: PROJ_B.ueber, seit: PROJ_B.seit, deckeBei: DECKE_B, karte: W.T.schaden });
 
+  // ---------- R34 Außen-Schirm rechts (E-R34-6): Spiegelbild der Projektion vor Seite 7, Ausleger zum Wandgurt ----------
+  const asP = P(7, PROJ_B.d, -PROJ_B.t);
+  const aussen = baueAussenSchirm(W, { mitte: V(asP.x, AUSSEN_B.y, asP.z), auge: kapitaenAugen(TZ).kapAuge });
+  {
+    const dy = aussen.rueck(0, 1).y - aussen.rueck(0, 0).y, ly = (AUSSEN_B.arme - aussen.rueck(0, 0).y) / dy;
+    const n7 = V(Math.sin(phi(7)), 0, Math.cos(phi(7))), gurt = RI - 0.1;            // nach außen; Gurt-Vorderseite
+    for (const lx of [AUSSEN_B.lx, -AUSSEN_B.lx]) {
+      const p = aussen.rueck(lx, ly), q = p.clone().addScaledVector(n7, gurt - p.dot(n7));
+      rohr('spanten', 0.035, p, q, 10); rohr('rahmen', 0.05, p.clone().lerp(q, 0.04), p.clone().lerp(q, 0.09), 12);
+      kasten('rahmen', 0.22, 0.22, 0.03, M(q.x - n7.x * 0.015, q.y, q.z - n7.z * 0.015, 0, phi(7) + Math.PI));
+    }
+  }
+
   // ---------- Netze ----------
-  const { netze, lampen, lampenF, blinkIdx } = W.baueNetze(szene);
+  const { netze, lampen, lampenF, blinkIdx, griffe } = W.baueNetze(szene);
   const schirme = { navigator: nav.mesh, waffen: waf.mesh, technik: tec.mesh, kapitaen: kap.kapSchirm };
   for (const [k, s] of Object.entries(schirme)) { s.name = 'schirm:' + k; szene.add(s); }
   const lageSchirme = { navigator: nav.lage, waffen: waf.lage, technik: tec.lage };
@@ -336,18 +353,20 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
   const kranz = new THREE.Mesh(mergeEbenen(kranzGeo), uebersicht.material);
   kranz.name = 'uebersicht:kranz'; kranz.matrixAutoUpdate = false; szene.add(kranz);
   szene.add(proj.mesh); // R30: Projektion (EIN Mesh, Geometrie schon in Raumlage)
-  for (const s of [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht, kranz, proj.mesh]) s.updateMatrixWorld(true);
+  for (const s of [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht, kranz, proj.mesh, aussen.mesh]) s.updateMatrixWorld(true);
 
   // ---------- Hüllen + Verdecker ----------
   for (const st of [nav, waf, tec]) { st.huelle.expandByObject(st.mesh); if (st.lage) st.huelle.expandByObject(st.lage); }
   for (const r of nav.regler) nav.huelle.expandByObject(r.mesh);
+  for (const st of [nav, waf, tec]) for (const o of Object.values(st.oben)) { o.updateMatrixWorld(true); st.huelle.expandByObject(o); } // R34 Aufsatz + Schwenkarm
   kap.huelle = weltBox(kap.kapB, -0.42, 0.42, 0, 1.17, -0.34, 0.02).expandByObject(kap.kapSchirm);
-  kap.feld = W.schirmfeld(kap.kapFlM(0.016), 0.58, 0.27);
+  kap.huelle.union(weltBox(mal(kap.kapFlM(0), M(0.345, 0, 0, Math.PI / 2)), -0.04, 0.04, 0, 0.11, -0.06, 0.08)); // R34 Feed-Schalter + Klappe
   const verdecker = [nav.huelle, waf.huelle, tec.huelle, kap.huelle, ...tischVerdecker(TZ)];
   verdecker.push(weltBox(ueM, -UE.b / 2 - 0.07, UE.b / 2 + 0.07, -UE.h / 2 - 0.07, UE.h / 2 + 0.07, -0.14, 0.01));      // großer Schirm
   verdecker.push(new THREE.Box3().setFromObject(kranz).expandByScalar(0.08));                                            // Hängeschirme
   verdecker.push(proj.gehaeuse); funken.push(proj.funke); // R30: Projektor (die Fläche selbst ist Licht → kein Verdecker)
   verdecker.push(...nebenVerdecker);
+  verdecker.push(...aussen.boxen);                         // R34: Außen-Schirm (4 Streifen)
   verdecker.push(...sirenen.gehaeuse); // R31: Sirenen
   for (let j = 0; j < 8; j++) { const [x, z] = ecke(j, RI - 0.2); verdecker.push(new THREE.Box3(V(x - 0.3, 0, z - 0.3), V(x + 0.3, HW, z + 0.3))); }
   rundeVerdecker(verdecker);
@@ -360,7 +379,7 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
   for (const l of lichter) { l.castShadow = false; szene.add(l); }
   const umgebung = umgebungFuer(renderer, szene, 0.08);
 
-  const dimmFarbe = [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht].map((s) => s.material).concat(MAT.deko);
+  const dimmFarbe = [...Object.values(schirme), ...Object.values(lageSchirme), uebersicht].map((s) => s.material).concat(MAT.deko, aussen.mesh.material); // R34: Außen-Schirm dimmt mit
   const ambiente = baueAmbiente({ MAT, lampen, lampenF, blinkIdx, himmel, tischLicht, raumLichter, dimmFarbe, rnd, faktor: { himmel: 0.6, raum: 1.15, tisch: 1.1 } });
   // R31: Pendel bewegen die drei Raumlichter mit; die Sirene leiht das Heck-Licht (Gruppe 2)
   const leuchten = pendelSteuerung(pendel, { lichter: raumLichter, lampeMat: [MAT.lampe0, MAT.lampe1, MAT.lampe2], gruppen: [0, 1, 2], rnd });
@@ -368,7 +387,7 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
 
   return schnittstelle({
     szene, W, netze, lampen, hufeisen: huf, kap, uebersicht, verdecker, funken, rauch, lichter, ambiente, umgebung, tz: TZ,
-    variante: 'b', decke: DECKE, haengeschirme: kranz, projektion: proj, pendel, leuchten, sirenen, sirene,
+    variante: 'b', decke: DECKE, haengeschirme: kranz, projektion: proj, pendel, leuchten, sirenen, sirene, aussen, griffe,
     grenze: { minX: -RI + 0.3, maxX: RI - 0.3, minZ: -RI + 0.3, maxZ: RI - 0.3 },
     eingang: { pos: new THREE.Vector3(0, RAUM_B.auge, -RI + 0.8), blick: new THREE.Vector3(0, 2.0, TZ + 2.0) },
   });
