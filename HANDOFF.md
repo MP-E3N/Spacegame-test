@@ -3,10 +3,10 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 33e gepusht**, 2026-12-02).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 34 gepusht**, 2026-12-02).
 > **Neuester Stand: Runde 34 (2026-12-02, Team) — Brücke: Aufsatz-Monitore an allen Pulten, Geschützkamera mit Handsteuerung,
 > Schubhebel mit Rasten + Schieber/Kippschalter, Flak-Reichweite 1–6 km (Regler + Schieber + Ring), Übersicht folgt dem Holotisch,
-> Außen-Schirm rechts (O), Glitches −15 %. Lokal committet, NICHT gepusht. Runde 35 (Gegner, Raketen, Action-Kamera) geplant.**
+> Außen-Schirm rechts (O), Glitches −15 %. Nutzer: „ist vorerst gut“ — gepusht. Runde 35 (Gegner, Raketen, Action-Kamera) geplant.**
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (24 Dateien, ~140 s).
 
 ## Runde 34 (2026-12-02, Team) — Brücke (Nutzerliste 8 Punkte, aufgeteilt: R34 Brücke, R35 Gefecht)
