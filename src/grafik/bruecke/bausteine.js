@@ -430,10 +430,10 @@ export function werkstatt() {
     for (const st of stufen) {
       const z = zU(st.hebel);
       kasten(st.hebel === 0 ? 'griffRot' : 'griffGelb', leucht ? 0.03 : 0.014, 0.003, 0.006, mal(m, M(leucht ? 0.042 : 0.03, 0.0535, z)));  // Rastkerbe
-      schilder.push(schild(st.name.toUpperCase(), mal(m, M(leucht ? 0.064 : 0.058, 0, z)), schildH, 'links'));
+      schilder.push([st.name.toUpperCase(), schild(st.name.toUpperCase(), mal(m, M(leucht ? 0.064 : 0.058, 0, z)), schildH, 'links')]);
     }
-    if (leucht) schilder.push(schild('SCHUB', mal(m, M(0, 0, -laenge / 2 - 0.05 - schildH / 2)), schildH));
-    else schilder.push(schild('SCHUB', mal(m, M(-0.058, 0, 0)), schildH, 'rechts'));
+    if (leucht) schilder.push(['SCHUB', schild('SCHUB', mal(m, M(0, 0, -laenge / 2 - 0.05 - schildH / 2)), schildH)]);
+    else schilder.push(['SCHUB', schild('SCHUB', mal(m, M(-0.058, 0, 0)), schildH, 'rechts')]);
     const el = bewegt({
       name, art: 'hebel', min, max, rasten: stufen.map((s) => s.hebel), start: 0, rahmen: mal(m, M(0, 0, laenge / 2)), achse: V(0, 0, -1), weg: laenge,
       griff: V(0, hoch, 0), teile: [
@@ -446,7 +446,9 @@ export function werkstatt() {
       ],
     });
     el.schilder = new THREE.Box3(); el.schildH = schildH;
-    for (const g of schilder) { g.computeBoundingBox(); el.schilder.union(g.boundingBox); }
+    // R35: je Schild { text, mitte, normal (Welt, Schriftseite) } — für die Sichtprüfung (Schrift wirklich zu sehen?)
+    const nS = V(0, 1, 0).transformDirection(m);
+    el.schildFlaechen = schilder.map(([text, g]) => { g.computeBoundingBox(); el.schilder.union(g.boundingBox); return { text, mitte: g.boundingBox.getCenter(new THREE.Vector3()), normal: nS.clone() }; });
     zahl.kleinteile++;
     return el;
   };
@@ -605,14 +607,17 @@ export function werkstatt() {
     ebene('bedien', B - 0.14, 0.4, mal(platteM(basis, 0, 0.213, 0.003), M(0, 0, 0, -Math.PI / 2)), { kachel: KACHEL.bedien });
     // fachM(u, s, vor): Rahmen in der Schirmebene (Y = Normale zum Bediener, X = quer, −Z = oben) — Mitte = Fachmitte
     // auf Höhe der Schirmmitte (WARUM als Plattenrahmen: dieselben Bauteile wie auf der Bedienplatte, nur hochgestellt)
-    const fachM = (u = 0, s = 0, vor = 0) => mal(feldM(basis, xf + u, yc + s * cB, vor), M(0, 0, 0, Math.PI / 2));
+    // WARUM ab FACH_T: die Fach-Rückwand (kabel, 12 mm) steht vor der Feldebene — Teile auf vor 0 lagen IN ihr, die flachen
+    // Schilder (1,5 mm) waren unsichtbar (Browser-Befund PL R35)
+    const FACH_T = 0.012;
+    const fachM = (u = 0, s = 0, vor = 0) => mal(feldM(basis, xf + u, yc + s * cB, FACH_T + vor), M(0, 0, 0, Math.PI / 2));
     const bedienEl = bedien((x, w) => platteM(basis, x, w, 0.003), fachM) ?? {};
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(nutz, h), schirmMat(haupt.farbe));
     kasten('rahmen', nutz + 0.06, h + 0.06, 0.04, feldM(basis, xs, yc, 0.01));
     feldM(basis, xs, yc, 0.032).decompose(mesh.position, mesh.quaternion, mesh.scale);
     if (nutz < b) {
       // Fach: dunkles Feld auf Rahmenhöhe (eingelassen wirkt es durch die Rahmen ringsum) — Bauteile setzt bedien(fachM)
-      kasten('kabel', fb, h, 0.012, feldM(basis, xf, yc, 0.006));
+      kasten('kabel', fb, h, FACH_T, feldM(basis, xf, yc, FACH_T / 2));
       for (const o of [1, -1]) kasten('rahmen', fb + 0.01, 0.03, 0.04, feldM(basis, xf, yc + o * (h / 2 + 0.015) * cB, 0.01)); // Leisten oben/unten
     }
     // R35 Geschützkamera als fester Schirm im Feld (vorher Schwenkarm): eigenes Mesh, Karte setzt die Projektleitung

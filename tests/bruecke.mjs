@@ -1402,6 +1402,42 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
         e.schildH * 14 / 18 >= 0.035 && px43 >= 10 && px169 >= 10 && imFach && hell > 0.5);
       zeile('Gegenprobe: Schild 1,7 cm (vor R35) in der Rahmen-Ansicht 4:3', '< 10 px', alt.toFixed(1) + ' px', alt < 10);
     }
+    // R35 (Browser-Befund PL: Schilder ohne Schrift — sie lagen 1,5 mm über der Feldebene IN der 12-mm-Fach-Rückwand):
+    // je Schild vom Stand und aus der Rahmen-Ansicht: Schriftseite zum Auge, erster Strahltreffer = bedien-Netz (in der
+    // Szene, sichtbar) mit UV im Atlas-Feld GENAU dieses Schilds, und die Leuchtkarte trägt dort Schrift
+    {
+      const TX = await import('../src/grafik/bruecke/texturen.js');
+      const netz = B.netze.bedien, bild = netz.material.emissiveMap?.image;
+      const schrift = (r) => {
+        let n = 0;
+        for (let y = Math.floor(r.v0 * bild.height); y < Math.ceil(r.v1 * bild.height); y++) for (let x = Math.floor(r.u0 * bild.width); x < Math.ceil(r.u1 * bild.width); x++) if (bild.data[(y * bild.width + x) * 4] > 128) n++;
+        return n;
+      };
+      const pruefeSchilder = (extra = []) => {
+        const fehl = [];
+        for (const [an, a] of [['Stand', P.stand], ['Rahmen', aR]]) for (const sf of e.schildFlaechen) {
+          const r = TX.schildUV(sf.text), d = sf.mitte.clone().sub(a);
+          if (sf.normal.dot(d) >= 0) { fehl.push(an + ' ' + sf.text + ' Rückseite'); continue; }
+          ray.set(a, d.clone().normalize()); ray.near = 0; ray.far = d.length() + 0.01;
+          const t = ray.intersectObjects([...ziele, ...extra], false)[0];
+          if (!t || t.object !== netz) { fehl.push(an + ' ' + sf.text + ' verdeckt von ' + (t?.object.name ?? 'nichts')); continue; }
+          if (!(t.uv.x >= r.u0 - 1e-4 && t.uv.x <= r.u1 + 1e-4 && t.uv.y >= r.v0 - 1e-4 && t.uv.y <= r.v1 + 1e-4)) fehl.push(an + ' ' + sf.text + ' UV daneben');
+        }
+        return fehl;
+      };
+      const inSzene = netz.parent === B.szene && netz.visible && netz.material.visible && !!bild;
+      const ohneSchrift = e.schildFlaechen.filter((sf) => schrift(TX.schildUV(sf.text)) < 20).map((sf) => sf.text);
+      const fehl = pruefeSchilder();
+      zeile('R35: Schub-Schilder sichtbar — bedien-Netz in der Szene · je Schild (6) vom Stand + Rahmen: Schriftseite zum Auge, erster Treffer = Schild-UV, Leuchtkarte mit Schrift', 'alle',
+        fehl.length || ohneSchrift.length || !inSzene ? [...fehl, ...ohneSchrift.map((x) => x + ' ohne Schrift'), inSzene ? '' : 'Netz nicht in der Szene'].filter(Boolean).join('; ') : `${e.schildFlaechen.map((sf) => sf.text).join('/')} · 12/12 frei`,
+        !fehl.length && !ohneSchrift.length && inSzene);
+      // Gegenprobe: 12-mm-Blech 5 mm vor dem HALT-Schild (wie die Fach-Rückwand vorher)
+      const sf = e.schildFlaechen.find((x) => x.text === 'HALT');
+      const blech = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.012)); blech.name = 'Gegenprobe';
+      blech.position.copy(sf.mitte).addScaledVector(sf.normal, 0.011); blech.lookAt(blech.position.clone().add(sf.normal)); blech.updateMatrixWorld();
+      const gegen = pruefeSchilder([blech]).filter((x) => x.includes('HALT')).length;
+      zeile('Gegenprobe: Blech vor dem HALT-Schild', 'verdeckt', gegen ? gegen + '× erkannt' : 'NICHT erkannt', gegen > 0);
+    }
     const weg = e.schilder.clone().translate(new THREE.Vector3(0, -0.5, 0));
     zeile('Gegenprobe: Schilder 0,5 m tiefer (auf der Platte)', 'außerhalb', imFeld(f, rechts, ecken8(weg)) ? 'drin' : 'außerhalb', !imFeld(f, rechts, ecken8(weg)));
     // Sicht Stand / Rahmen-Auge → Tafel + Lage (je 21 × 11) + Regler: kein Strahl darf zuerst den Hebel treffen
