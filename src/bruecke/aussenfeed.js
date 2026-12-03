@@ -20,8 +20,11 @@ export function erstelleAussenfeed({ bild, gefecht, mesh, takt = 15 }) {
   // R35: Fokus-Ersatz der Action-Kamera (regie.unschaerfe) — WARUM kleines Ziel statt Weichzeichner-Shader: ein Render-Durchgang
   // in 1/4 Auflösung, vergrößert gefiltert, sieht wie „Fokus verloren“ aus und kostet weniger als das scharfe Bild
   const zielWeich = new THREE.WebGLRenderTarget(AUFL.b / 4, AUFL.h / 4, { type: THREE.HalfFloatType });
+  // R36 (Nutzer: „heranzoomen und fokussieren“): Scharfziehen braucht Zwischenstufen → ½-Auflösung als mittlere Stufe
+  const zielHalb = new THREE.WebGLRenderTarget(AUFL.b / 2, AUFL.h / 2, { type: THREE.HalfFloatType });
+  const STUFEN = [ziel, zielHalb, zielWeich];
   const regieLage = { hz: takt }; // fest — kein neues Objekt je Aufruf
-  let weich = false;
+  let stufe = 0; // 0 scharf · 1 halb · 2 weich
   const kam = new THREE.PerspectiveCamera(BEGLEIT.fov, AUFL.b / AUFL.h, 2, 20000);
   let laenge = 255;
   for (const k of gefecht.daten?.kugeln ?? []) laenge = Math.max(laenge, Math.abs(k.z) * 2 + k.r);
@@ -83,15 +86,17 @@ export function erstelleAussenfeed({ bild, gefecht, mesh, takt = 15 }) {
     let k = kam;
     if (regie) { regie.aktualisiere(schritt, regieLage); k = regie.kamera; } else begleiten(schritt);
     tmp.copy(k.position); // Testhilfe-Wert (letzte Kameralage)
-    // R35: Fokus sucht → weiches Bild (Hysterese 0,45/0,3, damit es nicht je Bild umspringt)
-    const u = regie?.unschaerfe ?? 0, sollWeich = weich ? u > 0.3 : u > 0.45;
-    if (sollWeich !== weich) { weich = sollWeich; mesh.material.map = weich ? zielWeich.texture : ziel.texture; mesh.material.needsUpdate = true; }
+    // R35/R36: Fokus → drei Stufen (scharf / ½ / ¼ Auflösung), Hysterese ±0,05 um die Grenzen 0,15 und 0,45, damit es nicht je Bild springt
+    const u = regie?.unschaerfe ?? 0;
+    let soll = stufe;
+    if (u > 0.5) soll = 2; else if (u > 0.2) soll = Math.max(1, stufe === 2 && u > 0.4 ? 2 : 1); else if (u < 0.1) soll = 0; else if (stufe === 2) soll = 1;
+    if (soll !== stufe) { stufe = soll; mesh.material.map = STUFEN[stufe].texture; mesh.material.needsUpdate = true; }
     const r = bild.renderer, alt = r.getRenderTarget();
-    r.setRenderTarget(weich ? zielWeich : ziel); r.render(bild.scene, k); r.setRenderTarget(alt);
+    r.setRenderTarget(STUFEN[stufe]); r.render(bild.scene, k); r.setRenderTarget(alt);
   }
   function setze(neu) {
     an = !!neu;
-    mesh.material.map = an ? (weich ? zielWeich.texture : ziel.texture) : schwarz; mesh.material.needsUpdate = true;
+    mesh.material.map = an ? STUFEN[stufe].texture : schwarz; mesh.material.needsUpdate = true;
     zeichneHud(0);
   }
   return {

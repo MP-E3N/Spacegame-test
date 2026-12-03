@@ -93,7 +93,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       g.lineWidth = gr % 30 === 0 ? 4 : 2;
       g.beginPath(); g.moveTo(m + dx * innen, m + dy * innen); g.lineTo(m + dx * (innen + l), m + dy * (innen + l)); g.stroke();
       if (gr % 30 === 0) {
-        const rt = innen + 58;
+        const rt = innen + 52; // R36: +58 schnitt 000/090/180/270 am Leinwandrand ~7 px ab
         g.save(); g.translate(m + dx * rt, m + dy * rt); g.rotate(p + Math.PI); // Schrift-Oberkante zeigt nach außen
         g.fillText(String(gr).padStart(3, '0'), 0, 0); g.restore();
       }
@@ -101,10 +101,10 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * R * 1.16, 2 * R * 1.16).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.5, 1.5, 1.5), transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
-    // R35 (Nutzer: „der Schalter für die Action-Cam wird vom Hologramm teilweise verdeckt“; Setbauer gemessen: der Ring
-    // schwebte auf Holo-Höhe über dem Kapitänspult — Schalter + 64 % des Kapitänsschirms darunter): Ring liegt jetzt 3 mm über
-    // dem Tischglas, wie eine Gravur. WARUM nicht kleiner: die Zahlen gehören an den Tischrand; das Pult verdeckt sie jetzt natürlich.
-    mesh.position.y = Number.isFinite(tisch.platte) ? tisch.platte + 0.003 - tisch.mitte.y : -0.004; gruppe.add(mesh);
+    // R36 (Nutzer: „die Gradzahlen sind nicht mehr sichtbar, mach es wie davor“): zurück auf Holo-Höhe. R35 lag der Ring auf
+    // platte + 3 mm — das ist IM Tischrand-Drehkörper (y 0,84–1,00), darum unsichtbar. Den Schalter (R35-Grund) gibt jetzt die
+    // Kapitänskonsole frei: Setbauer rückt sie 0,33 m nach außen, ganz außerhalb des Ring-Außenrads 1,856 (E-R36-1).
+    mesh.position.y = -0.004; gruppe.add(mesh);
     return mesh;
   })();
   const randMat = linienMat(0x5ae088, 0.9);

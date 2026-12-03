@@ -314,6 +314,15 @@ function darstellen(dt, alpha) {
   zeigeHud(sim.z, lokaleGeschwindigkeit(sim.z, vl), welt.werte);
 }
 
+// R36 (Nutzer: „aus dem herausgezoomten Bild heranzoomen und fokussieren“): Fokus der Kino-Regie als CSS-Unschärfe auf der
+// Leinwand. WARUM in 0,5-px-Stufen und sonst filter none: ein dauerhafter Filter kostet auch bei 0 px Leistung (Flugsystem R36)
+let kinoBlurPx = 0;
+function setzeKinoUnschaerfe(u) {
+  const px = u > 0.05 ? Math.round(u * 10) / 2 : 0; // u 1 → 5 px
+  if (px === kinoBlurPx) return;
+  kinoBlurPx = px; bild.renderer.domElement.style.filter = px ? 'blur(' + px + 'px)' : 'none';
+}
+
 function frame(jetzt) {
   const dt = Math.min(0.1, (jetzt - zuletzt) / 1000);
   if (jetzt > zuletzt) messeFps(Math.min(1, (jetzt - zuletzt) / 1000)); // R35: echte Bildzeit (ungedeckelt bis 1 s)
@@ -362,8 +371,10 @@ function frame(jetzt) {
     // WARUM darstellen trotzdem: Flak-Effekte und Turm-Modelle laufen weiter, sonst platzt beim Hinausgehen alles auf einmal
     bruecke.aktualisiere(dt, zeit);
     bruecke.zeichne();
+    setzeKinoUnschaerfe(0);
   } else {
     kamera.update(dt, lagePos, lageRot, e, rest / SCHRITT); // R35: alpha für die Kino-Regie (Gegner ruckeln sonst im Tele)
+    setzeKinoUnschaerfe(kamera.modus() === 'kino' ? kino.unschaerfe ?? 0 : 0);
     staub.aktualisiere(bild.camera.position, sim.z.vel);
     bild.zeichnen();
   }
@@ -385,8 +396,8 @@ window.spiel = {
   bilder(n = 60, befehl = {}) {
     flakBedienen();
     for (let i = 0; i < n; i++) { simSchritt({ ...befehl, ...(this.befehlErsatz ?? {}) }); zeit += SCHRITT; darstellen(SCHRITT, 1); kamera.update(SCHRITT, lagePos, lageRot, null, 1); }
-    if (bruecke.aktiv) { bruecke.aktualisiere(SCHRITT * n, zeit); bruecke.zeichne(); }
-    else { staub.aktualisiere(bild.camera.position, sim.z.vel); bild.zeichnen(); }
+    if (bruecke.aktiv) { bruecke.aktualisiere(SCHRITT * n, zeit); bruecke.zeichne(); setzeKinoUnschaerfe(0); }
+    else { setzeKinoUnschaerfe(kamera.modus() === 'kino' ? kino.unschaerfe ?? 0 : 0); staub.aktualisiere(bild.camera.position, sim.z.vel); bild.zeichnen(); }
     gefechtHud(SCHRITT * n); cic.aktualisiere(SCHRITT * n);
     return { ...gefecht.zaehler, hp: Math.round(sim.z.hp), welle: angreifer.welle.nr, ...grafik.zaehler };
   },
