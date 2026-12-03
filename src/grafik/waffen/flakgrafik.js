@@ -1,6 +1,6 @@
 // ZWECK: Darstellung der Flak-Batterie: 6 Turmmodelle (Rohre drehen interpoliert, Rückstoß), Leuchtspur, Mündungsblitz,
 //        Detonationskern, Rauchwolken (Fake-Licht), große Explosion bei Drohnen-Abschuss.
-// LIEFERT: erstelleFlakGrafik(scene, camera, { turmModelle }?) → { nachSchritt(flak), aktualisiere(flak, alpha, dt, zeit, lage?), explosion(pos, groesse),
+// LIEFERT: erstelleFlakGrafik(scene, camera, { turmModelle }?) → { nachSchritt(flak), aktualisiere(flak, alpha, dt, zeit, lage?), explosion(pos, groesse), puff(pos, groesse) (R36),
 //          regler, zaehler: { spuren, gluehen, wolken, belegt, ueberschrieben, fuellVerworfen, fuellGesetzt }, gruppe, maxWolken }
 //          SPUR_IMMER_STANDARD (Export, R14: an) · GRAFIK_REGLER (Export): Tabelle { name: { min, max, standard, schritt, text } } — die Seite baut daraus das Reglerfeld
 //          und schreibt Werte in grafik.regler (R11). Standardwerte = R10-Look (bitgleich: gleiche Grafik-Zufallsfolge).
@@ -500,5 +500,15 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     for (const a of rauchListe) a.needsUpdate = true;
   }
 
-  return { nachSchritt, aktualisiere, explosion, regler, zaehler, gruppe, maxWolken: MAX_RAUCH };
+  // ---------- R36: Flak-Puff der Nahabwehr (Explosion auf der Blasen-Oberfläche) ----------
+  const rndP = zufall(7331); // WARUM eigener Zufall: Puffs dürfen die Folge der Flak-Effekte nicht verschieben
+  /** Kleine Flak-Explosion (Kern + Wolke) an pos (WELT), groesse ~1 = NB-PDC-Stoß. Nimmt die gemeinsamen Vorräte und das
+   *  Kern-Budget (art 1), Größe/Helligkeit folgen den Reglern. Kein Ersatz für explosion() (Abschuss). */
+  function puff(pos, groesse = 1) {
+    const g = groesse, hell = rw('explosionHell'), deck = rw('rauchDeckkraft');
+    neuesGluehen(pos.x, pos.y, pos.z, 6 * g * (0.8 + 0.2 * hell), 0.14 * rw('explosionDauer'), hell * 0.8, 1);
+    setzeWolke(freierPlatz(W, MAX_RAUCH), rndP, pos.x, pos.y, pos.z, 1.5 * g, 24 * g * rw('rauchGroesse'), 3.5 * rw('lebenFaktor'), 0, 0, 0, 0.8, deck * 0.8, 0, true);
+  }
+
+  return { nachSchritt, aktualisiere, explosion, puff, regler, zaehler, gruppe, maxWolken: MAX_RAUCH };
 }
