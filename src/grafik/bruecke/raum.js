@@ -25,12 +25,14 @@
 //          stelle(i, ax, az) } · sirenen { mesh, zentren, gehaeuse (Box3, in verdecker), licht, an, phase } }
 //          R34 (E-R34-4/5/6): posten.<id>.oben = { name: Mesh } (Plane, MeshBasicMaterial, Karte setzt die Projektleitung):
 //          navigator { route, voraus } (je 0,90 × 0,30 = 3:1, im Aufsatz über dem Schirmfeld), waffen { status (0,54 ×
-//          0,18 = 3:1), kamera (0,64 × 0,36 = 16:9, Schwenkarm links außen, unter der Haube) }, technik { reaktor (0,54 ×
+//          0,18 = 3:1), kamera (R35: 0,80 × 0,45 = 16:9, fester Schirm links im Schirmfeld: Kamera | Tafel | Lage) }, technik { reaktor (0,54 ×
 //          0,18 = 3:1) }, kapitaen {} · posten.<id>.bedien = { name: { setze(w) → w, wert, art 'hebel'|'schieber'|'kipp',
 //          min, max, rasten (Werte | null), mitte, achse (Welt, Griff min → max), weg (m), treffer (Box3 Welt, ganzer Weg
 //          + 2 cm), griff(ziel) } }: navigator.schub (−0,25 … 1, Rasten = FAHRTSTUFEN), waffen.reichweite (1000 … 6000 m),
 //          technik.antrieb/waffen/reparatur (0 … 1), kapitaen.feed (Kipp 0/1); Einrasten/Ziehen macht die Projektleitung ·
-//          posten.<id>.schirmfeld umfasst Aufsatz (+ Waffen-Kamera); posten.<id>.blick = Feld OHNE Kamera ·
+//          posten.<id>.schirmfeld umfasst Aufsatz (+ Waffen-Kamera); posten.<id>.blick = Feldmitte (R35 mit Kamera) ·
+//          R35: navigator.schirm 0,45 × 0,56 (rechte Hälfte), navigator.bedien.schub senkrecht im Fach links daneben
+//          (achse = oben in der Schirmebene, + el.schilder Box3), waffen-Pult 2,75 m (PULT_BREITE), Stand −0,2 | 0,7 ·
 //          aussenSchirm { mesh, mitte, normal, breite, hoehe } (rechts, 3,0 m 16:9, in verdecker + Dimmen) · griffe
 //          (InstancedMesh aller Griffe)
 //          · BRUECKEN_VARIANTEN [{ id, name }] · RAUM (Maße A) · PROJ_A · AUSSEN_A · TISCH · RING · ALARM · ALARMSTUFEN ·
@@ -71,7 +73,7 @@ import {
 } from './bausteine.js';
 import { erstelleRaumB } from './raum_b.js';
 
-export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR, PENDEL, SIRENE, AUFSATZ, AUSSEN } from './bausteine.js';
+export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR, PENDEL, SIRENE, AUFSATZ, AUSSEN, PULT_BREITE } from './bausteine.js';
 export const RAUM = { hx: 6, hz: 5, decke: 4.8, auge: 1.7, spanten: [-3.7, -1.25, 1.2, 3.65], traeger: [-3.7, -1.25, 1.2] };
 /** R30 Schadens-Projektion in A: Flächenmitte (Raum), Breite (m), Projektor-Linse vor/über/seitlich (baueProjektion).
  *  WARUM Bug-Backbord-Ecke über der Waffenstation: vom Kapitän 27°–57° links der Mitte, die Übersicht reicht bis 22° →
@@ -279,7 +281,9 @@ function erstelleRaumA({ renderer, zufall }) {
   kap.huelle.union(weltBox(mal(kap.kapFlM(0), M(0.345, 0, 0, Math.PI / 2)), -0.04, 0.04, 0, 0.11, -0.06, 0.08)); // R34 Feed-Schalter + Klappe
   // Verdecker: grob, eher zu groß als zu klein (WARUM: eine Tafel darf lieber kurz fehlen als durch ein Pult scheinen).
   // Die Hüllen der Pulte stehen als dieselben Objekte darin → eigene Hülle per Identität überspringen.
-  const verdecker = [nav.huelle, waf.huelle, tec.huelle, kap.huelle, ...tischVerdecker(TZ)];
+  // R35: + Navigator-Wangen — WARUM: die halbe Tafel sitzt jetzt dicht an der Wange; schräg von der Seite verdeckt die
+  // eigene Wange sie, die eigene Pult-Hülle zählt für die Tafel aber nicht (Durchscheinen). Navigator steht achsparallel → Box exakt.
+  const verdecker = [nav.huelle, waf.huelle, tec.huelle, kap.huelle, ...nav.wangen, ...tischVerdecker(TZ)];
   for (const z of RAUM.spanten) for (const s of [1, -1]) verdecker.push(weltBox(M(s * (HX - 0.15), 0, z), -0.16, 0.16, 0, DECKE, -0.16, 0.16));
   for (const x of [-5.0, -3.1, 3.1, 5.0]) verdecker.push(new THREE.Box3(V(x - 0.09, 0, HZ - 0.18), V(x + 0.09, DECKE, HZ)));
   for (const x of [-4.4, -2.2, 2.2, 4.4]) verdecker.push(new THREE.Box3(V(x - 0.09, 0, -HZ), V(x + 0.09, DECKE, -HZ + 0.18)));

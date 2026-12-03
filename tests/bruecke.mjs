@@ -35,6 +35,9 @@
 //      S1 posten.*.bedien (Form, ganzer Weg ohne Anstoßen, Klemmen, keine neuen Objekte), Übersicht im 21 × 11-Raster frei
 //      (Gegenprobe R33e-Monitore), Bedien-Bildausschnitt aus schirmfeld, Außen-Schirm (Form, lesbar, verdeckt nichts,
 //      Gehäuse frei, dimmt mit); Pendel-Sicht auch auf den Außen-Schirm.
+//   R35 (E-R35-4/5): 17) Waffen-Kamera fest im Feld (Reihe, Ebene, Feld, Pult-Ecken ≥ 0,1 m frei, Haube), Navigator
+//      halbe Tafel + Schubhebel im Fach (5 Stellungen im Feld/Rahmen, Strahlen Stand/Rahmen → Tafel/Lage/Regler 0 am Hebel),
+//      Kapitänsschirm + Schalter über dem Gradring (platte + 3 mm), Q-Ansicht Schild/Griff frei.
 //   Jede Gegenprobe füttert die Prüfung mit absichtlich falschen Daten und MUSS anschlagen.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“ je Variante; Exit-Code 1 bei FEHLER.
 //   `node tests/bruecke.mjs` = Vergleich + beide Varianten (je ein Kindprozess) · `node tests/bruecke.mjs b` = nur B ·
@@ -434,7 +437,8 @@ for (const p of POSTEN) {
 }
 zeile('Pultschirme: Normale·Blick ≥ 0,7, Bild oben = oben, Sichtlinie frei', 'alle', schirmText.join(' · '), !schirmFehler.length);
 const hauptGr = STATIONEN.map((s) => { const g = B.posten[s].schirm.geometry.parameters; return `${g.width.toFixed(2)}×${g.height.toFixed(2)}`; });
-zeile('Hauptschirm je Station (R24: 0,90×0,50)', '≥ 0,8 × 0,5 m', hauptGr.join(' / '), STATIONEN.every((s) => { const g = B.posten[s].schirm.geometry.parameters; return g.width >= 0.8 && g.height >= 0.5; }));
+// R35 (Nutzer: „Bildschirm halbieren“): Navigator-Tafel 0,45 breit, daneben der Schubhebel im Fach
+zeile('Hauptschirm je Station (R24: 0,90×0,50 · R35 Navigator halbiert)', 'Navigator ≥ 0,45 × 0,5 · sonst ≥ 0,8 × 0,5 m', hauptGr.join(' / '), STATIONEN.every((s) => { const g = B.posten[s].schirm.geometry.parameters; return g.width >= (s === 'navigator' ? 0.45 : 0.8) && g.height >= 0.5; }));
 const blickFehler = POSTEN.filter((p) => { const d = B.posten[p].blick.distanceTo(B.posten[p].stand); return !(d > 0.4 && d < 3.5); });
 zeile('blick 0,4–3,5 m vor stand', 'alle', blickFehler.length ? blickFehler.join(', ') : 'alle', !blickFehler.length);
 
@@ -489,16 +493,16 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     const r = new THREE.Vector3(1, 0, 0).transformDirection(H.matrixWorld);
     const mH = H.getWorldPosition(new THREE.Vector3()), mS = S.getWorldPosition(new THREE.Vector3()), f = P.schirmfeld;
     const abstand = Math.abs(r.dot(mS.clone().sub(mH))), luecke = abstand - (g.width + gh.width) / 2 - 0.06;
-    // R34: gemessen ab der Pultachse (Stand liegt mittig vor dem Pult) — das Schirmfeld der Waffen ist wegen des
-    // Schwenkarm-Monitors nicht mehr mittig
-    const aussen = Math.max(Math.abs(r.dot(mS.clone().sub(P.stand))) + g.width / 2, Math.abs(r.dot(mH.clone().sub(P.stand))) + gh.width / 2) + 0.03;
+    // R35: gemessen ab der Feldmitte (= Pultmitte: die Schirmreihe liegt mittig im Pult; der Waffen-Stand steht seitlich)
+    // gegen die halbe Pultbreite innen (PULT_BREITE: Waffen 2,75 m für die Geschützkamera im Feld)
+    const aussen = Math.max(Math.abs(r.dot(mS.clone().sub(f.mitte))) + g.width / 2, Math.abs(r.dot(mH.clone().sub(f.mitte))) + gh.width / 2) + 0.03;
     const format = g.width / g.height, okF = p === 'waffen' ? Math.abs(format - 4 / 3) < 0.05 && g.width >= 0.6
       : p === 'navigator' ? Math.abs(format - 2.2) < 0.1 && g.width >= 1.0 : format >= 16 / 9 - 0.01 && format <= 2.01 && g.width >= 0.7;
     const gleich = nH.dot(nS) > 0.9999 && Math.abs(mH.y - mS.y) < 0.001;
     text.push(`${p} ${g.width.toFixed(2)}×${g.height.toFixed(2)} (${format.toFixed(2)}:1) Normale·Blick ${l.zumBediener.toFixed(2)} ${v} · Neigung gleich ${gleich ? 'ja' : 'NEIN'} · Rahmenlücke ${(luecke * 100).toFixed(0)} cm · außen ${aussen.toFixed(3)} m`);
-    if (!okF || !gleich || l.zumBediener < 0.7 || !l.obenOk || v !== 'frei' || luecke < 0.02 || aussen > 1.1) fehl.push(p);
+    if (!okF || !gleich || l.zumBediener < 0.7 || !l.obenOk || v !== 'frei' || luecke < 0.02 || aussen > M.PULT_BREITE[p] / 2) fehl.push(p);
   }
-  zeile('Lageschirme: Format, gleiche Neigung/Höhe wie Haupt, Sicht frei, Rahmen nicht über den Wangen (≤ 1,10)', 'Navigator 2,2:1 ≥ 1,0 · Waffen 4:3 ≥ 0,6 · Technik 16:9–2:1 ≥ 0,7', text.join(' | '), !fehl.length);
+  zeile('Lageschirme: Format, gleiche Neigung/Höhe wie Haupt, Sicht frei, Rahmen nicht über den Wangen (≤ halbe PULT_BREITE)', 'Navigator 2,2:1 ≥ 1,0 · Waffen 4:3 ≥ 0,6 · Technik 16:9–2:1 ≥ 0,7', text.join(' | '), !fehl.length);
   // Bildanteil beider Schirme (mit Rahmen): vom Stand und gebeugt (Abstand wie tafeln.rahmen: 88 % × 86 % füllen)
   const kam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 50);
   const ecken = (m, w, h) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => new THREE.Vector3(a * (w / 2 + 0.03), b * (h / 2 + 0.03), 0).applyMatrix4(m.matrixWorld));
@@ -1318,6 +1322,120 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
   B.stromausfall(0.8); schritt(20); const cAus = ASm.material.color.r, hAus = B.schirmHell; schritt(200);
   const dimmOk = Math.abs(cAus - c0 * hAus) < 1e-4 && hAus < 0.5 && Math.abs(ASm.material.color.r - c0) < 1e-9;
   zeile('R34: Außen-Schirm dimmt im Stromausfall mit und kehrt genau zurück', 'Farbe × schirmHell · danach 1', `${c0} → ${cAus.toFixed(3)} (hell ${hAus.toFixed(2)}) → ${ASm.material.color.r}`, dimmOk);
+}
+
+// ---------------- 17) R35 (E-R35-4/5): Waffen-Kamera im Feld, Navigator-Fach + Schubhebel, Kapitänsschalter ----------------
+{
+  const BS = await import('../src/grafik/bruecke/bausteine.js');
+  const tv = Math.tan(35 * Math.PI / 180), th = tv * 16 / 9;
+  const kam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 50);
+  const rahmenAuge = (f) => f.mitte.clone().addScaledVector(f.normal, Math.max((f.breite / 2 / 0.88) / th, (f.hoehe / 2 / 0.86) / tv));
+  const ecken8 = (b) => [...Array(8).keys()].map((k) => new THREE.Vector3(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z));
+  const eckenR = (m, rand = 0) => { const g = m.geometry.parameters; return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new THREE.Vector3(a * (g.width / 2 + rand), b * (g.height / 2 + rand), 0).applyMatrix4(m.matrixWorld)); };
+  /** Lage eines Punkts in der Feldebene (u quer, s hoch ab Feldmitte); rechts = x-Achse eines Schirms im Feld. */
+  const feldLage = (f, rechts, p) => { const d = p.clone().sub(f.mitte), o = new THREE.Vector3().crossVectors(f.normal, rechts).normalize(); return { u: d.dot(rechts), s: d.dot(o) }; };
+  const imFeld = (f, rechts, pts) => pts.every((p) => { const l = feldLage(f, rechts, p); return Math.abs(l.u) <= f.breite / 2 + 1e-6 && Math.abs(l.s) <= f.hoehe / 2 + 1e-6; });
+  const ndcMax = (auge, ziel, pts) => { kam.position.copy(auge); kam.lookAt(ziel); kam.updateMatrixWorld(); kam.updateProjectionMatrix(); return Math.max(...pts.map((q) => { const n = q.clone().project(kam); return Math.max(Math.abs(n.x), Math.abs(n.y)); })); };
+
+  // ---- Waffen: Geschützkamera als fester Schirm im Feld (Kamera | Tafel | Lage), Pult nur zum Heck verbreitert ----
+  {
+    const P = B.posten.waffen, f = P.schirmfeld, km = P.oben.kamera, g = km.geometry.parameters;
+    const rechts = new THREE.Vector3(1, 0, 0).transformDirection(P.schirm.matrixWorld);
+    const nK = new THREE.Vector3(0, 0, 1).transformDirection(km.matrixWorld);
+    const u = (m) => feldLage(f, rechts, m.getWorldPosition(new THREE.Vector3())).u;
+    const reihe = u(km) < u(P.schirm) && u(P.schirm) < u(P.lage);
+    const drin = imFeld(f, rechts, [P.schirm, P.lage, km].flatMap((m) => eckenR(m, 0.03)));
+    // Pult-Ecken hinten (Welt) → Abstand zu fremden Hindernissen (Galerie in B, Spinde in A …); eigene Streifen ausgenommen
+    const basis = BS.hufeisenM(-BS.HUFEISEN.seite, L.mitte.z);
+    const pultEcken = (breite) => { const v = (BS.HUFEISEN.breite - breite) / 2, hb = breite / 2 + 0.07; return [[-hb, -1.08], [hb, -1.08], [-hb, 0.02], [hb, 0.02]].map(([x, z]) => new THREE.Vector3(v + x, 0, z).applyMatrix4(basis)); };
+    const eigen = (h) => P.huelle.containsPoint(new THREE.Vector3((h.minX + h.maxX) / 2, 0.5, (h.minZ + h.maxZ) / 2));
+    const abstand = (pts, extra = []) => Math.min(...[...H, ...extra].filter((h) => !eigen(h)).flatMap((h) => pts.map((p) => Math.hypot(Math.max(h.minX - p.x, 0, p.x - h.maxX), Math.max(h.minZ - p.z, 0, p.z - h.maxZ)))));
+    const ecken = pultEcken(M.PULT_BREITE.waffen), frei = abstand(ecken);
+    // Gegenprobe: 20-cm-Klotz, 5 cm außen neben der hinteren Heck-Ecke, MUSS auffallen
+    const aussen = ecken[0].clone().sub(ecken[1]).normalize(), c = ecken[0].clone().addScaledVector(aussen, 0.15);
+    const gegen = abstand(ecken, [{ minX: c.x - 0.1, maxX: c.x + 0.1, minZ: c.z - 0.1, maxZ: c.z + 0.1 }]);
+    const haube = P.huelle.max.y;
+    const ok = Math.abs(g.width - 0.8) < 1e-6 && Math.abs(g.width / g.height - 16 / 9) < 0.01 && nK.dot(f.normal) > 0.9999 && reihe && drin && frei >= 0.1 && haube <= 1.861 && km.name === 'oben:kamera';
+    zeile('R35: Waffen-Kamera fest im Feld (0,80 × 0,45, Ebene = Feld, Kamera | Tafel | Lage, ganz im schirmfeld) · Pult-Ecken ≥ 0,1 m frei · Haube ≤ 1,86 m', 'alle',
+      `${g.width.toFixed(2)}×${g.height.toFixed(2)} · n·Feld ${nK.dot(f.normal).toFixed(4)} · Reihe ${reihe ? 'ok' : 'FALSCH'} · im Feld ${drin ? 'ja' : 'NEIN'} · Feld ${f.breite.toFixed(2)} m · Ecken frei ${frei.toFixed(2)} m · Haube ${haube.toFixed(2)} m · Mitte ${f2(km.getWorldPosition(new THREE.Vector3()))}`, ok);
+    zeile('Gegenprobe: Klotz 5 cm neben der hinteren Heck-Ecke', '< 0,1 m', gegen.toFixed(2), gegen < 0.1);
+  }
+
+  // ---- Navigator: halbe Tafel + Schubhebel im Fach (oben = mehr Schub), über 5 Stellungen im Feld, verdeckt nichts ----
+  {
+    const P = B.posten.navigator, f = P.schirmfeld, T = P.schirm, g = T.geometry.parameters, e = P.bedien.schub, IM = B.griffe;
+    const rechts = new THREE.Vector3(1, 0, 0).transformDirection(T.matrixWorld), oben = new THREE.Vector3(0, 1, 0).transformDirection(T.matrixWorld);
+    const start = e.wert, aR = rahmenAuge(f), fText = [], fehl = [];
+    let ndc = 0;
+    for (const w of e.rasten) {
+      e.setze(w);
+      const pts = [e.griff(new THREE.Vector3()), ...ecken8(e.schilder)];
+      if (!imFeld(f, rechts, pts)) fehl.push('Stellung ' + w + ' außerhalb des Felds');
+      ndc = Math.max(ndc, ndcMax(aR, f.mitte, pts));
+    }
+    if (!imFeld(f, rechts, ecken8(e.treffer))) fehl.push('treffer außerhalb des Felds');
+    if (ndc > 0.98) fehl.push('Rahmen-Ansicht NDC ' + ndc.toFixed(2));
+    if (e.achse.dot(oben) < 0.99) fehl.push('achse nicht „oben“');
+    e.setze(start);
+    const schildH = e.schilder.max.y - e.schilder.min.y;
+    zeile('R35: Navigator-Tafel 0,45 × 0,56 · Schubhebel + Schilder über 5 Stellungen ganz im Feld und in der Rahmen-Ansicht · achse = oben in der Schirmebene', 'alle · NDC ≤ 0,98',
+      fehl.length ? fehl.join('; ') : `Tafel ${g.width.toFixed(2)}×${g.height.toFixed(2)} Mitte ${f2(T.getWorldPosition(new THREE.Vector3()))} · Weg ${(e.weg * 100).toFixed(0)} cm · achse·oben ${e.achse.dot(oben).toFixed(3)} · NDC ${ndc.toFixed(2)} · Schilderfeld ${(schildH * 100).toFixed(1)} cm hoch`,
+      !fehl.length && Math.abs(g.width - 0.45) < 1e-6 && e.weg >= 0.3 && e.weg <= 0.36);
+    const weg = e.schilder.clone().translate(new THREE.Vector3(0, -0.5, 0));
+    zeile('Gegenprobe: Schilder 0,5 m tiefer (auf der Platte)', 'außerhalb', imFeld(f, rechts, ecken8(weg)) ? 'drin' : 'außerhalb', !imFeld(f, rechts, ecken8(weg)));
+    // Sicht Stand / Rahmen-Auge → Tafel + Lage (je 21 × 11) + Regler: kein Strahl darf zuerst den Hebel treffen
+    const punkte = [];
+    for (const s of [T, P.lage]) for (let i = 0; i <= 20; i++) for (let j = 0; j <= 10; j++) { const q = s.geometry.parameters; punkte.push(new THREE.Vector3((i / 20 - 0.5) * q.width * 0.98, (j / 10 - 0.5) * q.height * 0.98, 0).applyMatrix4(s.matrixWorld)); }
+    for (const r of P.regler) punkte.push(r.mitte.clone());
+    const amHebel = () => {
+      let n = 0;
+      for (const a of [P.stand, aR]) for (const q of punkte) { const r = q.clone().sub(a), d = r.length(); ray.set(a, r.normalize()); ray.near = 0; ray.far = d - 0.005; const t = ray.intersectObjects(ziele, false)[0]; if (t && t.object === IM && e.instanzen.includes(t.instanceId)) n++; }
+      return n;
+    };
+    let treffer = 0;
+    for (const w of e.rasten) { e.setze(w); treffer += amHebel(); }
+    e.setze(start);
+    zeile('R35: Sicht Stand + Rahmen-Auge → Tafel/Lage (je 21 × 11) + Regler bei 5 Hebelstellungen: Strahlen am Hebel', '0', `${treffer} von ${punkte.length * 2 * e.rasten.length}`, treffer === 0);
+    { // Gegenprobe: Hebel-Instanzen vor die Tafelmitte gerückt
+      const mI = new THREE.Matrix4(), v = new THREE.Matrix4().makeTranslation(T.getWorldPosition(new THREE.Vector3()).addScaledVector(f.normal, 0.1).sub(e.griff(new THREE.Vector3())));
+      const alt = e.instanzen.map((i) => { IM.getMatrixAt(i, mI); const k = mI.clone(); IM.setMatrixAt(i, mI.premultiply(v)); return k; });
+      const kugel = IM.boundingSphere; IM.boundingSphere = null; IM.computeBoundingSphere();
+      const n = amHebel();
+      e.instanzen.forEach((i, k) => IM.setMatrixAt(i, alt[k])); IM.boundingSphere = kugel;
+      zeile('Gegenprobe: Hebel vor die Tafelmitte gerückt', '> 0', n, n > 0);
+    }
+  }
+
+  // ---- Kapitän: Schalter AUSSEN + Kapitänsschirm über dem Gradring (PL R35: Ring auf platte + 3 mm) · Q-Ansicht frei ----
+  {
+    const P = B.posten.kapitaen, e = P.bedien.feed, S = P.schirm, TM = L.mitte;
+    const unterRing = (yRing) => {
+      const pts = [...ecken8(e.treffer), ...ecken8(e.schilder)];
+      const q = S.geometry.parameters;
+      for (let i = 0; i <= 20; i++) for (let j = 0; j <= 10; j++) pts.push(new THREE.Vector3((i / 20 - 0.5) * q.width, (j / 10 - 0.5) * q.height, 0).applyMatrix4(S.matrixWorld));
+      return { n: pts.filter((p) => p.y < yRing && Math.hypot(p.x - TM.x, p.z - TM.z) < 1.87).length, von: pts.length };
+    };
+    const jetzt = unterRing(L.platte + 0.003), alt = unterRing(L.platte + 0.156);
+    zeile('R35: Kapitänsschirm (21 × 11) + Schalter/Schild AUSSEN unter der Gradring-Ebene (platte + 3 mm, r < 1,87 m)', '0', `${jetzt.n} von ${jetzt.von}`, jetzt.n === 0);
+    zeile('Gegenprobe: Ring auf alter Höhe (platte + 0,156)', '> 100', `${alt.n} von ${alt.von}`, alt.n > 100);
+    // Q-Ansicht (Rahmen-Auge des Kapitäns-Schirmfelds): Schild (5 Punkte längs) + Griff in beiden Stellungen ohne Fremdkörper
+    const aQ = rahmenAuge(P.schirmfeld), mS = e.schilder.getCenter(new THREE.Vector3()), dx = (e.schilder.max.x - e.schilder.min.x) / 2;
+    const ziel = [-0.8, -0.4, 0, 0.4, 0.8].map((k) => [mS.clone().add(new THREE.Vector3(k * dx, 0, 0)), B.netze.bedien]);
+    const start = e.wert;
+    const pruefe = () => {
+      const zu = [];
+      for (const [p, o] of ziel) { const s = sichtAuf(aQ, p, o); if (s !== 'frei') zu.push('Schild ' + s); }
+      for (const w of [0, 1]) { e.setze(w); const s = sichtAuf(aQ, e.griff(new THREE.Vector3()), B.griffe); if (s !== 'frei') zu.push('Griff ' + w + ' ' + s); }
+      e.setze(start);
+      return zu;
+    };
+    const zu = pruefe();
+    zeile('R35: Q-Ansicht — Schild AUSSEN (5 Punkte) + Schaltergriff (an/aus) frei, nichts davor (Befund PL: rote Klappe)', '0', zu.length ? zu.join(', ') : '0 von 7', !zu.length);
+    const kiste = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.004)); kiste.name = 'Gegenprobe';
+    kiste.position.copy(aQ).lerp(mS, 0.97); kiste.lookAt(aQ); kiste.updateMatrixWorld(); ziele.push(kiste);
+    const zuG = pruefe(); ziele.pop();
+    zeile('Gegenprobe: Klappen-großes Blech 3 % vor dem Schild', 'verdeckt', zuG.length ? zuG.length + ' verdeckt' : 'NICHT erkannt', zuG.length > 0);
+  }
 }
 
 // ---------------- Ausgabe ----------------
