@@ -2,7 +2,7 @@
 //        Schalttafeln mit Lampen, Röhrenschirm-Attrappen, Gitter der Lagetisch-Platte, Warnstreifen, Platzhalter-Bild
 //        für die Bedienschirme.
 // LIEFERT: brueckenTexturen() → { wand, wandRelief, boden, bodenRelief, tafel, tafelLeucht, deko, glas, warn,
-//          schirmGruen, schirmBernstein, bedien, schaden } (alles THREE.DataTexture) · KACHEL = { wand, boden, tafel,
+//          schirmGruen, schirmBernstein, bedien, bedienLeucht (R35), schaden } (alles THREE.DataTexture) · KACHEL = { wand, boden, tafel,
 //          warn, bedien } (m je Kachel) · R34: schildUV(text) → { u0, u1, v0, v1, verh } (Schilder-Atlas in bedien) ·
 //          SCHILD_TEXTE
 // REGEL: kein DOM (DataTexture statt Canvas) → der Raum lässt sich in node bauen und zählen (tests/bruecke.mjs).
@@ -258,16 +258,23 @@ function bedienTextur(rnd) {
   // R34: Schilder-Atlas oben im Bild (Zeilen 0 … ~130 = v 0,49 … 1). WARUM dort: die Bedienplatten kacheln nur v 0 … 0,4
   // (0,4 m Tiefe bei 1 m je Kachel) — der Atlas taucht auf keiner Platte auf, braucht aber kein eigenes Material
   // (= kein Draw-Call). Nach dem Rauschen gemalt → Schrift scharf; verbraucht kein rnd (Bild sonst bitgleich).
+  // R35: Leuchtkarte der Schilder (nur die Schriftpunkte hell, sonst schwarz) → emissiveMap des bedien-Materials. WARUM:
+  // die senkrechten Schubhebel-Schilder im Navigator-Fach bekommen kaum Deckenlicht — hinterleuchtet bleiben alle Schilder
+  // lesbar, ohne eigenes Material (= kein Draw-Call); die Platten selbst leuchten nicht (schwarz in der Karte).
+  const l = new Bild(N).fuelle(0, 0, 0);
   for (const [text, r] of schildLage) {
     f.rechteck(r.x, r.y, r.w, r.h, g8(26), g8(28), g8(26));
     let x0 = r.x + SCHILD.rand;
     for (const ch of text) {
       const gl = GLYPHEN[ch];
-      if (gl) for (let j = 0; j < 7; j++) for (let i = 0; i < 5; i++) if (gl[j][i] === '1') f.rechteck(x0 + i * SCHILD.px, r.y + SCHILD.rand + j * SCHILD.px, SCHILD.px, SCHILD.px, g8(214), g8(208), g8(180));
+      if (gl) for (let j = 0; j < 7; j++) for (let i = 0; i < 5; i++) if (gl[j][i] === '1') {
+        f.rechteck(x0 + i * SCHILD.px, r.y + SCHILD.rand + j * SCHILD.px, SCHILD.px, SCHILD.px, g8(214), g8(208), g8(180));
+        l.rechteck(x0 + i * SCHILD.px, r.y + SCHILD.rand + j * SCHILD.px, SCHILD.px, SCHILD.px, g8(214), g8(208), g8(180));
+      }
       x0 += 6 * SCHILD.px;
     }
   }
-  return f.textur();
+  return { bedien: f.textur(), bedienLeucht: l.textur() };
 }
 
 /** R34 Beschriftung der Bedienelemente: 5×7-Pixelschrift, nur die gebrauchten Zeichen (Zeile 0 oben). */
@@ -352,7 +359,7 @@ export function brueckenTexturen() {
   const rnd = zufall(2424);
   return {
     ...wandTexturen(rnd), ...bodenTexturen(rnd), ...tafelTexturen(rnd),
-    deko: dekoTextur(rnd), glas: glasTextur(), warn: warnTextur(rnd), bedien: bedienTextur(rnd), schaden: schadenTextur(),
+    deko: dekoTextur(rnd), glas: glasTextur(), warn: warnTextur(rnd), ...bedienTextur(rnd), schaden: schadenTextur(),
     schirmGruen: schirmPlatzhalter([0.25, 0.9, 0.4]), schirmBernstein: schirmPlatzhalter([1.0, 0.65, 0.18]),
   };
 }

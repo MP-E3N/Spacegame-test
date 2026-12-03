@@ -11,6 +11,8 @@
 //          R34: baueAussenSchirm(W, { mitte, auge }) · AUFSATZ · AUSSEN · Stationen mit aufsatz/tiefer/arm · W.schild,
 //          W.bewegt, W.tastenblock, W.kippreihe, W.schieber, W.schubhebel, W.kippschalter (bewegliche Griffe = EIN
 //          InstancedMesh „bedien:griffe“, Schnittstelle S1) ·
+//          R35: PULT_BREITE · Stationen mit breite/versatz/stand, kamera (fester Schirm im Feld, Schwenkarm entfällt) und
+//          haupt.nutz + Fach (bedien(p, fachM): Rahmen in der Schirmebene) · schubhebel { hoch, quer, schildH } → el.schilder ·
 //          Helfer M, mal, streu
 // REGEL: Raum-Achsen wie Schiff lokal: +Z = Bug, +X = Backbord, +Y oben, Boden y = 0, Augenhöhe 1,7 m.
 //        Variante A (raum.js) und B (raum_b.js) bauen NUR die Hülle (Wände, Decke, Möbel, Lichtorte) selbst; alles,
@@ -28,6 +30,8 @@ import { FAHRTSTUFEN } from '../../netz/stationsbefehle.js';
 export const TISCH = { z: 0.55, platte: 0.965, radius: 1.6, rand: 1.83, hindernis: 1.86 };
 /** Hufeisen: Pultfront in diesem Abstand vor dem Tischrand, Seitenstationen bei ±seite (Grad, 0 = Heck). */
 export const HUFEISEN = { abstand: 1.35, seite: 112, breite: 2.2 };
+/** R35: Pultbreite innen je Station (m) — Waffen breiter für die Geschützkamera im Feld, nur zur Heckseite. */
+export const PULT_BREITE = { navigator: HUFEISEN.breite, waffen: 2.75, technik: HUFEISEN.breite };
 /** Gehbogen des Kapitäns um den Tisch (Augpunkt-Abstand zur Tischmitte; Grenzen in Grad). */
 export const RING = { radius: 2.35, winkel: 160 };
 export const ALARMSTUFEN = ['gruen', 'gelb', 'rot'];
@@ -161,7 +165,8 @@ export function werkstatt() {
     spanten: std({ map: T.wand, bumpMap: T.wandRelief, bumpScale: 0.6, color: 0x8a8e8c, roughness: 0.7, metalness: 0.45 }),
     boden: std({ map: T.boden, bumpMap: T.bodenRelief, bumpScale: 1.5, color: 0xffffff, roughness: 0.55, metalness: 0.6 }),
     pult: std({ map: T.wand, bumpMap: T.wandRelief, bumpScale: 0.5, color: 0x7c8278, roughness: 0.72, metalness: 0.4 }),
-    bedien: std({ map: T.bedien, color: 0xffffff, roughness: 0.7, metalness: 0.35 }),
+    // R35: Schilder hinterleuchtet (emissiveMap = nur Schriftpunkte; 0,45 → Schrift ≈ 0,3 linear, unter der Bloom-Schwelle)
+    bedien: std({ map: T.bedien, emissiveMap: T.bedienLeucht, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.7, metalness: 0.35 }),
     rahmen: std({ color: 0x2c2e30, roughness: 0.42, metalness: 0.8 }),
     rohre: std({ color: 0x6e6a5e, roughness: 0.6, metalness: 0.45 }),
     kabel: std({ color: 0x18191a, roughness: 0.85, metalness: 0.05 }),
@@ -403,27 +408,32 @@ export function werkstatt() {
   };
   /** Schubhebel (Navigator, Nutzer: „Schubregler, der sich bewegt bzw. bedient werden kann“): T-Griff gleitet in einer
    *  Kulisse längs der Platte (+ = vom Bediener weg = mehr Schub); je Fahrtstufe eine Rastkerbe auf der rechten
-   *  Kulissenwange (HALT rot) und ein Schild daneben. stufen = FAHRTSTUFEN ({ name, hebel }). m = Plattenrahmen Mitte. */
-  const schubhebel = (m, { name = 'schub', laenge = 0.26, stufen }) => {
+   *  Kulissenwange (HALT rot) und ein Schild daneben. stufen = FAHRTSTUFEN ({ name, hebel }). m = Plattenrahmen Mitte.
+   *  R35: hoch = Griffhöhe über der Platte, quer = Länge des Quergriffs, schildH = Schildhöhe (m); el.schilder = Box3
+   *  (Welt) aller Schilder (Prüfung „im Feld“). */
+  const schubhebel = (m, { name = 'schub', laenge = 0.26, stufen, hoch = 0.215, quer = 0.15, schildH = 0.017 }) => {
     const min = stufen[0].hebel, max = stufen[stufen.length - 1].hebel, zU = (v) => laenge / 2 - (v - min) / (max - min) * laenge;
+    const schilder = [];
     kasten('rahmen', 0.1, 0.012, laenge + 0.08, mal(m, M(0, 0.006, 0)));                 // Grundplatte
     kasten('kabel', 0.026, 0.003, laenge + 0.03, mal(m, M(0, 0.0135, 0)));                // Schlitz
     for (const s of [1, -1]) kasten('rahmen', 0.012, 0.04, laenge + 0.08, mal(m, M(s * 0.03, 0.032, 0))); // Kulissenwangen
     for (const st of stufen) {
       const z = zU(st.hebel);
       kasten(st.hebel === 0 ? 'griffRot' : 'griffGelb', 0.014, 0.003, 0.006, mal(m, M(0.03, 0.0535, z)));  // Rastkerbe
-      schild(st.name.toUpperCase(), mal(m, M(0.058, 0, z)), 0.017, 'links');
+      schilder.push(schild(st.name.toUpperCase(), mal(m, M(0.058, 0, z)), schildH, 'links'));
     }
-    schild('SCHUB', mal(m, M(-0.058, 0, 0)), 0.017, 'rechts');
+    schilder.push(schild('SCHUB', mal(m, M(-0.058, 0, 0)), schildH, 'rechts'));
     const el = bewegt({
       name, art: 'hebel', min, max, rasten: stufen.map((s) => s.hebel), start: 0, rahmen: mal(m, M(0, 0, laenge / 2)), achse: V(0, 0, -1), weg: laenge,
-      griff: V(0, 0.215, 0), teile: [
-        { m: S(0, 0.0955, 0, 0.02, 0.157, 0.02), farbe: 'metall' },                       // Stange 0,017 … 0,174
-        { m: S(0, 0.19, 0, 0.026, 0.03, 0.026), farbe: 'schwarz' },                       // Hals
-        { m: S(0, 0.215, 0, 0.038, 0.15, 0.038, 0, 0, Math.PI / 2), farbe: 'schwarz' },   // Quergriff (T)
-        { m: S(0, 0.237, 0, 0.024, 0.008, 0.024), farbe: 'gelb' },                        // Rastknopf
+      griff: V(0, hoch, 0), teile: [
+        { m: S(0, (0.017 + hoch - 0.041) / 2, 0, 0.02, hoch - 0.058, 0.02), farbe: 'metall' }, // Stange 0,017 … hoch − 0,041
+        { m: S(0, hoch - 0.025, 0, 0.026, 0.03, 0.026), farbe: 'schwarz' },               // Hals
+        { m: S(0, hoch, 0, 0.038, quer, 0.038, 0, 0, Math.PI / 2), farbe: 'schwarz' },    // Quergriff (T)
+        { m: S(0, hoch + 0.022, 0, 0.024, 0.008, 0.024), farbe: 'gelb' },                 // Rastknopf
       ],
     });
+    el.schilder = new THREE.Box3();
+    for (const g of schilder) { g.computeBoundingBox(); el.schilder.union(g.boundingBox); }
     zahl.kleinteile++;
     return el;
   };
@@ -432,13 +442,16 @@ export function werkstatt() {
     kasten('warn', 0.06, 0.003, 0.09, mal(m, M(0, 0.0015, 0)));
     kasten('rahmen', 0.036, 0.008, 0.036, mal(m, M(0, 0.007, 0)));
     zylinder('metall', 0.009, 0.012, mal(m, M(0, 0.017, 0)), 12);                         // Bund (Oberkante 0,023)
-    kasten('griffRot', 0.05, 0.004, 0.07, mal(m, M(0, 0.03, -0.035, -105 * Math.PI / 180)).multiply(M(0, 0, 0.035))); // Klappe offen
+    // Schutzklappe offen, R35 ganz zurückgeklappt (170°, liegt fast flach hinter dem Scharnier) — WARUM: bei 105° stand sie
+    // senkrecht und lag in der Q-Ansicht als roter Balken schräg über Schalter und Schild (Befund PL)
+    kasten('griffRot', 0.05, 0.004, 0.07, mal(m, M(0, 0.03, -0.035, -170 * Math.PI / 180)).multiply(M(0, 0, 0.035)));
     for (const s of [1, -1]) kasten('rahmen', 0.008, 0.02, 0.012, mal(m, M(s * 0.027, 0.02, -0.035)));                 // Scharnierböcke
-    if (text) schild(text, mal(m, M(0, 0, 0.064)), 0.014);
+    const schildG = text ? schild(text, mal(m, M(0, 0, 0.064)), 0.014) : null;
     const el = bewegt({
       name, art: 'kipp', min: 0, max: 1, rasten: [0, 1], start, rahmen: mal(m, M(0, 0.024, 0)), bahn: 'kipp', winkel: 0.45, griff: V(0, 0.047, 0),
       teile: [{ m: S(0, 0.0235, 0, 0.008, 0.039, 0.008), farbe: 'metall' }, { m: S(0, 0.047, 0, 0.015, 0.01, 0.015), farbe: 'schwarz' }],
     });
+    if (schildG) { schildG.computeBoundingBox(); el.schilder = schildG.boundingBox.clone(); } // R35: Prüfung „Schild frei“
     zahl.kleinteile++;
     return el;
   };
@@ -534,11 +547,18 @@ export function werkstatt() {
    * (R29) = je Drittel des Lageschirms ein großer Drehknopf auf einer Reglerleiste direkt unter dem Lageschirm.
    * R34: aufsatz: { monitore: [{ name, b, h, x, mesh?, karte? }], lampenX? } = Monitor-Reihe über dem Schirmfeld in derselben
    * Ebene, Haube darüber (kopf = Oberkante); tiefer (m) senkt das Schirmfeld (Statuslampen wandern dann in den Aufsatz);
-   * arm: { name, b, h, seite (−1 = Bediener-links), gier (rad) } = Monitor am Schwenkarm außen an der Wange, unter der
-   * Haube, zum Bediener gedreht. Das Schirmfeld umfasst alles (Arm-Monitor in Zentralprojektion vom Rahmen-Auge).
+   * R35: breite (m, innen zwischen den Wangen, Standard HUFEISEN.breite) + versatz (m, Pultmitte quer zur Basis; der Stand
+   * bleibt bei x 0) · kamera: { name, b, h } = fester Schirm im Schirmfeld auf der Seite GEGENÜBER dem Lageschirm
+   * (Reihenfolge Kamera | Haupt | Lage, je SPALT), gleiche Mitte/Neigung · haupt.nutz (m) = der Hauptschirm füllt nur
+   * diesen Teil seines Platzes (außen, vom Lageschirm weg); der Rest heißt fach → bedien bekommt fachM(u, s) (Rahmen in
+   * der Schirmebene: Y = Normale, −Z = oben; u quer ab Fachmitte, s = Höhe ab Schirmmitte). Das Schirmfeld umfasst alles.
+   * stand = [x, z] (m, Basis vor dem Versatz; Standard 0 / 0,6 vor der Front).
+   * (R34-Schwenkarm entfällt in R35: Nutzer „Turmbildschirm integrieren, die Station breiter machen“.)
    */
-  const station = (basis, { haupt, neben, lage, bedien, lampen, regler: reglerNamen, aufsatz = null, tiefer = 0, arm = null }) => {
-    const B = HUFEISEN.breite, cB = Math.cos(FELD_B), tB = Math.tan(FELD_B), AU = AUFSATZ;
+  const station = (basis, { haupt, neben, lage, bedien, lampen, regler: reglerNamen, aufsatz = null, tiefer = 0, breite = HUFEISEN.breite, versatz = 0, kamera = null, stand = [0, 0.6] }) => {
+    const B = breite, cB = Math.cos(FELD_B), tB = Math.tan(FELD_B), AU = AUFSATZ;
+    const basis0 = basis;                                    // Bezug für den Stand (Pultachse vor R35)
+    basis = mal(basis0, M(versatz, 0, 0));                   // Pultkörper-Mitte; alle x unten ab hier
     const yS = (s) => 0.99 + s * cB;                         // Höhe eines Punkts der Schirmebene (s = Abstand ab y 0,99)
     const { b, h } = haupt, yc = 0.99 + 0.075 - tiefer + h * cB / 2, sc = (yc - 0.99) / cB;
     const sOben = sc + Math.max(h, lage ? lage.h : 0) / 2 + 0.03;            // Oberkante der Schirmrahmen
@@ -558,17 +578,40 @@ export function werkstatt() {
       kasten('rahmen', B - 0.01, 0.025, 1.01 - dK, mal(basis, M(0, kopf - 0.0125, -(dK - 0.01 + 1.0) / 2)));
       kasten('rahmen', B - 0.04, 0.012, 0.035, feldM(basis, 0, yS(sOben + AU.spalt / 2), 0.0));
       kasten('kabel', B - 0.3, 0.05, 0.05, mal(basis, M(0, kopf - 0.04, -1.025)));
-      for (const s of [1, -1]) rohr('kabel', 0.02, inM(basis, s * 0.8, kopf - 0.06, -1.03), inM(basis, s * 0.8, 0.0, -1.03), 8);
+      for (const s of [1, -1]) rohr('kabel', 0.02, inM(basis, s * (B / 2 - 0.3), kopf - 0.06, -1.03), inM(basis, s * (B / 2 - 0.3), 0.0, -1.03), 8);
     } else kasten('rahmen', B + 0.02, 0.03, 0.4, mal(basis, M(0, 1.805, -0.8)));       // Haubenkante (alt)
+    // Schirmreihe quer (u = x ab Pultmitte), in Richtung sl = Seite des Lageschirms: [Kamera] | Haupt | [Lage], je SPALT,
+    // alles zusammen mittig im Pult. Hauptschirm-Platz b; nutz < b → Schirm außen, Fach (Schubhebel R35) innen zur Lage.
+    const sl = lage ? lage.seite : 1, kb = kamera ? kamera.b + SPALT : 0;
+    const gesamt = (lage ? b + SPALT + lage.b : b) + kb, u0 = -sl * gesamt / 2;
+    const xh = u0 + sl * (kb + b / 2);                                        // Mitte des Hauptschirm-Platzes
+    const nutz = haupt.nutz ?? b, xs = xh - sl * (b - nutz) / 2;              // Mitte des sichtbaren Hauptschirms
+    // Fach = freie Fläche zwischen Lage-Rahmen und Hauptschirm-Rahmen (nur bei nutz < b): Mitte xf, Breite fb
+    const fI = xh + sl * (b / 2 + SPALT - 0.03), fA = xs + sl * (nutz / 2 + 0.03), xf = (fI + fA) / 2, fb = Math.abs(fA - fI);
     // Bedienplatte: ruhiges Panzerblech
     ebene('bedien', B - 0.14, 0.4, mal(platteM(basis, 0, 0.213, 0.003), M(0, 0, 0, -Math.PI / 2)), { kachel: KACHEL.bedien });
-    const bedienEl = bedien((x, w) => platteM(basis, x, w, 0.003)) ?? {};
-    // Hauptschirm (mit Lageschirm: beide zusammen mittig, Lage auf der Seite lage.seite)
-    const gesamt = lage ? b + SPALT + lage.b : b;
-    const xh = lage ? -lage.seite * (gesamt / 2 - b / 2) : 0;
-    kasten('rahmen', b + 0.06, h + 0.06, 0.04, feldM(basis, xh, yc, 0.01));
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(b, h), schirmMat(haupt.farbe));
-    feldM(basis, xh, yc, 0.032).decompose(mesh.position, mesh.quaternion, mesh.scale);
+    // fachM(u, s, vor): Rahmen in der Schirmebene (Y = Normale zum Bediener, X = quer, −Z = oben) — Mitte = Fachmitte
+    // auf Höhe der Schirmmitte (WARUM als Plattenrahmen: dieselben Bauteile wie auf der Bedienplatte, nur hochgestellt)
+    const fachM = (u = 0, s = 0, vor = 0) => mal(feldM(basis, xf + u, yc + s * cB, vor), M(0, 0, 0, Math.PI / 2));
+    const bedienEl = bedien((x, w) => platteM(basis, x, w, 0.003), fachM) ?? {};
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(nutz, h), schirmMat(haupt.farbe));
+    kasten('rahmen', nutz + 0.06, h + 0.06, 0.04, feldM(basis, xs, yc, 0.01));
+    feldM(basis, xs, yc, 0.032).decompose(mesh.position, mesh.quaternion, mesh.scale);
+    if (nutz < b) {
+      // Fach: dunkles Feld auf Rahmenhöhe (eingelassen wirkt es durch die Rahmen ringsum) — Bauteile setzt bedien(fachM)
+      kasten('kabel', fb, h, 0.012, feldM(basis, xf, yc, 0.006));
+      for (const o of [1, -1]) kasten('rahmen', fb + 0.01, 0.03, 0.04, feldM(basis, xf, yc + o * (h / 2 + 0.015) * cB, 0.01)); // Leisten oben/unten
+    }
+    // R35 Geschützkamera als fester Schirm im Feld (vorher Schwenkarm): eigenes Mesh, Karte setzt die Projektleitung
+    let kamMesh = null;
+    const xk = u0 + sl * (kamera ? kamera.b / 2 : 0);
+    if (kamera) {
+      kasten('rahmen', kamera.b + 0.06, kamera.h + 0.06, 0.04, feldM(basis, xk, yc, 0.01));
+      kasten('warn', kamera.b * 0.4, 0.012, 0.004, feldM(basis, xk - kamera.b * 0.2, yc - (kamera.h / 2 + 0.015) * cB, 0.03)); // Kennstreifen
+      kamMesh = new THREE.Mesh(new THREE.PlaneGeometry(kamera.b, kamera.h), new THREE.MeshBasicMaterial({ map: T.schirmBernstein, color: 0xffffff }));
+      kamMesh.name = 'oben:' + kamera.name;
+      feldM(basis, xk, yc, 0.032).decompose(kamMesh.position, kamMesh.quaternion, kamMesh.scale);
+    }
     // Lageschirm: eigenes Mesh + eigenes Material (map setzt die Projektleitung), gleiche Mitte und Neigung
     let lageMesh = null, regler = null;
     const xl = lage ? lage.seite * (gesamt / 2 - lage.b / 2) : 0;
@@ -585,10 +628,10 @@ export function werkstatt() {
       kasten('rahmen', nb + 0.05, nh + 0.05, 0.035, feldM(basis, x, y, 0.01));
       ebene('deko', nb, nh, feldM(basis, x, y, 0.029), { viertel: neben.viertel });
     }
-    // Feld-Rechteck in der Schirmebene (u = x, s = Abstand ab y 0,99): Haupt + Lage (+ Reglerleiste) (+ Aufsatz)
+    // Feld-Rechteck in der Schirmebene (u = x, s = Abstand ab y 0,99): ganze Schirmreihe (+ Reglerleiste) (+ Aufsatz)
     const feld = {
-      u0: Math.min(xh - b / 2, lage ? xl - lage.b / 2 : Infinity) - 0.03, u1: Math.max(xh + b / 2, lage ? xl + lage.b / 2 : -Infinity) + 0.03,
-      s0: sc - Math.max(h, lage ? lage.h : 0) / 2 - 0.03, s1: sOben,
+      u0: Math.min(u0, u0 + sl * gesamt) - 0.03, u1: Math.max(u0, u0 + sl * gesamt) + 0.03,
+      s0: sc - Math.max(h, lage ? lage.h : 0, kamera ? kamera.h : 0) / 2 - 0.03, s1: sOben,
     };
     if (regler) feld.s0 = Math.min(feld.s0, KNOPF.leiste.unten);
     // R34 Aufsatz: Monitore (eigene Meshes, Karte setzt die Projektleitung) + Statuslampen
@@ -604,71 +647,26 @@ export function werkstatt() {
       }
       feld.s1 = sA + hA / 2 + AU.rahmen;
     }
+    if (kamMesh) oben[kamera.name] = kamMesh;
     // Statusreihe: unter dem Hauptschirm — bei gesenktem Feld (tiefer) im Aufsatz auf einer dunklen Leiste
     if (tiefer > 0 && aufsatz) {
       const lx = aufsatz.lampenX ?? 0, n = lampen.length;
       kasten('rahmen', n * 0.09 + 0.05, 0.07, 0.012, feldM(basis, lx, yS(sA), 0.0));
       statusReihe((x) => mal(feldM(basis, lx + x, yS(sA), 0.004), M(0, 0, 0, Math.PI / 2)), n, 0.09, lampen, 1);
-    } else statusReihe((x) => mal(feldM(basis, xh + x, 1.017, 0.004), M(0, 0, 0, Math.PI / 2)), lampen.length, 0.09, lampen, 1);
+    } else statusReihe((x) => mal(feldM(basis, xs + x, 1.017, 0.004), M(0, 0, 0, Math.PI / 2)), lampen.length, 0.09, lampen, 1);
     kaesten(basis, -B / 2 - 0.07, B / 2 + 0.07, -hinten, 0.02, 6);
     // Hülle: Boden bis Haube, Wangen eingeschlossen (Schirme liegen innen — unten zur Sicherheit dazugenommen)
     const huelle = weltBox(basis, -B / 2 - 0.07, B / 2 + 0.07, 0, Math.max(kopf, 1.86), -hinten, 0.02);
     // Ebene des Feldes: lokal x = u, y = s, z = Normale (Ursprung u 0, s 0, 3,2 cm vor der Ebene wie die Schirme)
-    const Fm = feldM(basis, 0, 0.99, 0.032), FmI = Fm.clone().invert();
-    // R34 Schwenkarm-Monitor (E-R34-5): außen an der Wange, Bildmitte auf Höhe des Hauptschirms, um gier zum Bediener
-    // gedreht, gleiche Rückneigung wie das Feld. WARUM außen statt im Feld: Turm wählen (Lageschirm) + zielen (Kamera)
-    // gleichzeitig; WARUM unter der Haube: keine Sichtlinie des Kapitäns (Projektion/Übersicht) läuft so tief.
-    const armBoxen = [];
-    // Blickziel vom Stand = Mitte von Schirmfeld + Aufsatz OHNE Arm-Monitor (WARUM: aufrecht am Pult schaut man auf die Tafeln;
-    // der Arm-Monitor steht seitlich und kommt erst im Bedien-Bildausschnitt dazu)
+    const Fm = feldM(basis, 0, 0.99, 0.032);
+    // Blickziel vom Stand = Mitte von Schirmfeld + Aufsatz (R35: die Geschützkamera liegt jetzt im Feld)
     const blick = inM(Fm, (feld.u0 + feld.u1) / 2, (feld.s0 + feld.s1) / 2, 0);
-    if (arm) {
-      const sx = arm.seite, R = 0.025, TI = 0.06, yA = yc, dA = 0.46 + (yA - 0.99) * tB;
-      const gw = -sx * arm.gier, xa = V(Math.cos(gw), 0, -Math.sin(gw));
-      const innen = V(sx * (B / 2 + 0.09), yA, -dA);
-      const mi = innen.clone().addScaledVector(xa, sx * (arm.b / 2 + R));
-      const ml = M(mi.x, mi.y, mi.z, -FELD_B, gw), mon = mal(basis, ml);
-      kasten('rahmen', arm.b + 2 * R, arm.h + 2 * R, TI, mal(mon, M(0, 0, -TI / 2)));                 // Gehäuse
-      kasten('rahmen', 0.14, 0.14, 0.03, mal(mon, M(0, 0, -TI - 0.015)));                             // Halteplatte
-      kasten('warn', arm.b * 0.4, 0.012, 0.004, mal(mon, M(-arm.b * 0.2, -arm.h / 2 - R / 2, 0.001))); // Kennstreifen
-      const gelenk = V(sx * (B / 2 + 0.1), yA, -dA - 0.26), hinterM = inM(ml, 0, 0, -TI - 0.03);
-      kasten('rahmen', 0.06, 0.16, 0.1, mal(basis, M(gelenk.x, gelenk.y, gelenk.z)));                 // Gelenkbock an der Wange
-      rohr('metall', 0.018, inM(basis, gelenk.x + sx * 0.03, gelenk.y + 0.03, gelenk.z), inM(basis, hinterM.x, hinterM.y + 0.03, hinterM.z), 10);
-      rohr('metall', 0.012, inM(basis, gelenk.x + sx * 0.03, gelenk.y - 0.05, gelenk.z), inM(basis, hinterM.x, hinterM.y - 0.04, hinterM.z), 8);
-      rohr('kabel', 0.008, inM(basis, gelenk.x + sx * 0.03, gelenk.y - 0.07, gelenk.z + 0.02), inM(basis, hinterM.x, hinterM.y - 0.06, hinterM.z + 0.01), 6);
-      const om = new THREE.Mesh(new THREE.PlaneGeometry(arm.b, arm.h), new THREE.MeshBasicMaterial({ map: T.schirmBernstein, color: 0xffffff }));
-      om.name = 'oben:' + arm.name;
-      mal(mon, M(0, 0, 0.002)).decompose(om.position, om.quaternion, om.scale);
-      oben[arm.name] = om;
-      // Fußabdruck (lokal) → Hindernis; Box (Welt) → Hülle
-      const lokalP = [];
-      for (const x of [-arm.b / 2 - R, arm.b / 2 + R]) for (const y of [-arm.h / 2 - R, arm.h / 2 + R]) for (const z of [-TI - 0.045, 0.004]) lokalP.push(inM(ml, x, y, z));
-      lokalP.push(gelenk.clone().add(V(sx * 0.03, 0.08, 0.05)), gelenk.clone().add(V(-sx * 0.03, -0.08, -0.05)));
-      const lx = lokalP.map((p) => p.x), lz = lokalP.map((p) => p.z), ly = lokalP.map((p) => p.y);
-      kaesten(basis, Math.min(...lx), Math.max(...lx), Math.min(...lz), Math.max(...lz), 2);
-      armBoxen.push(weltBox(basis, Math.min(...lx), Math.max(...lx), Math.min(...ly), Math.max(...ly), Math.min(...lz), Math.max(...lz)));
-      huelle.union(armBoxen[0]);
-      // Feld: Ecken des Monitors (mit Gehäuserand) vom Rahmen-Auge (70°, 16:9, wie tafeln.rahmen) auf die Ebene projiziert
-      const ecken = [];
-      for (const x of [-arm.b / 2 - R, arm.b / 2 + R]) for (const y of [-arm.h / 2 - R, arm.h / 2 + R]) ecken.push(inM(mon, x, y, 0.002).applyMatrix4(FmI));
-      // WARUM jedes Mal vom Grundfeld aus: sonst wüchse das Feld mit jedem Schritt um den Rand (R34: erst 3,6 m breit)
-      const tv = Math.tan(35 * Math.PI / 180), th = tv * 16 / 9, grund = { ...feld };
-      let akt = { ...feld };
-      for (let k = 0; k < 4; k++) {
-        const d = Math.max((akt.u1 - akt.u0) / 2 / 0.88 / th, (akt.s1 - akt.s0) / 2 / 0.86 / tv);
-        const au = V((akt.u0 + akt.u1) / 2, (akt.s0 + akt.s1) / 2, d);
-        akt = { ...grund };
-        for (const p of ecken) {
-          const q = au.clone().lerp(p, au.z / (au.z - p.z));
-          akt.u0 = Math.min(akt.u0, q.x - 0.01); akt.u1 = Math.max(akt.u1, q.x + 0.01); akt.s0 = Math.min(akt.s0, q.y - 0.01); akt.s1 = Math.max(akt.s1, q.y + 0.01);
-        }
-      }
-      Object.assign(feld, akt);
-    }
     return {
-      mesh, lage: lageMesh, huelle, mitte: mesh.position.clone(), stand: new THREE.Vector3(0, AUGE, 0.6).applyMatrix4(basis),
+      mesh, lage: lageMesh, huelle, mitte: mesh.position.clone(), stand: new THREE.Vector3(stand[0], AUGE, stand[1]).applyMatrix4(basis0),
       schirmfeld: schirmfeld(mal(Fm, M((feld.u0 + feld.u1) / 2, (feld.s0 + feld.s1) / 2, 0)), feld.u1 - feld.u0, feld.s1 - feld.s0), regler,
-      oben, bedien: bedienEl, kopf, armBoxen, blick,
+      oben, bedien: bedienEl, kopf, blick,
+      // R35: Wangen als eigene Box3 (Welt) — nur bei achsparallelem Pult (Navigator) genau; siehe raum.js verdecker
+      wangen: [1, -1].map((sx) => weltBox(basis, Math.min(sx * B / 2, sx * (B / 2 + 0.07)), Math.max(sx * B / 2, sx * (B / 2 + 0.07)), 0, kopf, -1.02, 0.02)),
     };
   };
 
@@ -736,37 +734,50 @@ export function baueHufeisen(W, { tz, funken }) {
   // R34 (Nutzer: „die neuen Bildschirme sollen passend integriert werden“): Route + Bugkamera im Aufsatz über dem
   // Schirmfeld statt frei auf der Haube (R33e verdeckten sie 7 % der Übersicht). Namen und Mesh-Namen bleiben.
   const nav = station(hufeisenM(180, tz), {
-    haupt: { farbe: 'gruen', b: 0.9, h: 0.56 }, lage: { b: 1.06, h: 0.48, seite: -1, karte: T.schirmGruen },
+    // R35 (Nutzer: „Bildschirm halbieren wie eingezeichnet und den Schubregler links daneben“): Tafel nur noch in der
+    // rechten Hälfte ihres Platzes (0,45 × 0,56), im frei gewordenen Fach der Schubhebel senkrecht in der Schirmebene
+    haupt: { farbe: 'gruen', b: 0.9, h: 0.56, nutz: 0.45 }, lage: { b: 1.06, h: 0.48, seite: -1, karte: T.schirmGruen },
     lampen: ['gruen', 'gruen', 'bernstein', 'gruen', 'weiss'],
     // R29: die zwei kleinen Drehknöpfe unter der Fluglage entfallen — dort stehen jetzt die drei großen Regler
     regler: ['gier', 'nick', 'roll'],
     aufsatz: { monitore: [{ name: 'route', b: 0.9, h: 0.3, x: -0.5, mesh: 'pilot:route' }, { name: 'voraus', b: 0.9, h: 0.3, x: 0.5, mesh: 'pilot:voraus' }] },
     // R34 (Nutzer: „primär Tastaturen, Regler; Pilot hat einen Schubregler, der sich bewegt“): Tastenblock links,
-    // Steuerhorn Mitte, Schubhebel mit Rasten rechts
-    bedien: (p) => {
+    // Steuerhorn Mitte. R35: Schubhebel im Fach (oben = mehr Schub) — WARUM dort: auf der Platte rechts unten war er vom
+    // Posten aus angeschnitten; in der Schirmebene liegt er im Bildausschnitt. Griff kurz (15 cm), damit er aus der
+    // Rahmen-Ansicht nicht über die Tafel ragt; Schilder 2,4 cm hoch (lesbar auf ~1,2 m).
+    bedien: (p, fach) => {
       tastenblock(p(-0.6, 0.2));
       steuerhorn(p(0, 0.19));
-      return { schub: schubhebel(p(0.6, 0.21), { stufen: FAHRTSTUFEN }) };
+      return { schub: schubhebel(fach(-0.02, 0), { stufen: FAHRTSTUFEN, laenge: 0.33, hoch: 0.15, quer: 0.11, schildH: 0.024 }) };
     },
   });
   // R27: Waffen mit Feuerleit-Lageschirm 4:3 rechts, Technik mit Schadensbild 11:6 (≈ 1,83:1, Schiff längs) links —
   // je gleich hoch wie der Hauptschirm (WARUM: eine Bildhöhe, eine Neigung → ruhiges Schirmfeld, ein Bildausschnitt).
   // R34: Feld 4,5 cm tiefer, Aufsatz mit einem 3:1-Monitor (Waffen: Status, Technik: Reaktor) + Statuslampen — WARUM
   // klein (0,54 × 0,18): über beiden Pulten laufen die Sichtlinien des Kapitäns zur Projektion bzw. zum Außenschirm ab
-  // ~1,88 m (Frühwarnung R34); Waffen dazu die Geschützkamera am Schwenkarm links (Heckseite = freier Raum).
+  // ~1,88 m (Frühwarnung R34).
+  // R35 (Nutzer: „Turmbildschirm integrieren, die gesamte Station breiter machen, sodass es passt“): Geschützkamera
+  // 0,80 × 0,45 (16:9) als fester Schirm links im Feld (Kamera | Tafel | Lage), Pult innen 2,75 m statt 2,2 m — nur zur
+  // Heckseite verbreitert (versatz −0,275; der Stand bleibt). WARUM Heck: zur Bugseite blieben in B nur 0,13 m bis zur
+  // Galerie und 1–3 cm bis zu den Kapitäns-Sichtlinien (Frühwarnung R35); Haube unverändert hoch. Zielkugel + Feuerschalter
+  // unter der Kamera (zielen und feuern), Schlüssel + Tasten unter der Tafel, Reichweite unter der Lage (x ab Pultmitte).
   const waf = station(hufeisenM(-HUFEISEN.seite, tz), {
     haupt: { farbe: 'bernstein', b: 0.8, h: 0.6 }, lage: { b: 0.8, h: 0.6, seite: 1, karte: T.schirmBernstein },
+    kamera: { name: 'kamera', b: 0.8, h: 0.45 }, breite: PULT_BREITE.waffen, versatz: (HUFEISEN.breite - PULT_BREITE.waffen) / 2,
+    // Stand 0,2 m Richtung Kamera und 0,1 m zurück: vom alten Stand lag beim Blick auf die Feldmitte die Lage halb außerhalb;
+    // ganz mittig (−0,275 | 0,6) stünde er in der (achsparallelen) Pult-Hülle → Sichtprüfungen der PL starteten „im Pult“
+    stand: [-0.2, 0.7],
     lampen: ['bernstein', 'gruen', 'rot', 'gruen', 'bernstein'], tiefer: 0.045,
-    aufsatz: { monitore: [{ name: 'status', b: 0.54, h: 0.18, x: 0.45 }], lampenX: -0.45 },
-    arm: { name: 'kamera', b: 0.64, h: 0.36, seite: -1, gier: 12 * Math.PI / 180 },
+    aufsatz: { monitore: [{ name: 'status', b: 0.54, h: 0.18, x: 0.9 }], lampenX: 0 },
     bedien: (p) => {
-      schluessel(p(-0.86, 0.24));
-      tastenblock(p(-0.45, 0.2));
-      zielkugel(p(0.02, 0.2));
-      feuerschalter(p(0.86, 0.22));
-      const reichweite = schieber(p(0.47, 0.22), { name: 'reichweite', min: 1000, max: 6000, start: 2500, laenge: 0.25, richtung: 'quer', striche: km, farbe: 'gelb' });
-      for (let k = 1; k <= 6; k++) schild(String(k), p(0.47 - 0.125 + (k - 1) * 0.05, 0.155), 0.016);
-      schild('REICHWEITE KM', p(0.47, 0.285), 0.016);
+      zielkugel(p(-1.05, 0.2));
+      feuerschalter(p(-0.72, 0.22));
+      schluessel(p(-0.38, 0.24));
+      tastenblock(p(0.02, 0.2));
+      const xr = 0.9;
+      const reichweite = schieber(p(xr, 0.22), { name: 'reichweite', min: 1000, max: 6000, start: 2500, laenge: 0.25, richtung: 'quer', striche: km, farbe: 'gelb' });
+      for (let k = 1; k <= 6; k++) schild(String(k), p(xr - 0.125 + (k - 1) * 0.05, 0.155), 0.016);
+      schild('REICHWEITE KM', p(xr, 0.285), 0.016);
       return { reichweite };
     },
   });
@@ -1372,7 +1383,7 @@ export function baueAmbiente({ MAT, lampen, lampenF, blinkIdx, himmel, tischLich
   };
 
   // Schirm-Dimmen: Grundfarbe beim Beginn festhalten, danach × schirmHell, bei 1 genau zurück (siehe REGEL raum.js)
-  const dimmGlut = [MAT.tafel, MAT.glas];
+  const dimmGlut = [MAT.tafel, MAT.glas, MAT.bedien]; // R35: + hinterleuchtete Schilder
   const basisF = new Float32Array(dimmFarbe.length * 3), basisG = new Float32Array(dimmGlut.length);
   let hellAlt = 1;
   const dimme = (h) => {
@@ -1492,7 +1503,7 @@ export function schnittstelle(t) {
   const tischMitte = new THREE.Vector3(0, 0, tz);
   const schirme = { navigator: nav.mesh, waffen: waf.mesh, technik: tec.mesh, kapitaen: kap.kapSchirm };
   const lage = { navigator: nav.lage, waffen: waf.lage, technik: tec.lage };
-  // R34: oben = Aufsatz-Monitore (navigator { route, voraus }, waffen { status, kamera (Schwenkarm) }, technik { reaktor }),
+  // R34: oben = Aufsatz-Monitore (navigator { route, voraus }, waffen { status, kamera (R35 im Feld) }, technik { reaktor }),
   // bedien = bewegliche Bedienelemente (S1): navigator { schub }, waffen { reichweite }, technik { antrieb, waffen,
   // reparatur }, kapitaen { feed }
   const posten = {

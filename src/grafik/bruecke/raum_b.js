@@ -361,7 +361,9 @@ export function erstelleRaumB({ renderer, zufall = Math.random }) {
   for (const st of [nav, waf, tec]) for (const o of Object.values(st.oben)) { o.updateMatrixWorld(true); st.huelle.expandByObject(o); } // R34 Aufsatz + Schwenkarm
   kap.huelle = weltBox(kap.kapB, -0.42, 0.42, 0, 1.17, -0.34, 0.02).expandByObject(kap.kapSchirm);
   kap.huelle.union(weltBox(mal(kap.kapFlM(0), M(0.345, 0, 0, Math.PI / 2)), -0.04, 0.04, 0, 0.11, -0.06, 0.08)); // R34 Feed-Schalter + Klappe
-  const verdecker = [nav.huelle, waf.huelle, tec.huelle, kap.huelle, ...tischVerdecker(TZ)];
+  // R35: + Navigator-Wangen — WARUM: die halbe Tafel sitzt jetzt dicht an der Wange; schräg von der Seite verdeckt die
+  // eigene Wange sie, die eigene Pult-Hülle zählt für die Tafel aber nicht (Durchscheinen). Navigator steht achsparallel → Box exakt.
+  const verdecker = [nav.huelle, waf.huelle, tec.huelle, kap.huelle, ...nav.wangen, ...tischVerdecker(TZ)];
   verdecker.push(weltBox(ueM, -UE.b / 2 - 0.07, UE.b / 2 + 0.07, -UE.h / 2 - 0.07, UE.h / 2 + 0.07, -0.14, 0.01));      // großer Schirm
   verdecker.push(new THREE.Box3().setFromObject(kranz).expandByScalar(0.08));                                            // Hängeschirme
   verdecker.push(proj.gehaeuse); funken.push(proj.funke); // R30: Projektor (die Fläche selbst ist Licht → kein Verdecker)
