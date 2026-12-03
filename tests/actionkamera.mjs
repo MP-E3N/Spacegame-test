@@ -7,11 +7,17 @@
 //      R35 Nachbesserung: 0 Bilder mit der Sonne im Bild, Hüllenkamera zu 100 % mit dem eigenen Schiff im Bild.
 //   2) Die Regie liest nur: pruefsumme mit und ohne Regie gleich.
 //   3) Form-Schiff (SL-01 Silberlanze) 60 s: Kamera nie im Rumpf, Bild ≥ 85 %.
+//   4) R36 (Messplan Frühwarnung): 10 Seeds (7 × 60 Hz, 3 × 15 Hz) auf einem Bollwerk-Gefecht 180 s mit Raketen + Abwehrblase
+//      (Stub der Waffentechniker-Schnittstelle, nur wenn gefecht.raketen fehlt): neue Arten 33–50 % der Einstellungen, jede
+//      ≥ 1×; anzoom: Start ≥ 40°, Ende ≤ 10°, Verhältnis ≥ 4, langsam stetig fallend, Ruck-Überschwingen ≤ 10 %, Unschärfe
+//      Start ≥ 0,6 und 0,5 s nach Zoomende < 0,02, Motiv im Bild ≥ 95 %, Zittern ≤ 3 % der Bildhöhe; turm: Blick zum Rohr
+//      ≤ 3° (≥ 99 % der Bilder), Sicht frei ≥ 95 %, Ziel im Bild ≥ 90 %; abfang: Abfangort beim Abfang im Bild ≥ 80 %, Vorlauf
+//      1–3,5 s; Sonne 0, Kamera nie im Rumpf, ≤ 0,2 ms je Aufruf.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import * as THREE from 'three';
 import { performance } from 'node:perf_hooks';
 import { erstelleGefecht } from '../src/sim/gefecht.js';
-import { erstelleActionKamera, KINO } from '../src/grafik/actionkamera.js';
+import { erstelleActionKamera, KINO, TOTALEN } from '../src/grafik/actionkamera.js';
 import { formZuSchiff } from '../src/sim/form/bauteile.js';
 import { SONNE_RICHTUNG } from '../src/grafik/weltraum.js';
 import { formId } from '../src/sim/form/form.js';
@@ -39,7 +45,7 @@ function messer(g, regie, name) {
   const v = new THREE.Vector3(), p = new THREE.Vector3();
   const m = { name, bilder: 0, imBild: 0, drin: 0, fovMin: Infinity, fovMax: -Infinity, wackelMax: 0, verdeckt: 0, zeit: 0, aufrufe: 0,
     schnitte: [], arten: new Set(), unschaerfeMax: 0, sonne: 0, sonneMinGrad: Infinity, rumpfBilder: 0, rumpfMitSchiff: 0,
-    rumpfOhne: new Set() };
+    rumpfOhne: new Set(), namen: new Set() };
   const sd = new THREE.Vector3();
   let nr = 0, vorAlter = 0, vorArt = '', vorZiel = -1;
   return {
@@ -50,7 +56,7 @@ function messer(g, regie, name) {
       if (e.nr !== nr) {
         if (nr > 0) m.schnitte.push({ t, dauerVor: vorAlter + dt, grund: e.grund, art: e.art, vorArt, ziel: e.ziel });
         else m.schnitte.push({ t, dauerVor: NaN, grund: 'start', art: e.art, vorArt: '', ziel: e.ziel });
-        nr = e.nr; m.arten.add(e.art);
+        nr = e.nr; m.arten.add(e.art); m.namen.add(regie.name);
       }
       vorAlter = e.alter; vorArt = e.art; vorZiel = e.ziel;
       m.bilder++;
@@ -78,7 +84,7 @@ function messer(g, regie, name) {
       // Sonne im Bild? (Richtung im Kamerarahmen innerhalb des Bildausschnitts) + kleinster Abstand zum Bildrand-Kegel
       sd.copy(SONNE_RICHTUNG).transformDirection(k.matrixWorldInverse);
       const tv = Math.tan(k.fov * Math.PI / 360), th = tv * k.aspect;
-      if (sd.z < 0 && Math.abs(sd.x / -sd.z) <= th && Math.abs(sd.y / -sd.z) <= tv) m.sonne++;
+      if (sd.z < 0 && Math.abs(sd.x / -sd.z) <= th && Math.abs(sd.y / -sd.z) <= tv) { m.sonne++; if (process.env.DEBUG) console.log("SONNE", name, e.art, e.name, e.alter.toFixed(2), k.fov.toFixed(1), e.reiss, e.sonne); }
       m.sonneMinGrad = Math.min(m.sonneMinGrad, (Math.acos(Math.max(-1, Math.min(1, -sd.z))) - Math.atan(Math.hypot(tv, th))) * 180 / Math.PI);
     },
   };
@@ -99,7 +105,8 @@ function auswerten(m, { hz, mitTreffer }) {
   const doppelt = S.filter((s) => s.art === s.vorArt).length;
   let ohneTotale = 0, lauf = 0;
   // WARUM Unterbrechungen nicht mitzählen: ein schwerer Treffer darf die Folge jederzeit durchbrechen (Regie-Regel ≥ 80)
-  for (const s of m.schnitte) { if (s.art === 'totale') lauf = 0; else if (s.grund !== 'unterbrechen') { lauf++; ohneTotale = Math.max(ohneTotale, lauf); } }
+  // R36: Heranzoomen und Blasen-Totale zählen als Lagebild (TOTALEN)
+  for (const s of m.schnitte) { if (TOTALEN[s.art]) lauf = 0; else if (s.grund !== 'unterbrechen') { lauf++; ohneTotale = Math.max(ohneTotale, lauf); } }
   let zielZuOft = 0;
   for (const s of m.schnitte) if (s.ziel >= 0 && m.schnitte.filter((o) => o.ziel === s.ziel && o.t <= s.t && s.t - o.t < KINO.zielFenster).length > KINO.zielMax) zielZuOft++;
   const pre = `[${m.name}] `;
@@ -174,6 +181,174 @@ function auswerten(m, { hz, mitTreffer }) {
   zeilenSonneRumpf(`[${m.name}] `, m);
   zeile(`[${m.name}] Bilder mit Schiff oder Gegner im Bild`, '≥ 85 %', (m.imBild / m.bilder * 100).toFixed(1) + ' %', m.imBild / m.bilder >= 0.85);
   zeile(`[${m.name}] Bildwinkel min / max (°)`, '3–55', `${m.fovMin.toFixed(2)} / ${m.fovMax.toFixed(2)}`, m.fovMin >= 3 - EPS && m.fovMax <= 55 + EPS);
+}
+
+// ---------- 4) R36: neue Einstellungen, 10 Seeds, mit Raketen + Abwehrblase ----------
+/** Stub der Schnittstelle des Waffentechnikers (E-R36-4/5): Salven alle 15 s, einfache Verfolgung, Abfang an der Blase
+ *  zu 80 % (deterministisch), sonst durch bis zum Rumpf. Nur Testhilfe — schreibt nichts in die Simulation. */
+function abwehrStub(g, saat) {
+  const r = rng(saat), MAX = 64, V = 300, kug = g.daten.kugeln, z = g.schiff.z;
+  let zA = Infinity, zB = -Infinity, rKern = 0;
+  for (const k of kug) { zA = Math.min(zA, k.z); zB = Math.max(zB, k.z); rKern = Math.max(rKern, Math.hypot(k.x, k.y) + k.r); }
+  const R = { max: MAX, anzahlAktiv: 0, aktiv: new Uint8Array(MAX), pos: new Float64Array(MAX * 3), vorPos: new Float64Array(MAX * 3),
+    vel: new Float64Array(MAX * 3), alter: new Float64Array(MAX), statistik: { gestartet: 0, abgefangen: 0, durch: 0, verfehlt: 0 } };
+  const NB = { an: true, radius: 120, kapsel: { zA, zB, rKern }, lafetten: [], kopf: 0,
+    ereignisse: Array.from({ length: 128 }, () => ({ takt: -1, art: '', ort: { x: 0, y: 0, z: 0 }, pdc: 0 })),
+    zaehler: { stoesse: 0, abfaenge: 0, jaegerTreffer: 0, durch: 0 } };
+  g.raketen = R; g.nahabwehr = NB;
+  const drinnen = new Uint8Array(MAX), qi = new THREE.Quaternion(), p = new THREE.Vector3();
+  const abfaenge = []; // dieses Schritts: { k, ort }
+  let naechste = 8, takt = 0;
+  function salve(n) {
+    p.set(r() * 2 - 1, (r() * 2 - 1) * 0.5, r() * 2 - 1).normalize();
+    for (let j = 0, k = 0; j < n && k < MAX; k++) {
+      if (R.aktiv[k]) continue;
+      const d = 3500 + j * 260 + r() * 100, o = k * 3;
+      R.pos[o] = z.pos.x + p.x * d + (r() - 0.5) * 200; R.pos[o + 1] = z.pos.y + p.y * d + (r() - 0.5) * 200; R.pos[o + 2] = z.pos.z + p.z * d + (r() - 0.5) * 200;
+      R.vorPos[o] = R.pos[o]; R.vorPos[o + 1] = R.pos[o + 1]; R.vorPos[o + 2] = R.pos[o + 2];
+      R.vel[o] = -p.x * V; R.vel[o + 1] = -p.y * V; R.vel[o + 2] = -p.z * V;
+      R.aktiv[k] = 1; R.alter[k] = 0; drinnen[k] = 0; R.anzahlAktiv++; R.statistik.gestartet++; j++;
+    }
+  }
+  return {
+    abfaenge,
+    schritt(dt, t) {
+      takt++; abfaenge.length = 0;
+      if (t >= naechste) { salve(6 + Math.floor(r() * 5)); naechste += 15; }
+      qi.copy(z.rot).invert();
+      for (let k = 0; k < MAX; k++) {
+        if (!R.aktiv[k]) continue;
+        const o = k * 3;
+        R.vorPos[o] = R.pos[o]; R.vorPos[o + 1] = R.pos[o + 1]; R.vorPos[o + 2] = R.pos[o + 2];
+        p.set(z.pos.x - R.pos[o], z.pos.y - R.pos[o + 1], z.pos.z - R.pos[o + 2]).normalize().multiplyScalar(V);
+        const f = 1 - Math.exp(-dt * 1.5);
+        R.vel[o] += (p.x - R.vel[o]) * f; R.vel[o + 1] += (p.y - R.vel[o + 1]) * f; R.vel[o + 2] += (p.z - R.vel[o + 2]) * f;
+        R.pos[o] += R.vel[o] * dt; R.pos[o + 1] += R.vel[o + 1] * dt; R.pos[o + 2] += R.vel[o + 2] * dt; R.alter[k] += dt;
+        p.set(R.pos[o] - z.pos.x, R.pos[o + 1] - z.pos.y, R.pos[o + 2] - z.pos.z).applyQuaternion(qi);
+        const zc = Math.max(zA, Math.min(zB, p.z)), d = Math.hypot(p.x, p.y, p.z - zc);
+        if (d <= rKern + NB.radius && !drinnen[k]) {
+          drinnen[k] = 1;
+          if (r() < 0.8) { // abgefangen auf der Blase
+            const e = NB.ereignisse[NB.kopf]; NB.kopf = (NB.kopf + 1) % 128;
+            e.takt = takt; e.art = 'abfang'; e.ort.x = R.pos[o]; e.ort.y = R.pos[o + 1]; e.ort.z = R.pos[o + 2]; e.pdc = 0;
+            R.aktiv[k] = 0; R.anzahlAktiv--; R.statistik.abgefangen++; NB.zaehler.abfaenge++;
+            abfaenge.push({ k, ort: new THREE.Vector3(e.ort.x, e.ort.y, e.ort.z) });
+            continue;
+          }
+        }
+        if (d <= rKern * 0.8) { R.aktiv[k] = 0; R.anzahlAktiv--; R.statistik.durch++; NB.zaehler.durch++; }
+      }
+    },
+  };
+}
+{
+  const g = erstelleGefecht();
+  const stub = g.raketen ? null : abwehrStub(g, 5 + SAAT);
+  const SEEDS = 10, regien = [], pos = new THREE.Vector3(), rot = new THREE.Quaternion();
+  const v = new THREE.Vector3(), w = new THREE.Vector3(), p = new THREE.Vector3();
+  for (let s = 0; s < SEEDS; s++) {
+    const R = erstelleActionKamera({ gefecht: g, laenge: 255, zufall: rng(1000 + 17 * s + SAAT) });
+    const hz = s < 7 ? 60 : 15;
+    regien.push({ R, hz, m: messer(g, R, `S${s} ${hz} Hz`), az: new Map(), turm: { bilder: 0, rohrOk: 0, rohrMax: 0, frei: 0, ziel: 0 },
+      abf: { faelle: 0, imBild: 0, vorlauf: [] } });
+  }
+  const im = (k, x) => { p.copy(x).applyMatrix4(k.matrixWorldInverse); if (p.z >= 0) return false; p.applyMatrix4(k.projectionMatrix); return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1; };
+  const T = 180, N = Math.round(T / DT);
+  for (let i = 0; i < N; i++) {
+    const t = (i + 1) * DT;
+    g.schritt(DT, steuer(t), FLAK);
+    if (stub) stub.schritt(DT, t);
+    g.schiff.lage(1, pos, rot);
+    for (const X of regien) {
+      const tick = X.hz === 60 ? 1 : 4;
+      if (i % tick !== tick - 1) continue;
+      X.m.schritt(tick * DT, t, { pos, rot, alpha: 1, hz: X.hz });
+      const e = X.R.einstellung, k = X.R.kamera;
+      if (e.reiss) continue;
+      if (e.art === 'anzoom') {
+        let a = X.az.get(e.nr);
+        if (!a) { a = { fStart: k.fov, u0: e.fokusU, fMin: Infinity, ruck: e.name.startsWith('ZOOM'), steigt: 0, rueck: 1, uSpaet: 0, fertig: false,
+          motiv: 0, bilder: 0, zitter: 0, vor: k.fov, zoomEnde: e.zoomEnde }; X.az.set(e.nr, a); }
+        a.bilder++; if (im(k, e.motiv)) a.motiv++;
+        if (k.fov > a.vor * 1.001 && !a.ruck) a.steigt++;
+        a.fMin = Math.min(a.fMin, k.fov); if (a.fMin < Infinity) a.rueck = Math.max(a.rueck, k.fov / a.fMin * (e.alter > a.zoomEnde ? 1 : 0) || 1);
+        a.vor = k.fov;
+        if (e.alter >= a.zoomEnde + 0.5) { a.fertig = true; a.uSpaet = Math.max(a.uSpaet, e.fokusU); }
+        a.zitter = Math.max(a.zitter, e.wackel / (k.fov * Math.PI / 180));
+      }
+      if (e.art === 'turm' && e.turm >= 0) {
+        const tu = g.flak.tuerme[e.turm], l = tu.lafette, u = l.oben === false ? -1 : 1;
+        const sg = Math.sin(tu.gier), cg = Math.cos(tu.gier), sn = Math.sin(tu.nick), cn = Math.cos(tu.nick);
+        v.set(u * sg * cn, u * sn, cg * cn).applyQuaternion(rot); w.set(0, 0, -1).applyQuaternion(k.quaternion);
+        const grad = Math.acos(Math.max(-1, Math.min(1, v.dot(w)))) * 180 / Math.PI;
+        X.turm.bilder++; if (grad <= 3) X.turm.rohrOk++; X.turm.rohrMax = Math.max(X.turm.rohrMax, grad);
+        if (!e.verdeckt) X.turm.frei++; if (im(k, e.motiv)) X.turm.ziel++;
+      }
+      if (stub) for (const f of stub.abfaenge) {
+        if ((e.art === 'abfang' || e.art === 'verfolger') && e.rakete === f.k) {
+          X.abf.faelle++; if (im(k, f.ort)) X.abf.imBild++; else if (process.env.DEBUG) { w.set(0, 0, -1).applyQuaternion(k.quaternion); v.copy(f.ort).sub(k.position); console.log("ABF", e.art, e.name, "fov", k.fov.toFixed(1), "winkel", (Math.acos(w.dot(v.clone().normalize())) * 180 / Math.PI).toFixed(1), "d", v.length().toFixed(0), "ort-motiv", f.ort.distanceTo(e.motiv).toFixed(0), "alter", e.alter.toFixed(2)); } X.abf.vorlauf.push(e.alter);
+        }
+      }
+    }
+  }
+  // Auswertung über alle Seeds
+  const NEU = ['anzoom', 'turm', 'blase', 'abfang', 'verfolger'];
+  const zahl = {}; let alle = 0, sonne = 0, drin = 0, zeit = 0, aufrufe = 0, folgeMax = 0, unterSperre = 0, doppelt = 0;
+  for (const X of regien) {
+    const m = X.m.m; sonne += m.sonne; drin += m.drin; zeit += m.zeit; aufrufe += m.aufrufe;
+    let lauf = 0;
+    for (const s of m.schnitte) {
+      zahl[s.art] = (zahl[s.art] ?? 0) + 1; alle++;
+      if (TOTALEN[s.art]) lauf = 0; else if (s.grund !== 'unterbrechen') { lauf++; folgeMax = Math.max(folgeMax, lauf); }
+      if (s.grund !== 'start' && s.dauerVor < (s.grund === 'unterbrechen' ? KINO.sperreHart : KINO.sperre) - EPS) unterSperre++;
+      if (s.art === s.vorArt) { doppelt++; if (process.env.DEBUG) console.log("DOPPELT", m.name, s.art, s.grund, s.t.toFixed(2)); }
+    }
+  }
+  const neu = NEU.reduce((a, k) => a + (zahl[k] ?? 0), 0) / alle;
+  const pre = '[R36 10 Seeds] ';
+  zeile(pre + 'Arten (Anzahl)', '(Info)', Object.entries(zahl).map(([k, n]) => k + ' ' + n).join(', '), true);
+  zeile(pre + 'Anteil neue Arten (anzoom, turm, blase, abfang, verfolger)', '33–50 %', (neu * 100).toFixed(1) + ' %', neu >= 0.33 && neu <= 0.5);
+  zeile(pre + 'Anteil anzoom', '≥ 12 %', ((zahl.anzoom ?? 0) / alle * 100).toFixed(1) + ' %', (zahl.anzoom ?? 0) / alle >= 0.12);
+  const fehlt = NEU.filter((k) => !zahl[k]);
+  zeile(pre + 'jede neue Art ≥ 1×', 'ja', fehlt.length ? 'fehlt: ' + fehlt.join(' ') : 'ja', fehlt.length === 0, !!stub);
+  zeile(pre + 'Bilder mit Sonne im Bild', '0', sonne, sonne === 0);
+  zeile(pre + 'Bilder mit Kamera im Rumpf/Asteroiden', '0', drin, drin === 0);
+  zeile(pre + 'Schnitte unter der Sperre / gleiche Art doppelt', '0 / 0', unterSperre + ' / ' + doppelt, unterSperre === 0 && doppelt === 0);
+  zeile(pre + 'längste Folge ohne Lagebild (Totale, anzoom, blase)', '≤ 3', folgeMax, folgeMax <= KINO.totaleJede - 1);
+  zeile(pre + 'Zeit je Aufruf (ms)', '≤ 0,2', (zeit / aufrufe).toFixed(4), zeit / aufrufe <= 0.2);
+  // anzoom
+  const az = regien.flatMap((X) => [...X.az.values()]).filter((a) => a.fertig);
+  const langsam = az.filter((a) => !a.ruck), ruck = az.filter((a) => a.ruck);
+  const min = (f) => Math.min(...az.map(f)), max = (f) => Math.max(...az.map(f));
+  zeile(pre + 'anzoom fertig gefahren (langsam / ruckartig)', '≥ 5 / ≥ 3', langsam.length + ' / ' + ruck.length, langsam.length >= 5 && ruck.length >= 3);
+  if (az.length) {
+    zeile(pre + 'anzoom Startwinkel min (°)', '≥ 40', min((a) => a.fStart).toFixed(1), min((a) => a.fStart) >= 40);
+    zeile(pre + 'anzoom Endwinkel max (°)', '≤ 10', max((a) => a.fMin).toFixed(2), max((a) => a.fMin) <= 10 + EPS);
+    zeile(pre + 'anzoom Verhältnis Start/Ende min', '≥ 4', min((a) => a.fStart / a.fMin).toFixed(1), min((a) => a.fStart / a.fMin) >= 4);
+    zeile(pre + 'anzoom langsam: Bilder mit steigendem Bildwinkel', '0', langsam.reduce((s, a) => s + a.steigt, 0), langsam.every((a) => a.steigt === 0));
+    zeile(pre + 'anzoom ruckartig: Rückschwung nach dem Tiefpunkt max', '≤ 1,10', ruck.length ? Math.max(...ruck.map((a) => a.rueck)).toFixed(3) : '-', ruck.every((a) => a.rueck <= 1.1));
+    zeile(pre + 'anzoom Unschärfe zu Beginn min', '≥ 0,6', min((a) => a.u0).toFixed(2), min((a) => a.u0) >= 0.6);
+    zeile(pre + 'anzoom Unschärfe 0,5 s nach Zoomende max', '< 0,02', max((a) => a.uSpaet).toFixed(3), max((a) => a.uSpaet) < 0.02);
+    const mb = az.reduce((s, a) => s + a.motiv, 0) / az.reduce((s, a) => s + a.bilder, 0);
+    zeile(pre + 'anzoom Motiv im Bild', '≥ 95 %', (mb * 100).toFixed(1) + ' %', mb >= 0.95);
+    zeile(pre + 'anzoom Zittern / Bildhöhe max', '≤ 3 %', (max((a) => a.zitter) * 100).toFixed(2) + ' %', max((a) => a.zitter) <= 0.03);
+  }
+  // turm
+  const tb = regien.reduce((s, X) => s + X.turm.bilder, 0);
+  if (tb) {
+    const ok = regien.reduce((s, X) => s + X.turm.rohrOk, 0) / tb, fr = regien.reduce((s, X) => s + X.turm.frei, 0) / tb;
+    const zi = regien.reduce((s, X) => s + X.turm.ziel, 0) / tb, mx = Math.max(...regien.map((X) => X.turm.rohrMax));
+    zeile(pre + 'turm: Blick ≤ 3° neben dem Rohr', '≥ 99 %', (ok * 100).toFixed(1) + ' % (max ' + mx.toFixed(2) + '°, ' + tb + ' Bilder)', ok >= 0.99);
+    zeile(pre + 'turm: Sicht frei', '≥ 95 %', (fr * 100).toFixed(1) + ' %', fr >= 0.95);
+    zeile(pre + 'turm: Ziel im Bild', '≥ 90 %', (zi * 100).toFixed(1) + ' %', zi >= 0.9);
+  } else zeile(pre + 'turm: Bilder', '> 0', 0, false);
+  // abfang
+  const fa = regien.reduce((s, X) => s + X.abf.faelle, 0), fi = regien.reduce((s, X) => s + X.abf.imBild, 0);
+  const vl = regien.flatMap((X) => X.abf.vorlauf);
+  zeile(pre + 'abfang/verfolger: Abfangort beim Abfang im Bild', '≥ 80 %', fa ? (fi / fa * 100).toFixed(1) + ' % von ' + fa : 'keine', fa > 0 && fi / fa >= 0.8, !!stub);
+  zeile(pre + 'abfang/verfolger: Vorlauf bis zum Abfang (s)', '1–3,5', vl.length ? Math.min(...vl).toFixed(2) + '–' + Math.max(...vl).toFixed(2) : '-',
+    vl.length > 0 && Math.min(...vl) >= 1 - EPS && Math.max(...vl) <= 3.5 + EPS, !!stub);
+  zeile(pre + 'Beispielnamen', '(Info)', [...new Set(regien.flatMap((X) => [...X.m.m.namen]))].filter((n) => /^(TURM|ZOOM|HERAN|ABFANG|VERFOLGER|TOTALE · ABWEHR)/.test(n)).slice(0, 6).join(' | ') || '-', true);
 }
 
 const b = [0, 0, 0, 0];
