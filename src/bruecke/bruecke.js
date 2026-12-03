@@ -91,7 +91,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const kapSt = raum.posten.kapitaen.stand;
   const RING = raum.kapitaenRing ?? { mitte: new THREE.Vector3(T.mitte.x, 0, T.mitte.z), radius: Math.hypot(kapSt.x - T.mitte.x, kapSt.z - T.mitte.z), winkelMin: -1.75, winkelMax: 1.75 };
   // hoch: Blickziel über der Holo-Ebene — gebeugt zeigt damit Tisch UND großen Schirm (Spieltest R25: Schirm oben abgeschnitten)
-  const ANSICHT = [{ ab: 0.45, auge: 2.02, seite: 0.35, vor: 0.75, hoch: 0.5 }, { ab: 1.5, auge: 3.15, seite: 0.5, vor: 0.1, hoch: 0 }];
+  // R36 (Setbauer): Ring 2,65, Augen fest über raum.kapitaenRing.vorbeugen (sonst wandert das Auge mit dem größeren Ring nach hinten)
+  const VORB = raum.kapitaenRing?.vorbeugen ?? { gebeugt: 0.45, draufsicht: 1.5 };
+  const ANSICHT = [{ ab: VORB.gebeugt, auge: 2.02, seite: 0.35, vor: 0.75, hoch: 0.5 }, { ab: VORB.draufsicht, auge: 3.15, seite: 0.5, vor: 0.1, hoch: 0 }];
   let kapAnsicht = 0, kapWinkel = 0, kapV = 0, kapVoraus = 0; // R33b: Gehgeschwindigkeit (rad/s) und Blick-Vorhalt (rad)
   let schwanken = 1, kopfUhr = 0; // R33c: Regler Kopfschwanken (0..2) und eigene Uhr (läuft auch in der Pause)
   const sitzKap = { stand: new THREE.Vector3(), blick: new THREE.Vector3() };
