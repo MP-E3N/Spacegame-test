@@ -32,3 +32,6 @@
   Farbe einer Linie im Bild ≠ Farbe in den Daten (AgX/Bloom) — beides nennen.
 
 - R25 (2026-11-28): Klick auf Kontakt am Kapitaenstisch setzte Wegpunkt statt zielVorgabe (blieb null) -> Prioritaet immer per Messwert pruefen, nicht nur Optik; Tasten mit repeat ohne bilder() dazwischen zaehlen nur einmal.
+- 2026-12-03 Runde 35 (Brücke + Kino) — `spiel.bruecke.test.taste` braucht den Code ('KeyQ'), nicht 'q'; `versatz` hat die
+  Schlüssel gier/nick. `spiel.kino.einstellung` ist ein wiederverwendetes Objekt → `.art`/`.schnitte` lesen; Schnitte nur im
+  Modus kino (C, außerhalb der Brücke) prüfen, dort treibt `spiel.bilder` die Regie (PL-Messung 20 s → 5 Schnitte).

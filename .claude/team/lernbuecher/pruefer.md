@@ -67,3 +67,6 @@
   ±160° hat (Ring vs. Kandidat-Suche in zwei Funktionen). DOM-Schilder per Vector3.project: matrixWorldInverse erst nach
   render() aktuell → updateMatrixWorld vor der Projektion. Deckel × Amplitude gegen die Protokoll-Grenze rechnen (1,3 × 4 cm).
   Zeitgrenzen-Risse unter Parallel-Last einzeln nachmessen (Generator 16,6 ms bei 50 ms). npm test 60 s.
+- 2026-12-03 Runde 35 (Durchsicht Action-Kamera, Tafel-Ruhe) — Leser, die während einer Pause ruhen, sehen beim Aufwachen alte
+  Zähler als neue Ereignisse (Phantom-Treffer) → nach Lücken > N Takte neu einlesen. Statusfelder (t.scharf) erst NACH dem Zweig
+  setzen, der sie bestimmt, nicht nach einem Platzhalter-Wert. Hysterese immer mit eigenem Feld, nicht mit dem Anzeige-Wert.

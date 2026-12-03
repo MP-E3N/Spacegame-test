@@ -43,3 +43,8 @@
   außerhalb der Schirmebene blähte das Schirmfeld per Projektion auf. Änderung: Aufsatz in der Feldebene, Prüfraster 21 × 11 mit
   Gegenprobe, Iteration vom Grundfeld aus, Griffe als EIN InstancedMesh. Messung: Übersicht 0/231, Projektion ≥ 65/66, Draw-Calls A 40.
   Lehre: Sichtprüfungen im Raster, nicht an 5 Punkten; bewegliche Teile über den ganzen Weg prüfen; Gehäuseprüfung in lokalen Koordinaten.
+- 2026-12-03 Runde 35 (Waffen-Pult 2,75 m mit Kamera, Navigator-Fach mit Schubhebel, Klappe flach) — Beobachtung: der Schalter
+  war nicht verdeckt durch sich selbst, sondern durch den additiven Gradring des Holotischs; der Schubhebel lag „im Feld“, war aber
+  schwarz auf schwarz; die Rastschilder steckten 1,5 mm hinter der 12-mm-Rückwand (Text unsichtbar). Änderung: Leuchtstreifen,
+  heller Griff, Schilder um FACH_T nach vorn, Test per Raycast + UV. Lehre: „im Feld“ ≠ „sichtbar“ — Kontrast und Verdeckung
+  prüfen; Holo-Hüllen (additiv, depthWrite aus) zählen als Verdecker; Schilder immer an die echte Vorderkante der Rückwand setzen.

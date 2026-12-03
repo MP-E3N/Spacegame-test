@@ -51,7 +51,8 @@ npm test           # Messflüge ohne Browser
 | `src/grafik/schiff/bollwerk.js` | Schlachtträger „BT-12 Bollwerk“ (Hauptschiff) |
 | `src/grafik/schiff/ambos.js` | Fregatte „FK-07 Ambos“ (gesichertes erstes Design) |
 | `src/grafik/schiff/bauteile.js`, `texturen.js` | gemeinsame Bausteine + Effekte, Rumpf-Texturen |
-| `src/grafik/kamera.js` | Außenkamera |
+| `src/grafik/kamera.js` | Außenkamera (Modi inkl. **kino** = Action-Kamera, R35) |
+| `src/grafik/actionkamera.js`, `tests/actionkamera.mjs` | Action-Kamera im BSG-Dokumentarstil (R35): Regie, 6 Einstellungen, Wackeln, Crash-Zoom, Sonne meiden — speist Außenansicht + Außen-Feed der Brücke |
 | `tests/flug.mjs`, `tests/schiffe.mjs` | Messflüge je Schiff + Kollision + Gleichlauf · Turm-Spaltmaß, Feld, Import-/Sim-Regel (ganz src/sim) |
 | `flak.html`, `src/labor/*` | **Flak-Labor** (Runde 6, Demo ohne Schiff): Seite, Prüfstand, Drohnen-Platzhalter, Kamera, HUD, Bedienfeld (R8), Reglerfeld `regler.js` (R11) |
 | `src/sim/flaklabor.js` | Labor-Sim-Welt: Drohnen → Turm-KI → Waffen (Treffer aus Schritt n wirken in Schritt n+1) |

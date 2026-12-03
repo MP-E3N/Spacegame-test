@@ -33,3 +33,8 @@
   Lehre: neue Lageregelung gegen JEDEN Autopiloten prüfen, der dieselbe Achse regelt; Bitgleichheit über den Schalter belegen
   (Wert 0 = alter Anker); Getter auf heißen Zustandsobjekten vermeiden. (Projektleitung: Kurs-Autopilot nur bei VOLLER Hilfe
   ≥ 0,999 neigen lassen — im Übergang bei steilem Bug rollte er sonst 18°.)
+- 2026-12-03 Runde 35 (Action-Kamera BSG-Stil, Modus kino) — Beobachtung: im ersten Browser-Lauf blickte die Rumpfkamera mit
+  einem Angreifer als Motiv ins All und direkt in die Sonne (Bild weiß); der Test mit einem Seed sah es nicht. Änderung: Sonnen-Rand
+  bei Auswahl, im Lauf und beim Reißschwenk, Hülle immer Motiv; nach Ruhe der Regie Zähler neu einlesen (sonst Phantom-Treffer).
+  Messung: 10 Seeds, Sonne 0 Bilder, Rumpf mit Schiff 100 %, Einstellung 2,5–3,0 s. Lehre: Regie-Bündel immer über mehrere Seeds
+  messen; jede Kamera, die ins All blicken kann, gegen die Sonnenrichtung prüfen; Ereignis-Leser nach Pausen neu synchronisieren.

@@ -141,3 +141,8 @@
   Bericht genau lesen (Schieber in Metern statt 0..1 fast übersehen). Eine alte Rahmen-Erweiterung (R33e) wirkte doppelt mit dem
   neuen Schirmfeld → nach jedem Geometrie-Merge den Bildausschnitt ansehen. Shell-Heredocs mit Umlauten/Backticks brachen zweimal →
   Edit-Skripte per Write-Datei.
+- 2026-12-03 Runde 35 (6 Nutzerpunkte, Brücke + Action-Kamera) — Gut: Frühwarnung fand die echte Ursache von Punkt 1 (Gradring
+  statt Schalter); Alt-Schwanken mit Scherungs-Messung belegt (0,11 → 0,0035). Schlecht: drei Nachbesserungen am Schubhebel
+  (schwarz, Schilder hinter dem Blech), weil ich nur „im Bild“ statt „lesbar“ geprüft habe; Breite je Meter hätte fast die
+  Kapitänstafel verkleinert. Lehre: Sichtprüfung = Screenshot aus der Spielerposition mit Lesbarkeit; globale Formeln auf ALLE
+  Tafeln prüfen, bevor sie für eine gedacht sind; schmale Pane-Breite verfälscht Zoom-Werte (Viewport fest setzen).

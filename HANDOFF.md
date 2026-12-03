@@ -4,10 +4,31 @@
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 34 gepusht**, 2026-12-02).
-> **Neuester Stand: Runde 34 (2026-12-02, Team) — Brücke: Aufsatz-Monitore an allen Pulten, Geschützkamera mit Handsteuerung,
-> Schubhebel mit Rasten + Schieber/Kippschalter, Flak-Reichweite 1–6 km (Regler + Schieber + Ring), Übersicht folgt dem Holotisch,
-> Außen-Schirm rechts (O), Glitches −15 %. Nutzer: „ist vorerst gut“ — gepusht. Runde 35 (Gegner, Raketen, Action-Kamera) geplant.**
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (24 Dateien, ~140 s).
+> **Neuester Stand: Runde 35 (2026-12-03, Team) — 6 Nutzerpunkte: AUSSEN-Schalter frei, Tafeln nach Alt ruhig, Waffen-Pult
+> breiter mit Geschützkamera, Action-Kamera im BSG-Stil (Feed + Außenansicht „kino“ per C), FPS-Zähler (F7), Navigator-Tafel
+> halbiert + Schubhebel links. Lokal committet, NICHT gepusht; Nutzer-Urteil offen. Gegner/Raketen (alter R35-Plan) noch offen.**
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (25 Dateien, ~140 s).
+
+## Runde 35 (2026-12-03, Team) — Brücke + Action-Kamera (Nutzerliste 6 Punkte)
+Protokoll `.claude/team/protokolle/2026-12-03-runde35.md` (Recherche BSG-Kamera, Entscheidungen E-R35-1 … 5, Spieltest, Retro).
+- **P1 Schalter verdeckt:** Ursache war der additive Gradring des Holotischs (y 1,12) über dem Kapitänspult → Ring liegt jetzt auf
+  dem Tischglas (`tisch.platte` + 3 mm, lagetisch.js). Rote Schutzklappe am AUSSEN-Schalter flach geklappt.
+- **P2 Tafeln schwanken nach Alt:** `tafeln.aktualisiere(…, ruhig)` — SCHARF (affin + Zoom) nur bei ruhigem Kopf (Posten, kein Alt,
+  |Versatz| < 0,006 rad), sonst matrix3d; Zoom-Hysterese mit eigenem Feld. Scherung 0,11 → ≤ 0,0035, genau 2 Wechsel.
+- **P3 Waffen-Pult:** 2,75 m breit, Geschützkamera 0,80 × 0,45 im Schirmfeld (Kamera | Tafel | Lage), Schwenkarm entfällt.
+- **P4 Action-Kamera** (`src/grafik/actionkamera.js`, Flugsystem): Regie mit Ereignissen (Treffer, Abschuss, Salve), 6 Einstellungen
+  (Tele, Totale, Rumpf, Vorbeiflug, Schulter, Crash-Zoom) + Reißschwenk, Schnitt ~2,5–3 s, Handwackeln, Fokus-Suchen (weiches Bild im
+  Feed), meidet die Sonne. Läuft auf dem großen rechten Schirm (O) und als Außenansicht **kino** (C). Regler **KINO-WACKELN** 0–200 %
+  im ⚙-Feld. `spiel.kino` (Testwert `einstellung.art/.schnitte`).
+- **P5 FPS-Zähler:** unten rechts (außen über „Esc Menü“, Brücke Ecke), FPS + mittlere/schlechteste ms, gelb < 55, rot < 45, **F7**.
+- **P6 Navigator:** Tafel 0,45 × 0,56 rechts (800 px/m → 360 × 448 px), links Fach mit senkrechtem Schubhebel (oben = mehr),
+  Leuchtstreifen, Rastschilder SCHUB/VOLLE/HALBE/LANGSAM/HALT/ZURÜCK lesbar.
+- **Spieltest:** alle 6 Punkte OK, kein Muss. **Kann (offen):** Debug-Leiste oben rechts liegt in der Q-Ansicht halb über dem
+  AUSSEN-Hebel; Schubgriff in HALT verdeckt „ZURÜCK“ teilweise.
+- **Offen/ungeprüft:** Gradring-Parallaxe bis ~9° (Schätzung); Action-Kamera schneidet auch in der Pause weiter; Feed-Takt 15 Hz
+  (24 Hz im verdeckten Pane nicht messbar); Sonnen-Abstand 2° (bei Blendung `KINO.sonne.halten` 4–6°); Crash-Zoom-Häufung ~alle 20 s.
+- **Nutzer fragen:** Action-Kamera — Schnitte zu schnell/langsam, Wackeln zu stark (Regler)? Crash-Zooms zu oft? Schubhebel-Lage gut?
+  Waffen-Pult mit Kamera so richtig? Tafeln nach Alt jetzt ruhig? Kann-Punkte beheben? Push gewünscht?
 
 ## Runde 34 (2026-12-02, Team) — Brücke (Nutzerliste 8 Punkte, aufgeteilt: R34 Brücke, R35 Gefecht)
 Protokoll `.claude/team/protokolle/2026-12-02-runde34.md` (Recherche BSG-Kamera/Deadlock/Flak, Entscheidungen E-R34-1 … 6).
