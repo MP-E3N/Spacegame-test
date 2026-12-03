@@ -23,7 +23,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { brueckenTexturen, KACHEL, schildUV } from './texturen.js';
+import { brueckenTexturen, KACHEL, schildUV, LEUCHT_UV } from './texturen.js';
 import { FAHRTSTUFEN } from '../../netz/stationsbefehle.js';
 
 /** Lagetisch: Mitte bei z (Raum, Variante A), Platte (Glas) auf Höhe platte, Holo-Radius radius, Außenrand rand. */
@@ -165,8 +165,9 @@ export function werkstatt() {
     spanten: std({ map: T.wand, bumpMap: T.wandRelief, bumpScale: 0.6, color: 0x8a8e8c, roughness: 0.7, metalness: 0.45 }),
     boden: std({ map: T.boden, bumpMap: T.bodenRelief, bumpScale: 1.5, color: 0xffffff, roughness: 0.55, metalness: 0.6 }),
     pult: std({ map: T.wand, bumpMap: T.wandRelief, bumpScale: 0.5, color: 0x7c8278, roughness: 0.72, metalness: 0.4 }),
-    // R35: Schilder hinterleuchtet (emissiveMap = nur Schriftpunkte; 0,45 → Schrift ≈ 0,3 linear, unter der Bloom-Schwelle)
-    bedien: std({ map: T.bedien, emissiveMap: T.bedienLeucht, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.7, metalness: 0.35 }),
+    // R35: Schilder hinterleuchtet (emissiveMap = nur Schriftpunkte + Bernstein-Leuchtfeld; 0,8 → übrige Schrift ≈ 0,3,
+    // Schub-Rasten 0,8 linear, unter der Bloom-Schwelle 1,1)
+    bedien: std({ map: T.bedien, emissiveMap: T.bedienLeucht, emissive: 0xffffff, emissiveIntensity: 0.8, roughness: 0.7, metalness: 0.35 }),
     rahmen: std({ color: 0x2c2e30, roughness: 0.42, metalness: 0.8 }),
     rohre: std({ color: 0x6e6a5e, roughness: 0.6, metalness: 0.45 }),
     kabel: std({ color: 0x18191a, roughness: 0.85, metalness: 0.05 }),
@@ -317,6 +318,13 @@ export function werkstatt() {
     const dx = anker === 'links' ? w / 2 : anker === 'rechts' ? -w / 2 : 0;
     return dazu('bedien', g, mal(m, M(dx, 0.0015, 0, -Math.PI / 2)));
   };
+  /** R35 Leuchtstreifen (bernstein, hinterleuchtet) w × l flach im Plattenrahmen m (l längs Z) — Teil des bedien-Netzes,
+   *  Leuchtkraft über dessen emissiveMap (dimmt im Stromausfall mit) → 0 Draw-Calls. */
+  const leuchtstreifen = (w, l, m) => {
+    const g = new THREE.PlaneGeometry(w, l), uv = g.attributes.uv, r = LEUCHT_UV;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, r.u0 + uv.getX(i) * (r.u1 - r.u0), r.v0 + uv.getY(i) * (r.v1 - r.v0));
+    return dazu('bedien', g, mal(m, M(0, 0, 0, -Math.PI / 2)));
+  };
   /** Matrix mit Maßstab (für die Einheits-Walze der Griffe: r 0,5, Höhe 1, Achse Y). */
   const S = (x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
     _e.set(rx, ry, rz, 'YXZ'); _q.setFromEuler(_e);
@@ -324,7 +332,7 @@ export function werkstatt() {
   };
   /** Alle beweglichen Griffe = Instanzen EINER Walze (ein Draw-Call, baueNetze legt das InstancedMesh an). */
   const griffe = { teile: [], liste: [], mesh: null };
-  const GRIFF_F = { metall: [0.5, 0.5, 0.47], schwarz: [0.035, 0.035, 0.035], rot: [0.5, 0.05, 0.03], gelb: [0.62, 0.42, 0.05], weiss: [0.62, 0.6, 0.52] };
+  const GRIFF_F = { metall: [0.5, 0.5, 0.47], schwarz: [0.035, 0.035, 0.035], rot: [0.5, 0.05, 0.03], gelb: [0.62, 0.42, 0.05], weiss: [0.62, 0.6, 0.52], stahl: [0.82, 0.82, 0.78], bernstein: [0.9, 0.5, 0.06] };
   const _gm = new THREE.Matrix4(), _gb = new THREE.Matrix4(), _gp = new THREE.Vector3();
   /**
    * Bewegliches Bedienelement (S1). rahmen = Welt-Matrix des Bezugs bei Wert min; bahn 'linear' (entlang achse, lokal,
@@ -411,28 +419,33 @@ export function werkstatt() {
    *  Kulissenwange (HALT rot) und ein Schild daneben. stufen = FAHRTSTUFEN ({ name, hebel }). m = Plattenrahmen Mitte.
    *  R35: hoch = Griffhöhe über der Platte, quer = Länge des Quergriffs, schildH = Schildhöhe (m); el.schilder = Box3
    *  (Welt) aller Schilder (Prüfung „im Feld“). */
-  const schubhebel = (m, { name = 'schub', laenge = 0.26, stufen, hoch = 0.215, quer = 0.15, schildH = 0.017 }) => {
+  const schubhebel = (m, { name = 'schub', laenge = 0.26, stufen, hoch = 0.215, quer = 0.15, schildH = 0.017, leucht = false }) => {
     const min = stufen[0].hebel, max = stufen[stufen.length - 1].hebel, zU = (v) => laenge / 2 - (v - min) / (max - min) * laenge;
     const schilder = [];
     kasten('rahmen', 0.1, 0.012, laenge + 0.08, mal(m, M(0, 0.006, 0)));                 // Grundplatte
     kasten('kabel', 0.026, 0.003, laenge + 0.03, mal(m, M(0, 0.0135, 0)));                // Schlitz
     for (const s of [1, -1]) kasten('rahmen', 0.012, 0.04, laenge + 0.08, mal(m, M(s * 0.03, 0.032, 0))); // Kulissenwangen
+    // R35 (Spieltest PL: „schwarz in schwarz“): Schlitz bernsteinfarben hinterleuchtet, Rastschilder groß + hell, SCHUB darüber
+    if (leucht) leuchtstreifen(0.018, laenge + 0.02, mal(m, M(0, 0.0152, 0)));
     for (const st of stufen) {
       const z = zU(st.hebel);
-      kasten(st.hebel === 0 ? 'griffRot' : 'griffGelb', 0.014, 0.003, 0.006, mal(m, M(0.03, 0.0535, z)));  // Rastkerbe
-      schilder.push(schild(st.name.toUpperCase(), mal(m, M(0.058, 0, z)), schildH, 'links'));
+      kasten(st.hebel === 0 ? 'griffRot' : 'griffGelb', leucht ? 0.03 : 0.014, 0.003, 0.006, mal(m, M(leucht ? 0.042 : 0.03, 0.0535, z)));  // Rastkerbe
+      schilder.push(schild(st.name.toUpperCase(), mal(m, M(leucht ? 0.064 : 0.058, 0, z)), schildH, 'links'));
     }
-    schilder.push(schild('SCHUB', mal(m, M(-0.058, 0, 0)), schildH, 'rechts'));
+    if (leucht) schilder.push(schild('SCHUB', mal(m, M(0, 0, -laenge / 2 - 0.05 - schildH / 2)), schildH));
+    else schilder.push(schild('SCHUB', mal(m, M(-0.058, 0, 0)), schildH, 'rechts'));
     const el = bewegt({
       name, art: 'hebel', min, max, rasten: stufen.map((s) => s.hebel), start: 0, rahmen: mal(m, M(0, 0, laenge / 2)), achse: V(0, 0, -1), weg: laenge,
       griff: V(0, hoch, 0), teile: [
         { m: S(0, (0.017 + hoch - 0.041) / 2, 0, 0.02, hoch - 0.058, 0.02), farbe: 'metall' }, // Stange 0,017 … hoch − 0,041
-        { m: S(0, hoch - 0.025, 0, 0.026, 0.03, 0.026), farbe: 'schwarz' },               // Hals
-        { m: S(0, hoch, 0, 0.038, quer, 0.038, 0, 0, Math.PI / 2), farbe: 'schwarz' },    // Quergriff (T)
+        { m: S(0, hoch - 0.025, 0, 0.026, 0.03, 0.026), farbe: leucht ? 'metall' : 'schwarz' }, // Hals
+        { m: S(0, hoch, 0, 0.038, quer, 0.038, 0, 0, Math.PI / 2), farbe: leucht ? 'stahl' : 'schwarz' }, // Quergriff (T)
         { m: S(0, hoch + 0.022, 0, 0.024, 0.008, 0.024), farbe: 'gelb' },                 // Rastknopf
+        // R35: Bernstein-Kappen an den Griffenden (heller Stahl + Kappe = auf einen Blick vor dem dunklen Fach)
+        ...(leucht ? [1, -1].map((s) => ({ m: S(s * (quer / 2 + 0.008), hoch, 0, 0.044, 0.016, 0.044, 0, 0, Math.PI / 2), farbe: 'bernstein' })) : []),
       ],
     });
-    el.schilder = new THREE.Box3();
+    el.schilder = new THREE.Box3(); el.schildH = schildH;
     for (const g of schilder) { g.computeBoundingBox(); el.schilder.union(g.boundingBox); }
     zahl.kleinteile++;
     return el;
@@ -744,11 +757,12 @@ export function baueHufeisen(W, { tz, funken }) {
     // R34 (Nutzer: „primär Tastaturen, Regler; Pilot hat einen Schubregler, der sich bewegt“): Tastenblock links,
     // Steuerhorn Mitte. R35: Schubhebel im Fach (oben = mehr Schub) — WARUM dort: auf der Platte rechts unten war er vom
     // Posten aus angeschnitten; in der Schirmebene liegt er im Bildausschnitt. Griff kurz (15 cm), damit er aus der
-    // Rahmen-Ansicht nicht über die Tafel ragt; Schilder 2,4 cm hoch (lesbar auf ~1,2 m).
+    // Rahmen-Ansicht nicht über die Tafel ragt; R35 Nachbesserung: Schilder 4,6 cm (Schrift 3,6 cm), hell hinterleuchtet, Schlitz bernstein, Griff Stahl +
+    // Bernstein-Kappen; Hebel links im Fach (u −0,11), damit die breiten Schilder rechts daneben ins Fach passen.
     bedien: (p, fach) => {
       tastenblock(p(-0.6, 0.2));
       steuerhorn(p(0, 0.19));
-      return { schub: schubhebel(fach(-0.02, 0), { stufen: FAHRTSTUFEN, laenge: 0.33, hoch: 0.15, quer: 0.11, schildH: 0.024 }) };
+      return { schub: schubhebel(fach(-0.11, 0.0), { stufen: FAHRTSTUFEN, laenge: 0.33, hoch: 0.15, quer: 0.11, schildH: 0.046, leucht: true }) };
     },
   });
   // R27: Waffen mit Feuerleit-Lageschirm 4:3 rechts, Technik mit Schadensbild 11:6 (≈ 1,83:1, Schiff längs) links —

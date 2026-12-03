@@ -1381,6 +1381,27 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
     zeile('R35: Navigator-Tafel 0,45 × 0,56 · Schubhebel + Schilder über 5 Stellungen ganz im Feld und in der Rahmen-Ansicht · achse = oben in der Schirmebene', 'alle · NDC ≤ 0,98',
       fehl.length ? fehl.join('; ') : `Tafel ${g.width.toFixed(2)}×${g.height.toFixed(2)} Mitte ${f2(T.getWorldPosition(new THREE.Vector3()))} · Weg ${(e.weg * 100).toFixed(0)} cm · achse·oben ${e.achse.dot(oben).toFixed(3)} · NDC ${ndc.toFixed(2)} · Schilderfeld ${(schildH * 100).toFixed(1)} cm hoch`,
       !fehl.length && Math.abs(g.width - 0.45) < 1e-6 && e.weg >= 0.3 && e.weg <= 0.36);
+    // R35 Nachbesserung (Spieltest PL: „schwarz in schwarz, Schilder unlesbar“): Schrift ≥ 3,5 cm, in der Rahmen-Ansicht
+    // (wie tafeln.rahmen, 70°, 4:3 und 16:9) ≥ 10 px bei 768 px Bildhöhe, Schilder zwischen Lage- und Tafelrahmen
+    {
+      const pxBei = (schildH, aspekt) => {
+        const tvA = Math.tan(35 * Math.PI / 180), thA = tvA * aspekt, d = Math.max((f.breite / 2 / 0.88) / thA, (f.hoehe / 2 / 0.86) / tvA);
+        const k = new THREE.PerspectiveCamera(70, aspekt, 0.05, 50); k.position.copy(f.mitte).addScaledVector(f.normal, d); k.lookAt(f.mitte); k.updateMatrixWorld(); k.updateProjectionMatrix();
+        const mS = e.schilder.getCenter(new THREE.Vector3()), schrift = schildH * 14 / 18;
+        const a = mS.clone().addScaledVector(oben, schrift / 2).project(k), b = mS.clone().addScaledVector(oben, -schrift / 2).project(k);
+        return Math.abs(a.y - b.y) / 2 * 768;
+      };
+      const px43 = pxBei(e.schildH, 4 / 3), px169 = pxBei(e.schildH, 16 / 9), alt = pxBei(0.017, 4 / 3);
+      const uL = feldLage(f, rechts, P.lage.getWorldPosition(new THREE.Vector3())).u, uT = feldLage(f, rechts, T.getWorldPosition(new THREE.Vector3())).u;
+      const lagG = P.lage.geometry.parameters.width, randL = uL + Math.sign(uT - uL) * (lagG / 2 + 0.03), randT = uT - Math.sign(uT - uL) * (g.width / 2 + 0.03);
+      const us = ecken8(e.schilder).map((p) => feldLage(f, rechts, p).u), lo = Math.min(randL, randT), hi = Math.max(randL, randT);
+      const imFach = us.every((u) => u >= lo && u <= hi);
+      const hell = B.netze.bedien.material.emissiveIntensity;
+      zeile('R35: Schub-Schilder — Schrift ≥ 3,5 cm · Rahmen-Ansicht ≥ 10 px bei 768 px (4:3 / 16:9) · im Fach zwischen Lage- und Tafelrahmen · hinterleuchtet', 'alle',
+        `Schrift ${(e.schildH * 14 / 18 * 100).toFixed(1)} cm · ${px43.toFixed(1)} / ${px169.toFixed(1)} px · Fach ${lo.toFixed(3)}…${hi.toFixed(3)}, Schilder ${Math.min(...us).toFixed(3)}…${Math.max(...us).toFixed(3)} m · Leuchtkraft ${hell.toFixed(2)}`,
+        e.schildH * 14 / 18 >= 0.035 && px43 >= 10 && px169 >= 10 && imFach && hell > 0.5);
+      zeile('Gegenprobe: Schild 1,7 cm (vor R35) in der Rahmen-Ansicht 4:3', '< 10 px', alt.toFixed(1) + ' px', alt < 10);
+    }
     const weg = e.schilder.clone().translate(new THREE.Vector3(0, -0.5, 0));
     zeile('Gegenprobe: Schilder 0,5 m tiefer (auf der Platte)', 'außerhalb', imFeld(f, rechts, ecken8(weg)) ? 'drin' : 'außerhalb', !imFeld(f, rechts, ecken8(weg)));
     // Sicht Stand / Rahmen-Auge → Tafel + Lage (je 21 × 11) + Regler: kein Strahl darf zuerst den Hebel treffen

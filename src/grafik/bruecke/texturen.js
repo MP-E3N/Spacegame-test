@@ -4,7 +4,7 @@
 // LIEFERT: brueckenTexturen() → { wand, wandRelief, boden, bodenRelief, tafel, tafelLeucht, deko, glas, warn,
 //          schirmGruen, schirmBernstein, bedien, bedienLeucht (R35), schaden } (alles THREE.DataTexture) · KACHEL = { wand, boden, tafel,
 //          warn, bedien } (m je Kachel) · R34: schildUV(text) → { u0, u1, v0, v1, verh } (Schilder-Atlas in bedien) ·
-//          SCHILD_TEXTE
+//          SCHILD_TEXTE · R35: HELL_SCHILDER, LEUCHT_UV (bernsteinfarbenes Leuchtfeld im Atlas)
 // REGEL: kein DOM (DataTexture statt Canvas) → der Raum lässt sich in node bauen und zählen (tests/bruecke.mjs).
 //        Fester Startwert (zufall) → gleiches Bild bei jedem Start. Bildzeile 0 = OBEN (wird beim Erzeugen gedreht,
 //        weil DataTexture keine flipY kennt: Zeile 0 der Daten = v 0 = unten).
@@ -269,11 +269,16 @@ function bedienTextur(rnd) {
       const gl = GLYPHEN[ch];
       if (gl) for (let j = 0; j < 7; j++) for (let i = 0; i < 5; i++) if (gl[j][i] === '1') {
         f.rechteck(x0 + i * SCHILD.px, r.y + SCHILD.rand + j * SCHILD.px, SCHILD.px, SCHILD.px, g8(214), g8(208), g8(180));
-        l.rechteck(x0 + i * SCHILD.px, r.y + SCHILD.rand + j * SCHILD.px, SCHILD.px, SCHILD.px, g8(214), g8(208), g8(180));
+        const hl = HELL_SCHILDER.has(text) ? g8(255) : g8(166);   // R35: Schub-Rasten voll hell, übrige gedämpft
+        l.rechteck(x0 + i * SCHILD.px, r.y + SCHILD.rand + j * SCHILD.px, SCHILD.px, SCHILD.px, hl, hl * 0.97, hl * 0.84);
       }
       x0 += 6 * SCHILD.px;
     }
   }
+  // R35 Leuchtfeld (Bernstein) für hinterleuchtete Schlitze/Streifen: in Grundbild UND Leuchtkarte (WARUM beides: auch
+  // ohne Licht bernstein, im Stromausfall dimmt es über das bedien-Material mit)
+  f.rechteck(LEUCHT.x, LEUCHT.y, LEUCHT.w, LEUCHT.h, g8(255), g8(170), g8(60));
+  l.rechteck(LEUCHT.x, LEUCHT.y, LEUCHT.w, LEUCHT.h, g8(255), g8(160), g8(40));
   return { bedien: f.textur(), bedienLeucht: l.textur() };
 }
 
@@ -310,6 +315,12 @@ const schildLage = new Map();
     x += w + SCHILD.luecke;
   }
 }
+/** R35: Schilder, die in der Leuchtkarte voll hell stehen (Schubhebel-Rasten im Navigator-Fach). */
+export const HELL_SCHILDER = new Set(['ZURÜCK', 'HALT', 'LANGSAM', 'HALBE', 'VOLLE', 'SCHUB']);
+/** R35 Leuchtfeld im Atlas (Bildpixel, unter den Schildern, über dem Platten-Bereich v ≤ 0,4). */
+const LEUCHT = { x: 0, y: 112, w: 32, h: 16 };
+/** UV-Mitte des Leuchtfelds (Rand 4 px weg vom Filter-Saum) → { u0, u1, v0, v1 }. */
+export const LEUCHT_UV = { u0: (LEUCHT.x + 4) / 256, u1: (LEUCHT.x + LEUCHT.w - 4) / 256, v0: 1 - (LEUCHT.y + LEUCHT.h - 4) / 256, v1: 1 - (LEUCHT.y + 4) / 256 };
 /** UV-Rechteck eines Schilds in T.bedien (v = 1 oben) + Seitenverhältnis Breite/Höhe. */
 export function schildUV(text) {
   const r = schildLage.get(text);
