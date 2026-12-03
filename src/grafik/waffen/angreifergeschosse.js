@@ -2,7 +2,7 @@
 //        anders als die orange Flak-Spur — man soll auf einen Blick sehen, wer auf wen schießt.
 //        R23 (Wunsch KI): schwere Kanone des Panzerboots (pool.art[i] = 1) als dickere, längere, gelbgrüne Spur.
 // LIEFERT: erstelleAngreiferGeschossGrafik(scene, { max }) → { aktualisiere(pool, alpha, bezugVel?), zaehler: { spuren, schwer },
-//          netz, netzSchwer }
+//          netz, netzSchwer } · spurNetz(scene, max, breite, rand, kern, name) (R36, Export)
 //          pool = Geschoss-Pool der Angreifer-KI { max, aktiv (Uint8), pos/vorPos/vel (Float64 ×3), alter (Takte)?,
 //          art (Uint8, 0 Autokanone | 1 schwere Kanone)? } in WELT. Ohne art: alles Autokanone (wie R22).
 //          bezugVel (optional, {x,y,z}) = Tempo des Beobachters (Spielerschiff): der Schweif folgt dem Tempo relativ dazu.
@@ -23,8 +23,8 @@ const FARBE_RAND = [0.25, 1.0, 0.35], FARBE_KERN = [0.8, 1.0, 0.75];
 // man schon von weitem vom Autokanonen-Hagel unterscheiden; gleiche Grünfamilie = Feind.
 const SCHWER = { laenge: 40, breite: 2.4, hell: 7, rand: [0.7, 1.0, 0.2], kern: [1.0, 1.0, 0.7] };
 
-/** Ein Spur-Netz mit Vorrat max (eine Art). */
-function spurNetz(scene, max, breite, rand, kern, name) {
+/** Ein Spur-Netz mit Vorrat max (eine Art). R36: exportiert (Raketen, NB-PDC-Stöße) → { g, puffer { aKopf, aSchweif, aHell }, netz }. */
+export function spurNetz(scene, max, breite, rand, kern, name) {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3));
   g.setIndex([0, 1, 2, 2, 1, 3]);

@@ -4,7 +4,9 @@
 // LIEFERT: erstelleGefecht({ typ?, daten?, werte? } = {}) → { welt, schiff, flak, ki, angreifer, zieleLokal, daten, lafetten,
 //          zaehler, abschuesse, schritt(dt, steuerBefehl, flakBefehl) → { kollision, treffer }, zuruecksetzen(), pruefsumme(),
 //          typ, istForm, stumm [{ index, id }], schussfeld [0..1 je Lafette], abstaende (Form) | null, hoehenfeld | null,
-//          ueberzaehlig (Türme über 255, nicht bewaffnet), befehl(b) → { ok, grund?, anzahl? } (R28) } · formAbstaende(daten)
+//          ueberzaehlig (Türme über 255, nicht bewaffnet), befehl(b) → { ok, grund?, anzahl? } (R28),
+//          raketen, nahabwehr (R36, siehe unten) } — R36: startwerte?: { raketen, nahabwehr } (Messläufe mit anderen
+//          Zufallsfolgen; fehlt = START) · formAbstaende(daten)
 //          · GEFECHT_FORM · GEFECHT_BEFEHL
 // BEFEHLE (R28, Schnittstelle I — Konsole im Gefechtstest): befehl() prüft sofort und stellt in eine Warteschlange (fester
 //   Vorrat, wie zentrale.befehl); ausgeführt ZU BEGINN des nächsten schritt(), vor dem Schiffsschritt.
@@ -36,6 +38,16 @@
 //   - stumm = Türme, die nirgends feuern können (Montagefehler bleiben drin und werden hier gemeldet; grund 'im_rumpf' =
 //     Zapfen steckt im Material → Turm ganz gesperrt, sonst 'kein_schussfeld');
 //     schussfeld[i] = Anteil erreichbarer Richtungen (Gier × Nick in den Turm-Grenzen) — für beide Wege berechnet.
+// R36 (Nutzer: „unsichtbare Blase … Flak-Explosionen auf der Oberfläche … kein 100-%iger Schutz“, E-R36-2/3/4):
+//   gefecht.raketen (waffen/raketen.js, eigener Pool 64, NICHT in angreifer.ziele — die Flak schießt nicht auf Raketen) und
+//   gefecht.nahabwehr (waffen/nahabwehr.js, Abwehrblase + NB-PDC, Grundwert AUS). Befehle über dieselbe Schlange:
+//   { art: 'salve', anzahl 1..24, abstand 1000..6000 m, peilung rad (WELT wie spawn), hoehe ±6000 (fehlt = 0) } — zu wenig
+//     freie Raketen: so viele wie möglich + grund; Wrack: abgewiesen (und beim Ausführen übersprungen);
+//   { art: 'nahabwehr', an?: bool, radius?: 80..250 m } (mindestens eins von beiden).
+//   REIHENFOLGE: 2b) Raketen fliegen nach den Angreifern; Rumpftreffer = derselbe Weg wie Angreifer-Treffer (hp, zaehler,
+//   zusammengeführte feste Liste für lageZ.treffer → Zentrale). 6) Nahabwehr NACH flak.schritt — ihr Jäger-Schaden steht
+//   dann in flak.ereignisse.treffer (flak.fremdTreffer) und wirkt im nächsten Schritt wie Flak-Schaden.
+//   Wrack: kein Raketenschaden, Blase aus. „Feuer halt“ schaltet die Blase NICHT ab. Ohne Salve/Blase aus: bitgleich.
 import { erstelleSimWelt } from './welt.js';
 import { SCHIFFSDATEN, rumpfSperre, registriereSchiff } from './schiffe/index.js';
 import { erstelleFlak, FLAK, reichweiteWert } from './waffen/flak.js';
@@ -48,8 +60,10 @@ import { formHoehenfeld } from './form/geschuetze.js';
 import { punktInForm } from './form/kugeln.js';
 import { koerperListe } from './form/form.js';
 import { erstelleZentrale } from './zentrale.js';
+import { erstelleRaketen, RAKETE } from './waffen/raketen.js';
+import { erstelleNahabwehr, NAHABWEHR } from './waffen/nahabwehr.js';
 
-const START = { flak: 303, ki: 202, angreifer: 101 };
+const START = { flak: 303, ki: 202, angreifer: 101, nahabwehr: 404, raketen: 505 };
 const ABSCHUSS_VORRAT = 32;
 const FEST = new Set(['bollwerk', 'ambos']);
 /** R28 Befehls-Warteschlange (Konsole). WARUM 16: mehr als ein Mensch zwischen zwei Takten tippt; Überlauf → abgewiesen. */
@@ -105,7 +119,7 @@ function schussfelder(flak, lafetten) {
   });
 }
 
-export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}) {
+export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, startwerte } = {}) {
   const istForm = !!formDaten;
   const name = typ ?? (istForm ? 'form:' + formDaten.name : 'bollwerk');
   if (istForm) {
@@ -146,6 +160,10 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
   angreifer = istForm ? erstelleAngreifer({ startwert: START.angreifer, abstand: abstaende.angreifer })
     : erstelleAngreifer({ startwert: START.angreifer });
   const schussfeld = schussfelder(flak, lafetten);
+  // R36: Raketen + Abwehrblase (eigene Zufallsströme; ohne Salve / Blase aus wirkungslos)
+  const raketen = erstelleRaketen({ startwert: startwerte?.raketen ?? START.raketen });
+  const nahabwehr = erstelleNahabwehr({ startwert: startwerte?.nahabwehr ?? START.nahabwehr, daten, hoehe: hoehenfeld ? hoehenfeld.hoehe : null });
+  const trefferAlle = []; // zusammengeführte Treffer (Angreifer + Raketen) für die Zentrale — nur gefüllt, wenn Raketen trafen
   const stumm = [];
   schussfeld.forEach((f, i) => {
     if (f === 0) stumm.push({ index: i, id: lafetten[i].id, grund: grundImRumpf?.has(lafetten[i]) ? 'im_rumpf' : 'kein_schussfeld' });
@@ -164,7 +182,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
   const halt = {}; // Haltebefehl für das Wrack — WARUM fest angelegt: keine neuen Objekte im Schritt (Befund Prüfer R14)
 
   // ---------- R28 Befehle (Konsole) ----------
-  const schlange = Array.from({ length: GEFECHT_BEFEHL.warteschlange }, () => ({ art: '', typ: 'boot', anzahl: 0, abstand: 0, peilung: 0, hoehe: 0, an: true }));
+  const schlange = Array.from({ length: GEFECHT_BEFEHL.warteschlange }, () => ({ art: '', typ: 'boot', anzahl: 0, abstand: 0, peilung: 0, hoehe: 0, an: true, anGesetzt: false, m: NaN }));
   let inSchlange = 0;
   const befehlZaehler = { angenommen: 0, abgewiesen: 0 };
   const abweisen = (grund) => { befehlZaehler.abgewiesen++; return { ok: false, grund }; };
@@ -177,6 +195,13 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
       if (q.art === 'leeren') frei = angreifer.spawnGrenzen.plaetze;
       else if (q.art === 'spawn') frei -= Math.min(frei, q.anzahl);
     }
+    return frei;
+  }
+
+  /** R36: freie Raketen-Plätze, wenn die Schlange bis hierher ausgeführt ist. */
+  function raketenNachSchlange() {
+    let frei = raketen.frei();
+    for (let k = 0; k < inSchlange; k++) if (schlange[k].art === 'salve') frei -= Math.min(frei, schlange[k].anzahl);
     return frei;
   }
 
@@ -204,7 +229,28 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
       const q = schlange[inSchlange++]; q.art = 'wellen'; q.an = b.an;
     } else if (b.art === 'leeren') {
       schlange[inSchlange++].art = 'leeren';
-    } else return abweisen(`unbekannte art „${b.art}“ (spawn, wellen, leeren)`);
+    } else if (b.art === 'salve') {
+      const R = RAKETE;
+      if (!Number.isInteger(b.anzahl) || b.anzahl < 1 || b.anzahl > R.anzahlMax) return abweisen(`anzahl 1–${R.anzahlMax}`);
+      if (!Number.isFinite(b.abstand) || b.abstand < R.abstandMin || b.abstand > R.abstandMax) return abweisen(`abstand ${R.abstandMin}–${R.abstandMax} m`);
+      if (!Number.isFinite(b.peilung)) return abweisen('peilung fehlt (rad)');
+      const hoehe = b.hoehe ?? 0;
+      if (!Number.isFinite(hoehe) || Math.abs(hoehe) > R.hoeheMax) return abweisen(`hoehe ±${R.hoeheMax} m`);
+      if (schiff.z.zerstoert) return abweisen('Schiff zerstört');
+      const frei = raketenNachSchlange();
+      if (frei <= 0) return abweisen(`keine freien Raketen (${R.max} unterwegs)`);
+      const n = Math.min(frei, b.anzahl);
+      antwort = n < b.anzahl ? { ok: true, anzahl: n, grund: `nur ${n} von ${b.anzahl} — Raketen-Vorrat voll` } : { ok: true, anzahl: n };
+      const q = schlange[inSchlange++];
+      q.art = 'salve'; q.anzahl = n; q.abstand = b.abstand; q.peilung = b.peilung; q.hoehe = hoehe;
+    } else if (b.art === 'nahabwehr') {
+      const hatAn = b.an !== undefined, hatR = b.radius !== undefined, N = NAHABWEHR.radius;
+      if (!hatAn && !hatR) return abweisen('an oder radius fehlt');
+      if (hatAn && typeof b.an !== 'boolean') return abweisen('an muss true oder false sein');
+      if (hatR && (!Number.isFinite(b.radius) || b.radius < N.min || b.radius > N.max)) return abweisen(`radius ${N.min}–${N.max} m`);
+      const q = schlange[inSchlange++];
+      q.art = 'nahabwehr'; q.anGesetzt = hatAn; q.an = hatAn ? b.an : true; q.m = hatR ? b.radius : NaN;
+    } else return abweisen(`unbekannte art „${b.art}“ (spawn, wellen, leeren, salve, nahabwehr)`);
     befehlZaehler.angenommen++;
     return antwort;
   }
@@ -215,6 +261,8 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
       if (q.art === 'spawn') angreifer.spawne(q.typ, q.anzahl, q.abstand, q.peilung, q.hoehe, schiff.z);
       else if (q.art === 'wellen') angreifer.setzeWellen(q.an);
       else if (q.art === 'leeren') angreifer.leeren();
+      else if (q.art === 'salve') { if (!schiff.z.zerstoert) raketen.salve(q.anzahl, q.abstand, q.peilung, q.hoehe, schiff.z, daten.kugeln); }
+      else if (q.art === 'nahabwehr') { if (q.anGesetzt) nahabwehr.setzeAn(q.an); if (Number.isFinite(q.m)) nahabwehr.setzeRadius(q.m); }
       q.art = '';
     }
     inSchlange = 0;
@@ -242,16 +290,27 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     ergebnis.kollision = welt.schritt(dt, steuerMix);
     // 2) Angreifer (Flak-Ereignisse des vorigen Schritts), Treffer am Schiff verbuchen
     const a = angreifer.schritt(dt, flak.ereignisse, schiff.z, daten.kugeln);
+    // 2b) R36: Raketen fliegen; Rumpftreffer wie Angreifer-Treffer. WARUM als Wrack ignoriert: kein Schaden am Wrack (E-R36-4)
+    raketen.schritt(dt, schiff.z, daten.kugeln);
+    const rt = schiff.z.zerstoert ? LEER : raketen.treffer;
     let schaden = 0;
     for (const t of a?.treffer ?? []) schaden += t.schaden;
+    for (let k = 0; k < rt.length; k++) schaden += rt[k].schaden;
     if (schaden > 0 && !schiff.z.zerstoert) {
       schiff.z.hp = Math.max(0, schiff.z.hp - schaden);
       if (schiff.z.hp <= 0) schiff.z.zerstoert = true;
-      zaehler.trefferAmSchiff += a.treffer.length; zaehler.schadenAmSchiff += schaden;
+      zaehler.trefferAmSchiff += (a?.treffer.length ?? 0) + rt.length; zaehler.schadenAmSchiff += schaden;
     }
     ergebnis.treffer = schaden;
     // Zentrale: Treffer → Bereiche, Trupps reparieren (nie mehr als den Schaden des Bereichs)
-    lageZ.treffer = a?.treffer ?? LEER; lageZ.werte = welt.werte;
+    let lt = a?.treffer ?? LEER;
+    if (rt.length) { // WARUM feste Liste: keine neuen Objekte im Schritt; ohne Raketentreffer bleibt alles wie R35
+      trefferAlle.length = 0;
+      for (let k = 0; k < lt.length; k++) trefferAlle.push(lt[k]);
+      for (let k = 0; k < rt.length; k++) trefferAlle.push(rt[k]);
+      lt = trefferAlle;
+    }
+    lageZ.treffer = lt; lageZ.werte = welt.werte;
     const wz = zentrale.schritt(dt, lageZ);
     if (!schiff.z.zerstoert && wz.reparatur > 0) schiff.z.hp = Math.min(welt.werte.hpMax, schiff.z.hp + wz.reparatur * dt);
     for (const ab of a?.abschuesse ?? []) {
@@ -286,12 +345,15 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     for (const i of wz.tuermeAus) befehle[i].feuer = false; // beschädigt / ohne Energie / ohne Besatzung
     flak.schritt(dt, befehle, angreifer.ziele);
     zaehler.schuesse += flak.ereignisse.schuesse.length;
+    // 6) R36: Abwehrblase NACH der Flak (Jäger-Schaden landet in flak.ereignisse.treffer → Angreifer im nächsten Schritt)
+    nahabwehr.schritt(dt, schiff.z, raketen, angreifer.ziele, flak);
     zaehler.takt++;
     return ergebnis;
   }
 
   function zuruecksetzen() {
     welt.zuruecksetzen(); flak.zuruecksetzen(); ki.zuruecksetzen?.(); angreifer.zuruecksetzen(); zentrale.zuruecksetzen();
+    raketen.zuruecksetzen(); nahabwehr.zuruecksetzen(); trefferAlle.length = 0;
     for (const k of Object.keys(zaehler)) zaehler[k] = 0;
     // R22 (Pflege): Neustart = frische Instanz — auch die eigenen Arbeitsfelder (Ziele im Schiffsrahmen, Abschuss-Ring,
     // Wrack-Haltebefehl, letztes Ergebnis). WARUM zieleLokal neu: eine frische Instanz beginnt mit leerer Liste.
@@ -302,7 +364,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     for (const k of Object.keys(fbZ)) delete fbZ[k];
     ergebnis.kollision = null; ergebnis.treffer = 0;
     // R28: Warteschlange leer, Felder auf Grundwerte (Wellen an kommt aus angreifer.zuruecksetzen)
-    for (const q of schlange) { q.art = ''; q.typ = 'boot'; q.anzahl = 0; q.abstand = 0; q.peilung = 0; q.hoehe = 0; q.an = true; }
+    for (const q of schlange) { q.art = ''; q.typ = 'boot'; q.anzahl = 0; q.abstand = 0; q.peilung = 0; q.hoehe = 0; q.an = true; q.anGesetzt = false; q.m = NaN; }
     inSchlange = 0; befehlZaehler.angenommen = 0; befehlZaehler.abgewiesen = 0;
   }
 
@@ -315,11 +377,16 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte } = {}
     // R28: Konsolen-Zustand — WARUM so: ohne Befehle sind alle drei Glieder 0 (bitgleich zu den alten Summen)
     const A = angreifer;
     s += (A.welle.an ? 0 : 19) + A.statistik.gespawnt * 23 + inSchlange * 29;
+    // R36: beide Glieder sind 0 im Grundzustand (keine Salve, Blase aus, Standard-Radius) → bitgleich zu R35
+    const r = raketen.pruefsumme(), n = nahabwehr.pruefsumme();
+    if (r !== 0) s += r;
+    if (n !== 0) s += n;
     return s;
   }
 
   return {
     welt, schiff, flak, ki, angreifer, zentrale, daten, lafetten, zaehler, abschuesse, schritt, zuruecksetzen, pruefsumme, START,
+    raketen, nahabwehr,
     befehl, befehlZaehler, get befehleWartend() { return inSchlange; },
     typ: name, istForm, stumm, schussfeld, abstaende, hoehenfeld, ueberzaehlig,
     get zieleLokal() { return zieleLokal; },

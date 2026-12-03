@@ -3,7 +3,7 @@
 //        (Annäherungszünder abschaltbar), Flächenschaden + Splitterwolke an ALLEN Zielen im Wirkradius.
 // LIEFERT: FLAK (Zahlen) · erstelleFlak({ startwert, lafetten, schiff? }) → { tuerme, geschosse, splitter, ereignisse, schritt(dt, befehle, ziele),
 //          zuruecksetzen(), pruefsumme(), einstellen(waffe), einstellung, setzeRahmen(r), rahmen (nur lesen), erreichbar(i, g, n),
-//          setzeReichweite(m) (R34) } · FLAK_REICHWEITE · reichweiteWert(befehl) (R34) — Felder siehe Protokoll Runde 6, Entscheidung 3.
+//          setzeReichweite(m) (R34), fremdTreffer(ziel, schaden) (R36, Nahabwehr) } · FLAK_REICHWEITE · reichweiteWert(befehl) (R34) — Felder siehe Protokoll Runde 6, Entscheidung 3.
 //          WAFFEN_REGLER (Export, R11): { deckelQuer, deckelTiefe: { min, max, standard, schritt, text } } — die Seite setzt
 //          befehl.waffe, flaklabor.js ruft je Takt flak.einstellen(befehl.waffe) (fehlt/NaN → Standard aus FLAK, geklemmt).
 // REGEL: fester Schritt 1/60 s, kein Math.random (zufall je Turm), keine neuen Objekte im Schritt (Pools, Ereignis-Vorrat).
@@ -786,6 +786,11 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   }
 
   zuruecksetzen();
+  /** R36 (Nahabwehr, Prüfer-Muss): Schaden einer anderen Waffe an `ziel` in ereignisse.treffer dieses Schritts
+   *  (zusammengefasst je Ziel wie treffe()). NACH schritt() aufrufen — schritt() leert die Liste. Die Angreifer verbuchen
+   *  ihn im nächsten Schritt wie Flak-Schaden (keine Änderung an der KI nötig). Panzerung rechnet der Aufrufer. */
+  function fremdTreffer(ziel, schaden) { if (schaden > 0) treffe(ziel, schaden); }
+
   return { tuerme, geschosse, splitter, ereignisse, schritt, zuruecksetzen, pruefsumme, einstellen, einstellung, setzeRahmen, rahmen, setzeReichweite,
-    erreichbar, amSchiff, get schrittNr() { return schrittNr; } };
+    erreichbar, amSchiff, fremdTreffer, get schrittNr() { return schrittNr; } };
 }
