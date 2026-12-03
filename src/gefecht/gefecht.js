@@ -309,7 +309,10 @@ function abwehrAnzeige() {
   aq('.a-eff').textContent = abwehr.effekte ? 'EFFEKTE AN' : 'EFFEKTE AUS'; aq('.a-eff').classList.toggle('an', abwehr.effekte);
   aq('.a-r').value = String(abwehr.radius); aq('.a-rw').textContent = abwehr.radius + ' m';
 }
-function abwehrSenden() { gefecht.befehl({ art: 'nahabwehr', an: abwehr.an, radius: abwehr.radius }); }
+// Befund Prüfer R36 (Soll 1): in der Pause leert sich die Befehlsschlange nicht — wird der Befehl abgewiesen (voll), bleibt er
+// offen und geht im nächsten Bild erneut raus; sonst zeigte die Anzeige „BLASE AN“, während die Sim aus bleibt
+let abwehrOffen = false;
+function abwehrSenden() { const r = gefecht.befehl({ art: 'nahabwehr', an: abwehr.an, radius: abwehr.radius }); abwehrOffen = !!(r && r.ok === false); }
 function setzeAbwehr(teil, melden = true) {
   Object.assign(abwehr, teil);
   merke('schwarmfront.blase', abwehr.an ? '1' : '0'); merke('schwarmfront.blaseSichtbar', abwehr.sichtbar ? '1' : '0');
@@ -342,11 +345,12 @@ aq('.a-r').addEventListener('input', () => { aq('.a-rw').textContent = aq('.a-r'
 aq('.a-r').addEventListener('change', () => { setzeAbwehr({ radius: +aq('.a-r').value }, false); aq('.a-r').blur(); });
 for (const s of abwehrFeld.querySelectorAll('select')) s.addEventListener('change', () => s.blur());
 aq('.a-feuer').addEventListener('click', testSalve);
-addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat && !(e.target instanceof HTMLInputElement)) testSalve(); });
+addEventListener('keydown', (e) => { const z = e.target; if (e.code === 'KeyJ' && !e.repeat && !(z instanceof HTMLInputElement || z instanceof HTMLTextAreaElement || z instanceof HTMLSelectElement)) testSalve(); });
 document.body.append(abwehrKnopf, abwehrFeld);
 setzeAbwehr({}, false); abwehrSenden();
 let abwehrHudUhr = 0;
 function abwehrHud(dt) {
+  if (abwehrOffen) abwehrSenden();
   if ((abwehrHudUhr += dt) < 0.25) return; abwehrHudUhr = 0;
   const st = gefecht.raketen.statistik;
   const t = 'Raketen ' + st.gestartet + ' · abgefangen ' + st.abgefangen + ' · Rumpf ' + st.durch + (abwehr.an ? '' : ' · BLASE AUS');
