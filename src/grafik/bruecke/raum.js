@@ -9,7 +9,7 @@
 //          'gier'|'nick'|'roll', mesh, setze(w), winkel, mitte, normal, radius }] — Drehknöpfe unter den drei
 //          Fluglage-Feldern, w in rad, 0 = Marke oben, + = Uhrzeigersinn vom Bediener), uebersicht, lagetisch: { mitte,
 //          radius, hoehe, platte }, begehbar: { grenze, hindernisse }, eingang: { pos, blick }, kapitaenRing: { mitte,
-//          radius, winkelMin, winkelMax, punkt() }, verdecker: [Box3] (R27), funken: [{ pos, normal }], rauch: [{ pos,
+//          radius, winkelMin, winkelMax, punkt(), vorbeugen: { gebeugt, draufsicht } (R36) }, verdecker: [Box3] (R27), funken: [{ pos, normal }], rauch: [{ pos,
 //          normal }], setzeAlarm(stufe), stoerung(staerke), flackern(staerke, dauer, gruppe?), stromausfall(dauer),
 //          schirmHell (Getter 0..1), stromAus (Getter), gruppen (Namen), aktualisiere(zeit, dt), lichter, alarm (lesbar),
 //          kleinteile (Zahl), netze, variante ('a'|'b'), decke (m), entsorge(),
@@ -73,7 +73,7 @@ import {
 } from './bausteine.js';
 import { erstelleRaumB } from './raum_b.js';
 
-export { TISCH, RING, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR, PENDEL, SIRENE, AUFSATZ, AUSSEN, PULT_BREITE } from './bausteine.js';
+export { TISCH, RING, KAP_SICHT, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR, PENDEL, SIRENE, AUFSATZ, AUSSEN, PULT_BREITE } from './bausteine.js';
 export const RAUM = { hx: 6, hz: 5, decke: 4.8, auge: 1.7, spanten: [-3.7, -1.25, 1.2, 3.65], traeger: [-3.7, -1.25, 1.2] };
 /** R30 Schadens-Projektion in A: Flächenmitte (Raum), Breite (m), Projektor-Linse vor/über/seitlich (baueProjektion).
  *  WARUM Bug-Backbord-Ecke über der Waffenstation: vom Kapitän 27°–57° links der Mitte, die Übersicht reicht bis 22° →

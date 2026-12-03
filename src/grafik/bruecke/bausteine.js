@@ -6,7 +6,7 @@
 //          baueProjektion(W, { mitte, auge, breite, deckeBei, vor, ueber, seit, karte }) (R30) · kapitaenAugen(tz) ·
 //          R31: bauePendel(W, szene, { … }) + pendelSteuerung(P, { … }) · baueSirenen(W, szene, { orte, deckeBei }) +
 //          sirenenOrte(uebersicht, UE) + sirenenSteuerung(S, { licht, grenze }) · PENDEL · SIRENE ·
-//          Konstanten TISCH · RING · HUFEISEN · ALARM · ALARMSTUFEN · STOER · GRUPPEN · AMBIENTE · KNOPF (R29) ·
+//          Konstanten TISCH · RING · KAP_SICHT (R36) · HUFEISEN · ALARM · ALARMSTUFEN · STOER · GRUPPEN · AMBIENTE · KNOPF (R29) ·
 //          PROJEKTION · PROJEKTOR (R30) ·
 //          R34: baueAussenSchirm(W, { mitte, auge }) · AUFSATZ · AUSSEN · Stationen mit aufsatz/tiefer/arm · W.schild,
 //          W.bewegt, W.tastenblock, W.kippreihe, W.schieber, W.schubhebel, W.kippschalter (bewegliche Griffe = EIN
@@ -33,7 +33,14 @@ export const HUFEISEN = { abstand: 1.35, seite: 112, breite: 2.2 };
 /** R35: Pultbreite innen je Station (m) — Waffen breiter für die Geschützkamera im Feld, nur zur Heckseite. */
 export const PULT_BREITE = { navigator: HUFEISEN.breite, waffen: 2.75, technik: HUFEISEN.breite };
 /** Gehbogen des Kapitäns um den Tisch (Augpunkt-Abstand zur Tischmitte; Grenzen in Grad). */
-export const RING = { radius: 2.35, winkel: 160 };
+// R36 (E-R36-1): 2,35 → 2,65 — das Kapitänspult rückt 0,33 m nach außen (Hinterkante r 2,19, Hindernis bis 2,23).
+// WARUM 2,65 statt der geplanten 2,55: Stand braucht ≥ 0,40 m zum Hindernis (2,23 + 0,40 = 2,63), und die Pult-Ecken
+// (x ±0,42) liegen bei r 2,27 — bei 2,55 blieben dort nur 0,28 m Körperabstand.
+export const RING = { radius: 2.65, winkel: 160 };
+/** R36: waagerechter Abstand Augpunkt ↔ Tischmitte in den Kapitänsansichten (gebeugt / Draufsicht) — FEST, unabhängig
+ *  vom Ring. WARUM: als der Ring nach außen ging, sollten Bilder, Übersichts-Neigung, Projektion und Außen-Schirm (alle auf
+ *  kapAuge ausgerichtet) gleich bleiben; der Kapitän beugt sich dafür weiter vor (Vorbeugen = RING.radius − Wert). */
+export const KAP_SICHT = { gebeugt: 1.9, draufsicht: 0.85 };
 export const ALARMSTUFEN = ['gruen', 'gelb', 'rot'];
 
 /** Farben linear (0..1), Stärken: Bänder/Lampen = Faktor auf die Farbe (HDR), Lichter = Candela (Punkt) bzw. Faktor.
@@ -832,8 +839,12 @@ export function baueLagetisch(W, { tz }) {
   dazu('rahmen', new THREE.LatheGeometry(randPunkte, 72), M(0, 0, TZ));
   dazu('glas', new THREE.CircleGeometry(TISCH.radius - 0.005, 72), M(0, TISCH.platte, TZ, -Math.PI / 2));
   dazu('band', new THREE.TorusGeometry(TISCH.rand + 0.006, 0.012, 6, 96), M(0, 0.915, TZ, Math.PI / 2));
-  // Kapitänspult am Tischrand (Heckseite, Bedienseite −Z)
-  const kapB = M(0, 0, TZ - 1.86, 0, Math.PI);
+  // Kapitänspult vor dem Tischrand (Heckseite, Bedienseite −Z). R36 (Nutzer: „die Kapitänskonsole … soll etwas weiter in den
+  // Raum gehen, sodass auf dem Tisch genug Platz für die Zahlen ist“): Pult-Vorderkante von r 1,54 auf r KAP_VORNE (vorher 6 cm
+  // über dem Glas) — WARUM ganz außerhalb: der Gradring (Außenkante 1,16·R = 1,856) liegt auf y 1,121, also ÜBER der Pult-
+  // Unterkante (1,02); jeder Pultteil innerhalb r 1,856 läge unter ihm und würde von oben überstrahlt (R35: 64 % des Schirms).
+  const KAP_VORNE = 1.87, KAP_TIEFE = KAP_PROFIL[KAP_PROFIL.length - 1][0];
+  const kapB = M(0, 0, TZ - KAP_VORNE - KAP_TIEFE, 0, Math.PI);
   profilKoerper('pult', KAP_PROFIL, 0.8, kapB);
   const kapFlM = (vor) => mal(kapB, M(0, 1.09 + Math.cos(KAP_C) * vor, -0.13 + Math.sin(KAP_C) * vor, KAP_C - Math.PI / 2));
   kasten('rahmen', 0.58, 0.27, 0.02, kapFlM(0.004));
@@ -851,14 +862,15 @@ export function baueLagetisch(W, { tz }) {
     const a = (7.5 + k * 15) * Math.PI / 180, hx = TISCH.hindernis * Math.cos(a), hz = TISCH.hindernis * Math.sin(a);
     hindernisse.push(rund3({ minX: -hx, maxX: hx, minZ: TZ - hz, maxZ: TZ + hz }));
   }
-  hindernisse.push(rund3({ minX: -0.42, maxX: 0.42, minZ: TZ - 1.9, maxZ: TZ - 1.4 }));
+  // Pult als Hindernis: Profil + 4 cm hinten, bis an den Tischrand vorn (R36: r 1,83 … 2,23, wandert mit kapB)
+  hindernisse.push(rund3({ minX: -0.42, maxX: 0.42, minZ: TZ - KAP_VORNE - KAP_TIEFE - 0.04, maxZ: TZ - TISCH.rand }));
   return { kapB, kapFlM, kapSchirm, feld, bedien: { feed } };
 }
 
 /** Augpunkte des Kapitäns: Stand auf dem Ring (Heck) und gebeugt über den Tisch (Projektleitung R24 E5). */
 export function kapitaenAugen(tz) {
   const kapStand = new THREE.Vector3(0, AUGE, tz - RING.radius);
-  return { kapStand, kapAuge: new THREE.Vector3(0, 2.02, kapStand.z + 0.45) };
+  return { kapStand, kapAuge: new THREE.Vector3(0, 2.02, tz - KAP_SICHT.gebeugt) };
 }
 
 /**
@@ -1538,6 +1550,8 @@ export function schnittstelle(t) {
   const kapitaenRing = {
     mitte: tischMitte, radius: RING.radius,
     winkelMin: -RING.winkel * Math.PI / 180, winkelMax: RING.winkel * Math.PI / 180,
+    /** R36: Vorbeugen vom Ringpunkt zur Tischmitte (m) je Kapitänsansicht — Augpunkte bleiben trotz größerem Ring gleich. */
+    vorbeugen: { gebeugt: RING.radius - KAP_SICHT.gebeugt, draufsicht: RING.radius - KAP_SICHT.draufsicht },
     /** Punkt auf dem Ring (Boden, y = 0) für Winkel w → ziel (Vector3). */
     punkt(w, ziel = new THREE.Vector3()) { return ziel.set(tischMitte.x - Math.sin(w) * RING.radius, 0, tischMitte.z - Math.cos(w) * RING.radius); },
   };
