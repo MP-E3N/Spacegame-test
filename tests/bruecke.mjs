@@ -132,6 +132,8 @@ if (!B.eingang?.pos?.isVector3 || !B.eingang?.blick?.isVector3) formFehler.push(
 const G = B.begehbar?.grenze, H = B.begehbar?.hindernisse ?? [];
 if (!G || !Array.isArray(H) || !H.length) formFehler.push('begehbar unvollständig');
 const KR = B.kapitaenRing;
+// R36: Vorbeugen je Kapitänsansicht aus der Schnittstelle (Augpunkte fest trotz größerem Ring); alte Werte als Rückfall
+const VOR = KR?.vorbeugen ?? { gebeugt: 0.45, draufsicht: 1.5 };
 if (!KR?.mitte?.isVector3 || !(KR.radius > 0) || !(KR.winkelMax > KR.winkelMin)) formFehler.push('kapitaenRing unvollständig');
 if (typeof B.stoerung !== 'function') formFehler.push('stoerung keine Funktion');
 zeile('Rückgabe nach Protokoll D/D\'', 'vollständig', formFehler.length ? formFehler.join('; ') : 'ok', !formFehler.length);
@@ -381,7 +383,10 @@ zeile('Weg Kapitänsplatz (fest, Heck) → Station', '≤ 3,5 m (Navigator geome
 const luft = STATIONEN.map((s) => stande[s].distanceTo(stande.kapitaen)).map((d) => d.toFixed(2)).join(' / ');
 zeile('Luftlinie Kapitänsplatz → Station (R24: 6,5 m Wandpulte)', 'Info', luft + ' m', true);
 const tischAbstand = Math.hypot(stande.kapitaen.x - L.mitte.x, stande.kapitaen.z - L.mitte.z) - L.radius;
-zeile('Kapitän: Abstand Auge → Plattenrand (waagrecht)', '0,4 … 1,0 m', tischAbstand.toFixed(2) + ' m', tischAbstand >= 0.4 && tischAbstand <= 1.0);
+// R36: das Kapitänspult steht jetzt ZWISCHEN Ring und Tisch (r 1,87–2,19) → aufrecht 1,05 m; gemessen wird zusätzlich das
+// Arbeitsauge (gebeugt, r = Ring − vorbeugen.gebeugt), das wie vor R36 nah über dem Rand liegt.
+const beugAbstand = KR.radius - VOR.gebeugt - L.radius;
+zeile('Kapitän: Abstand Auge → Plattenrand (waagrecht) · aufrecht / gebeugt', '≤ 1,1 / 0,2 … 1,0 m', tischAbstand.toFixed(2) + ' / ' + beugAbstand.toFixed(2) + ' m', tischAbstand >= 0.4 && tischAbstand <= 1.1 && beugAbstand >= 0.2 && beugAbstand <= 1.0);
 zeile('Lagetisch: radius / hoehe / mitte über Platte', '1,5–1,8 / ≈0,6 / 0,3–0,4 m', `${L.radius} / ${L.hoehe} / ${(L.mitte.y - L.platte).toFixed(2)}`,
   L.radius >= 1.5 && L.radius <= 1.8 && Math.abs(L.hoehe - 0.6) < 0.15 && L.mitte.y - L.platte > 0.3 && L.mitte.y - L.platte < 0.4);
 // Pultabstand zur Tischkante (Hufeisen): nächster Hindernispunkt der Station vom Tischmittelpunkt − Tischrand 1,83
@@ -420,12 +425,12 @@ const lageText = (schirm, auge) => {
   const hoch = oben.y - unten.y, weg = Math.hypot(oben.x - auge.x, oben.z - auge.z) - Math.hypot(unten.x - auge.x, unten.z - auge.z);
   return { zumBediener: n.dot(zumAuge), obenOk: hoch > 0.02 && (hoch > 0.1 || weg > 0) };
 };
-// Augpunkte des Kapitäns wie die Projektleitung (bruecke.js): gebeugt 2,02 m, 0,45 m vor stand Richtung Tisch;
-// Draufsicht 3,15 m, 1,5 m vor stand
+// Augpunkte des Kapitäns wie die Projektleitung (bruecke.js): gebeugt 2,02 m, Draufsicht 3,15 m, je kapitaenRing.vorbeugen
+// vor stand Richtung Tisch (R36: 0,75 / 1,80 m bei Ring 2,65 → Augpunkte wie vor R36 bei r 1,90 / 0,85)
 const zumTisch = new THREE.Vector3(tischM.x - stande.kapitaen.x, 0, tischM.z - stande.kapitaen.z).normalize();
 const auge = {
-  gebeugt: stande.kapitaen.clone().addScaledVector(zumTisch, 0.45).setY(2.02),
-  draufsicht: stande.kapitaen.clone().addScaledVector(zumTisch, 1.5).setY(3.15),
+  gebeugt: stande.kapitaen.clone().addScaledVector(zumTisch, VOR.gebeugt).setY(2.02),
+  draufsicht: stande.kapitaen.clone().addScaledVector(zumTisch, VOR.draufsicht).setY(3.15),
   eingang: B.eingang.pos.clone(),
 };
 const schirmFehler = [], schirmText = [];
@@ -472,7 +477,7 @@ zeile('Holo (Platte + 0,16 / 0,66 m, Mitte + ferner Rand) vom Kapitän frei', '1
 // Kapitänsring: von jedem Ringpunkt (gebeugt) Blick auf die Holo-Mitte frei
 const ringBlick = ringPunkte.filter(({ p }) => {
   const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize();
-  return sichtAuf(p.clone().addScaledVector(r, 0.45).setY(2.02), new THREE.Vector3(tischM.x, L.platte + 0.16, tischM.z)) !== 'frei';
+  return sichtAuf(p.clone().addScaledVector(r, VOR.gebeugt).setY(2.02), new THREE.Vector3(tischM.x, L.platte + 0.16, tischM.z)) !== 'frei';
 }).map(({ w }) => grad(w));
 zeile('Kapitänsring: Blick (gebeugt) auf die Holo-Mitte frei', 'alle', ringBlick.length ? 'verdeckt bei ' + ringBlick.join(', ') : `${ringPunkte.length}/${ringPunkte.length}`, !ringBlick.length);
 // Gegenprobe Sichtlinie: Kiste zwischen Kapitän und Übersicht
@@ -556,7 +561,7 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
   const augen = [['gebeugt', auge.gebeugt]];
   for (const { w, p } of ringPunkte) if (Math.round(w * 180 / Math.PI) % 20 === 0) {
     const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize();
-    augen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, 0.45).setY(2.02)]);
+    augen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, VOR.gebeugt).setY(2.02)]);
   }
   // Gegenseite: Eingang, die Stände, Punkte hinter/neben den Pulten (dort MUSS etwas verdecken)
   augen.push(['eingang', B.eingang.pos.clone()], ...STATIONEN.map((s) => [s + '-stand', stande[s].clone()]));
@@ -729,7 +734,7 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     const lAugen = [['Kapitän gebeugt', auge.gebeugt], ['Kapitän Stand', stande.kapitaen], ['Eingang', B.eingang.pos]];
     for (const { w, p } of ringPunkte) if (Math.round(w * 180 / Math.PI) % 20 === 0) {
       const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize();
-      lAugen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, 0.45).setY(2.02)]);
+      lAugen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, VOR.gebeugt).setY(2.02)]);
     }
     const lese = (n, mitFrei = true) => lAugen.map(([an, a]) => {
       const zu = a.clone().sub(PJ.mitte).normalize(), d = a.distanceTo(PJ.mitte);
@@ -1261,7 +1266,7 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
   const ohne = ziele.filter((o) => o !== ASm);
   const freiZu = (a, p, liste = ohne) => { const r = p.clone().sub(a), d = r.length(); ray.set(a, r.normalize()); ray.near = 0; ray.far = d - 0.02; return !ray.intersectObjects(liste, false)[0]; };
   const lAugen = [['Kapitän gebeugt', auge.gebeugt], ['Kapitän Stand', stande.kapitaen], ['Eingang', B.eingang.pos]];
-  for (const { w, p } of ringPunkte) if (Math.round(w / GRAD) % 20 === 0) { const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize(); lAugen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, 0.45).setY(2.02)]); }
+  for (const { w, p } of ringPunkte) if (Math.round(w / GRAD) % 20 === 0) { const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize(); lAugen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, VOR.gebeugt).setY(2.02)]); }
   const L16 = lAugen.map(([an, a]) => ({ an, nd: AS.normal.dot(a.clone().sub(AS.mitte).normalize()), frei: proben.filter((p) => freiZu(a, p)).length }));
   const vorn = L16.filter((l) => l.nd >= 0.3);
   const lOk = L16[0].nd >= 0.95 && L16[1].nd >= 0.9 && vorn.every((l) => l.frei >= proben.length * 0.95);
@@ -1463,20 +1468,71 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
     }
   }
 
-  // ---- Kapitän: Schalter AUSSEN + Kapitänsschirm über dem Gradring (PL R35: Ring auf platte + 3 mm) · Q-Ansicht frei ----
+  // ---- R36 (E-R36-1): Kapitänspult 0,33 m nach außen, Gradring zurück auf Holo-Höhe (y 1,121) — ersetzt den R35-Höhentest ----
+  // Ersatz-Ringscheibe = Gradring der PL (lagetisch.js: Fläche 2·R·1,16, Strichkreis innen R·1,16·508/512/1,16): in Node gibt es
+  // keine Leinwand, der echte Ring ist dort null. WARUM RingGeometry statt der quadratischen Fläche: deren Ecken sind durchsichtig.
   {
     const P = B.posten.kapitaen, e = P.bedien.feed, S = P.schirm, TM = L.mitte;
-    const unterRing = (yRing) => {
-      const pts = [...ecken8(e.treffer), ...ecken8(e.schilder)];
-      const q = S.geometry.parameters;
+    const RING_Y = L.platte + 0.16 - 0.004, RING_I = 1.588, RING_A = L.radius * 1.16, ALT = 0.33; // ALT = Verschiebung R36
+    const scheibe = new THREE.Mesh(new THREE.RingGeometry(RING_I, RING_A, 96).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    scheibe.position.set(TM.x, RING_Y, TM.z); scheibe.updateMatrixWorld(true);
+    const rS = new THREE.Raycaster();
+    /** Strahl auge → punkt schneidet die Ringscheibe vor dem Punkt? */
+    const ueberRing = (a, p) => { const d = p.clone().sub(a), l = d.length(); rS.set(a, d.normalize()); rS.near = 0; rS.far = l - 0.002; return rS.intersectObject(scheibe, false).length > 0; };
+    // Ziele: Kapitänsschirm 21 × 11, Schalter-Treffer + Schild AUSSEN (je 8 Ecken), Griff in beiden Stellungen
+    const ziele36 = () => {
+      const pts = [...ecken8(e.treffer), ...ecken8(e.schilder)], q = S.geometry.parameters, start = e.wert;
       for (let i = 0; i <= 20; i++) for (let j = 0; j <= 10; j++) pts.push(new THREE.Vector3((i / 20 - 0.5) * q.width, (j / 10 - 0.5) * q.height, 0).applyMatrix4(S.matrixWorld));
-      return { n: pts.filter((p) => p.y < yRing && Math.hypot(p.x - TM.x, p.z - TM.z) < 1.87).length, von: pts.length };
+      for (const w of [0, 1]) { e.setze(w); pts.push(e.griff(new THREE.Vector3())); }
+      e.setze(start);
+      return pts;
     };
-    const jetzt = unterRing(L.platte + 0.003), alt = unterRing(L.platte + 0.156);
-    zeile('R35: Kapitänsschirm (21 × 11) + Schalter/Schild AUSSEN unter der Gradring-Ebene (platte + 3 mm, r < 1,87 m)', '0', `${jetzt.n} von ${jetzt.von}`, jetzt.n === 0);
-    zeile('Gegenprobe: Ring auf alter Höhe (platte + 0,156)', '> 100', `${alt.n} von ${alt.von}`, alt.n > 100);
+    const zum = new THREE.Vector3(TM.x - stande.kapitaen.x, 0, TM.z - stande.kapitaen.z).normalize(); // Heck → Tischmitte
+    const aQ = rahmenAuge(P.schirmfeld), pts = ziele36();
+    const augen36 = [['gebeugt', auge.gebeugt], ['Stand', stande.kapitaen], ['Q', aQ]];
+    const treffer = augen36.map(([n, a]) => [n, pts.filter((p) => ueberRing(a, p)).length]);
+    // Gegenprobe: Pult (Ziele + Q-Auge) um ALT zurück zum Tisch, Stand auf dem alten Ring (2,35), gebeugtes Auge unverändert
+    const ptsAlt = pts.map((p) => p.clone().addScaledVector(zum, ALT));
+    const standAlt = TM.clone().setY(stande.kapitaen.y).addScaledVector(zum, -2.35);
+    const augenAlt = [['gebeugt', auge.gebeugt], ['Stand', standAlt], ['Q', aQ.clone().addScaledVector(zum, ALT)]];
+    const trefferAlt = augenAlt.map(([n, a]) => [n, ptsAlt.filter((p) => ueberRing(a, p)).length]);
+    zeile(`R36: Ring-Treffer (Ersatzscheibe r ${RING_I}–${RING_A.toFixed(3)}, y ${RING_Y.toFixed(3)}) auf Kapitänsschirm 21 × 11 + Schalter/Schild AUSSEN + Griff an/aus — gebeugt / Stand / Q`,
+      '0 je Auge', treffer.map(([n, k]) => `${n} ${k}`).join(' · ') + ` von ${pts.length}`, treffer.every(([, k]) => k === 0));
+    zeile('Gegenprobe: Pult an der alten Lage (0,33 m tischwärts, Stand r 2,35)', '> 100 je gebeugt/Stand', trefferAlt.map(([n, k]) => `${n} ${k}`).join(' · '),
+      trefferAlt[0][1] > 100 && trefferAlt[1][1] > 100);
+
+    // Kantenabstand: alle Ecken (auch Instanzen) über dem Tischrand (y > 1,005: Rand ≤ 1,00, Band ≤ 0,93) im Pult-Streifen
+    // |x| ≤ 0,5 auf der Heckseite → kleinster Längsabstand zur Tischmitte (≤ radialer Abstand, also streng). WARUM Ecken statt huelle: die Hülle ist absichtlich 2 cm größer.
+    const v = new THREE.Vector3(), mI = new THREE.Matrix4(), mW = new THREE.Matrix4();
+    let rMin = Infinity, rMinVon = '';
+    B.szene.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes?.position || o === scheibe) return;
+      const pos = o.geometry.attributes.position, n = o.isInstancedMesh ? o.count : 1;
+      for (let k = 0; k < n; k++) {
+        if (o.isInstancedMesh) { o.getMatrixAt(k, mI); mW.multiplyMatrices(o.matrixWorld, mI); } else mW.copy(o.matrixWorld);
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(mW);
+          if (v.y <= 1.005 || v.y > 1.4 || Math.abs(v.x - TM.x) > 0.5 || v.z > TM.z) continue;
+          const r = TM.z - v.z; // längs zum Heck (≤ radial): die Pult-Vorderkante hat bei x 0 keine Ecke
+          if (r > 1.5 && r < 2.5 && r < rMin) { rMin = r; rMinVon = o.name; }
+        }
+      }
+    });
+    zeile('R36: Kantenabstand Kapitänspult (alle Ecken über dem Tischrand, |x| ≤ 0,5, Heck) ↔ Tischmitte, längs', '≥ 1,866 (Ring außen 1,856 + 1 cm)', `${rMin.toFixed(3)} m (${rMinVon})`, rMin >= 1.866);
+    zeile('Gegenprobe: dieselben Ecken 0,33 m tischwärts', '< 1,856', (rMin - ALT).toFixed(3) + ' m', rMin - ALT < RING_A);
+
+    // Zahlen: 12 Punkte (alle 30°) auf r 1,80 in Ringhöhe — vom gebeugten und vom Stand-Auge ohne Verdeckung durch Geometrie
+    const zahl = (y) => [...Array(12).keys()].map((k) => { const p = k * Math.PI / 6; return new THREE.Vector3(TM.x - Math.sin(p) * 1.8, y, TM.z + Math.cos(p) * 1.8); });
+    const zahlZu = (y) => { const zu = []; for (const [n, a] of [['gebeugt', auge.gebeugt], ['Stand', stande.kapitaen]]) zahl(y).forEach((p, k) => { const s = sichtAuf(a, p); if (s !== 'frei') zu.push(`${n} ${String(k * 30).padStart(3, '0')} ${s}`); }); return zu; };
+    const zuZ = zahlZu(RING_Y), zuR35 = zahlZu(L.platte + 0.003);
+    zeile('R36: Gradring-Zahlen (12 × r 1,80, y 1,121) frei vom gebeugten + Stand-Auge', '0 von 24', zuZ.length ? zuZ.join(', ') : '0 von 24', !zuZ.length);
+    zeile('Gegenprobe: Zahlen auf R35-Höhe (platte + 3 mm, im Tischrand)', '≥ 20 von 24 verdeckt', zuR35.length + ' verdeckt', zuR35.length >= 20);
+
+    // Kapitänsring ↔ Stationsstände (±112°): waagrechter Abstand Stand → Ringlinie (Info; der Kapitän läuft auf Schienen)
+    const stAb = ['waffen', 'technik'].map((s) => { const p = stande[s]; return `${s} ${(Math.hypot(p.x - TM.x, p.z - TM.z) - KR.radius).toFixed(2)}`; });
+    zeile('R36: Stationsstand − Ringradius (+ = außerhalb des Rings)', 'Info', stAb.join(' · ') + ` m (Ring ${KR.radius})`, true);
     // Q-Ansicht (Rahmen-Auge des Kapitäns-Schirmfelds): Schild (5 Punkte längs) + Griff in beiden Stellungen ohne Fremdkörper
-    const aQ = rahmenAuge(P.schirmfeld), mS = e.schilder.getCenter(new THREE.Vector3()), dx = (e.schilder.max.x - e.schilder.min.x) / 2;
+    const mS = e.schilder.getCenter(new THREE.Vector3()), dx = (e.schilder.max.x - e.schilder.min.x) / 2;
     const ziel = [-0.8, -0.4, 0, 0.4, 0.8].map((k) => [mS.clone().add(new THREE.Vector3(k * dx, 0, 0)), B.netze.bedien]);
     const start = e.wert;
     const pruefe = () => {
@@ -1581,7 +1637,7 @@ async function vorschau(MOD, ordner, zuf) {
     };
     const T = R.lagetisch.mitte, kap = R.posten.kapitaen.stand;
     await blick('eingang', R.eingang.pos, R.eingang.blick);
-    await blick('kapitaen', new THREE.Vector3(kap.x, 2.02, kap.z + 0.45), new THREE.Vector3(T.x, 2.2, T.z + 3));
+    await blick('kapitaen', new THREE.Vector3(kap.x, 2.02, kap.z + R.kapitaenRing.vorbeugen.gebeugt), new THREE.Vector3(T.x, 2.2, T.z + 3));
     await blick('ecke', new THREE.Vector3(id === 'a' ? 4.4 : 3.7, id === 'a' ? 3.4 : 3.0, id === 'a' ? -3.9 : -3.7), new THREE.Vector3(T.x - 0.5, 0.9, T.z + 0.8));
     // Grundriss: Schnitt in 2,3 m Höhe, senkrecht von oben; Hindernisse rot, Stände blau, Kapitänsring gelb, Eingang weiß
     const PX = 40, S = 7, N = 2 * S * PX, bild = new Float32Array(N * N * 3), unten = new THREE.Vector3(0, -1, 0), start = new THREE.Vector3();
