@@ -4,6 +4,7 @@
 //      zweimal, dasselbe Ziel ≤ 2× in 15 s, spätestens jede 4. eine Totale, ≥ 85 % der Bilder mit Schiff oder Gegner im
 //      Bild, 0 Bilder mit der Kamera in Rumpfkugel/Asteroid, Bildwinkel 3–55°, Wackeln 0 = still (und gleiche Schnitte wie A),
 //      Unterbrechung (schwerer Treffer) ≤ 0,5 s, Arten ≥ 6, ≤ 0,05 ms je Aufruf.
+//      R35 Nachbesserung: 0 Bilder mit der Sonne im Bild, Hüllenkamera zu 100 % mit dem eigenen Schiff im Bild.
 //   2) Die Regie liest nur: pruefsumme mit und ohne Regie gleich.
 //   3) Form-Schiff (SL-01 Silberlanze) 60 s: Kamera nie im Rumpf, Bild ≥ 85 %.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
@@ -12,6 +13,7 @@ import { performance } from 'node:perf_hooks';
 import { erstelleGefecht } from '../src/sim/gefecht.js';
 import { erstelleActionKamera, KINO } from '../src/grafik/actionkamera.js';
 import { formZuSchiff } from '../src/sim/form/bauteile.js';
+import { SONNE_RICHTUNG } from '../src/grafik/weltraum.js';
 import { formId } from '../src/sim/form/form.js';
 import { BEISPIEL_SCHIFFE } from '../src/sim/form/beispiele.js';
 
@@ -36,7 +38,9 @@ function messer(g, regie, name) {
   const kugeln = g.daten.kugeln, feld = g.welt.feld;
   const v = new THREE.Vector3(), p = new THREE.Vector3();
   const m = { name, bilder: 0, imBild: 0, drin: 0, fovMin: Infinity, fovMax: -Infinity, wackelMax: 0, verdeckt: 0, zeit: 0, aufrufe: 0,
-    schnitte: [], arten: new Set(), unschaerfeMax: 0 };
+    schnitte: [], arten: new Set(), unschaerfeMax: 0, sonne: 0, sonneMinGrad: Infinity, rumpfBilder: 0, rumpfMitSchiff: 0,
+    rumpfOhne: new Set() };
+  const sd = new THREE.Vector3();
   let nr = 0, vorAlter = 0, vorArt = '', vorZiel = -1;
   return {
     m,
@@ -66,10 +70,25 @@ function messer(g, regie, name) {
       let sicht = false;
       const im = (w) => { p.copy(w).applyMatrix4(k.matrixWorldInverse); if (p.z >= 0) return false; p.applyMatrix4(k.projectionMatrix); return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1; };
       for (const q of kugeln) { v.set(q.x, q.y, q.z).applyQuaternion(z.rot).add(z.pos); if (im(v)) { sicht = true; break; } }
+      const schiffImBild = sicht;
       if (!sicht) for (const zi of g.angreifer.ziele) if (zi.aktiv && v.set(zi.pos.x, zi.pos.y, zi.pos.z).distanceTo(z.pos) < 5000 && im(v)) { sicht = true; break; }
       if (sicht) m.imBild++;
+      // Hüllenkamera: eigenes Schiff im Bild (ohne die Bilder des Reißschwenks — der reißt absichtlich weg)
+      if (e.art === 'rumpf' && !e.reiss) { m.rumpfBilder++; if (schiffImBild) m.rumpfMitSchiff++; else m.rumpfOhne.add(e.nr); }
+      // Sonne im Bild? (Richtung im Kamerarahmen innerhalb des Bildausschnitts) + kleinster Abstand zum Bildrand-Kegel
+      sd.copy(SONNE_RICHTUNG).transformDirection(k.matrixWorldInverse);
+      const tv = Math.tan(k.fov * Math.PI / 360), th = tv * k.aspect;
+      if (sd.z < 0 && Math.abs(sd.x / -sd.z) <= th && Math.abs(sd.y / -sd.z) <= tv) m.sonne++;
+      m.sonneMinGrad = Math.min(m.sonneMinGrad, (Math.acos(Math.max(-1, Math.min(1, -sd.z))) - Math.atan(Math.hypot(tv, th))) * 180 / Math.PI);
     },
   };
+}
+/** R35 Nachbesserung (Befund Browser: Hüllenkamera blickte in die Sonne, Schiff nicht im Bild) */
+function zeilenSonneRumpf(pre, m) {
+  zeile(pre + 'Bilder mit Sonne im Bild', '0', m.sonne + ' (kleinster Abstand zum Bildrand ' + m.sonneMinGrad.toFixed(1) + '°)', m.sonne === 0);
+  const anteil = m.rumpfBilder ? m.rumpfMitSchiff / m.rumpfBilder : 1;
+  zeile(pre + 'Rumpf-Einstellung mit Schiff im Bild (Bilder ohne Reißschwenk)', '100 %',
+    (anteil * 100).toFixed(1) + ' % von ' + m.rumpfBilder + (m.rumpfOhne.size ? ', Einstellungen ohne: ' + [...m.rumpfOhne].join(' ') : ''), anteil === 1);
 }
 function auswerten(m, { hz, mitTreffer }) {
   const S = m.schnitte.filter((s) => s.grund !== 'start');
@@ -92,6 +111,7 @@ function auswerten(m, { hz, mitTreffer }) {
   zeile(pre + 'dasselbe Ziel > 2× in 15 s', '0', zielZuOft, zielZuOft === 0);
   zeile(pre + 'Bilder mit Schiff oder Gegner im Bild', '≥ 85 %', (m.imBild / m.bilder * 100).toFixed(1) + ' %', m.imBild / m.bilder >= 0.85);
   zeile(pre + 'Bilder mit Kamera im Rumpf/Asteroiden', '0', m.drin, m.drin === 0);
+  zeilenSonneRumpf(pre, m);
   zeile(pre + 'Bildwinkel min / max (°)', '3–55', `${m.fovMin.toFixed(2)} / ${m.fovMax.toFixed(2)}`, m.fovMin >= 3 - EPS && m.fovMax <= 55 + EPS);
   zeile(pre + 'verdeckte Bilder', '≤ 3 %', (m.verdeckt / m.bilder * 100).toFixed(1) + ' %', m.verdeckt / m.bilder <= 0.03, false);
   zeile(pre + 'Zeit je Aufruf (ms)', '≤ 0,05', (m.zeit / m.aufrufe).toFixed(4), m.zeit / m.aufrufe <= 0.05);
@@ -151,6 +171,7 @@ function auswerten(m, { hz, mitTreffer }) {
   for (let i = 0; i < 60 / DT; i++) { g.schritt(DT, steuer(i * DT), FLAK); mR.schritt(DT, i * DT, null); }
   const m = mR.m;
   zeile(`[${m.name}] Bilder mit Kamera im Rumpf/Asteroiden`, '0', m.drin, m.drin === 0);
+  zeilenSonneRumpf(`[${m.name}] `, m);
   zeile(`[${m.name}] Bilder mit Schiff oder Gegner im Bild`, '≥ 85 %', (m.imBild / m.bilder * 100).toFixed(1) + ' %', m.imBild / m.bilder >= 0.85);
   zeile(`[${m.name}] Bildwinkel min / max (°)`, '3–55', `${m.fovMin.toFixed(2)} / ${m.fovMax.toFixed(2)}`, m.fovMin >= 3 - EPS && m.fovMax <= 55 + EPS);
 }

@@ -20,8 +20,14 @@
 //        15-Hz-Feed und das 60-Hz-Bild tasten dieselbe Kurve ab; Bänder über hz/2,5 werden zu Abtast-Stößen (sonst Alias).
 //        Zufall nur für Entscheidungen (zufall, Standard Math.random — Darstellung, nicht Sim). Keine neuen Objekte je Aufruf.
 //        Die Kamera steht nie in einer Rumpfkugel oder einem Asteroiden (Auswahl prüft, jeder Aufruf schiebt notfalls hinaus).
-// einstellung: { nr, art, name, start, alter, dauer, grund, schnitte, verdeckt, zielWeg, wackel (rad), fov, prio, ziel (id | −1) }
+//        SONNE (R35 Nachbesserung, Befund Browser: Hüllenkamera blickte in die Sonne, Bild weiß): Auswahl verlangt Blick ≥
+//        halber waagerechter Bildwinkel + 10° (+ Drehung unterwegs) neben SONNE_RICHTUNG, sonst Ersatzliste; im Lauf: Sonne
+//        nah ≥ 0,3 s → Schnitt (Grund „sonne“), bis dahin drückt der Kameramann den Blick knapp vorbei; Reißschwenk nur in
+//        einer Richtung ohne Sonne. Hüllenkamera blickt immer auf den eigenen Rumpf (ein Angreifer neigt den Blick nur).
+// einstellung: { nr, art, name, start, alter, dauer, grund, schnitte, verdeckt, zielWeg, wackel (rad), fov, prio, ziel (id | −1),
+//          sonne (nah am Bild), reiss (Reißschwenk läuft) }
 import * as THREE from 'three';
+import { SONNE_RICHTUNG } from './weltraum.js';
 
 const G = Math.PI / 180;
 const ART = (dauer, tief, mittel, stoss, verz) => Object.freeze({ dauer: Object.freeze(dauer), tief, mittel, stoss, verz });
@@ -34,6 +40,9 @@ export const KINO = Object.freeze({
   zielGroesse: 24,        // m — sichtbare Größe eines Kanonenboots (Drohnen-Grafik skala 2)
   prio: Object.freeze({ zerstoert: 100, schwer: 85, kollision: 75, treffer: 70, salve: 50, abschuss: 40, buendel: 60, ruhe: 10 }),
   reiss: Object.freeze({ anteil: 0.3, dauer: 0.22, winkel: 110 * G, nach: 25 * G }),
+  // Sonne (R35 Nachbesserung): rand beim Auswählen über dem halben waagerechten Bildwinkel, schulter = Zuschlag (Angreifer
+  // kurvt), schnitt = ab da zählt sie als „im Bild“ (wie verdeckt), halten = so weit drückt der Kameramann den Blick weg
+  sonne: Object.freeze({ rand: 10 * G, schulter: 15 * G, schnitt: 5 * G, halten: 2 * G, reissRand: 4 * G }),
   buendel: Object.freeze([1.5, 3]),
   // dauer [s] · tief/mittel = Handwackeln in Grad (0,7 Hz / 5 Hz) · stoss = Anteil des Treffer-Stoßes · verz = Nachführ-Verspätung s
   art: Object.freeze({
@@ -69,15 +78,16 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   const kamPos = new THREE.Vector3(), subj = new THREE.Vector3(), subjVor = new THREE.Vector3(), kamVor = new THREE.Vector3();
   const aimOff = new THREE.Vector3(), aimVel = new THREE.Vector3(), aimZiel = new THREE.Vector3(), blick = new THREE.Vector3();
   const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
+  const w1 = new THREE.Vector3(), w2 = new THREE.Vector3(), w3 = new THREE.Vector3(), qT = new THREE.Quaternion(), qBasis = new THREE.Quaternion();
   const OBEN = new THREE.Vector3(0, 1, 0), VORN = new THREE.Vector3(0, 0, 1), LINKS = new THREE.Vector3(1, 0, 0);
   // aktuelle Einstellung (ein festes Objekt, beim Schnitt überschrieben)
   const E = {
     art: '', name: '', start: 0, dauer: 0, prio: 0, subj: 'schiff', lokal: new THREE.Vector3(), idx: -1, id: -1,
     welt: new THREE.Vector3(), modus: 'welt', off: new THREE.Vector3(), drift: new THREE.Vector3(), hoch: new THREE.Vector3(),
-    rumpfHoch: false, fov: 30, groesse: L, fill: 0.6, zoomSuche: false, crash: false, b: 30, nah: 1,
+    rumpfHoch: false, fov: 30, groesse: L, fill: 0.6, zoomSuche: false, crash: false, b: 30, nah: 1, blickZiel: false,
   };
   const einstellung = { nr: 0, art: '', name: '', start: 0, alter: 0, dauer: 0, grund: 'start', schnitte: 0, verdeckt: false,
-    zielWeg: false, wackel: 0, fov: 30, prio: 0, ziel: -1 };
+    zielWeg: false, wackel: 0, fov: 30, prio: 0, ziel: -1, sonne: false, reiss: false };
   const offen = { art: '', prio: 0, t: -1e9, ort: new THREE.Vector3(), hatOrt: false };
   const gewoehnt = Object.create(null); // Ereignisart → Zeit ihres letzten Schnitts
   const zielHist = { id: new Int32Array(16).fill(-1), t: new Float64Array(16), i: 0 };
@@ -85,7 +95,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   const reiss = { an: false, t0: 0, dauer: 0, dir: 1, art: '', grund: '', nachT0: -1, nachDir: 1 };
   const saat = zufall() * 1000;
   let t = 0, wackelRegler = 1, trauma = 0, fovIst = 30, fovVel = 0, zoomFehler = 0, zoomUhr = 0, unschaerfe = 0;
-  let fokusT0 = -1e9, crashT0 = -1e9, stossU = 0, verdecktSeit = 0, zielWeg = false, erst = true, letzteArt = '';
+  let fokusT0 = -1e9, crashT0 = -1e9, stossU = 0, verdecktSeit = 0, sonneSeit = 0, zielWeg = false, erst = true, letzteArt = '';
   let seitTotale = 0, letzterEreignisSchnitt = -1e9, letzteUnterbrechung = -1e9, letzterSchnitt = 0, alpha = 1, hz = 60;
   let gelAbschuss = 0, gelTreffer = 0, gelSchaden = 0, gelTakt = 0, warZerstoert = false, schadenFenster = 0;
   const salveGel = new Float64Array(gefecht.flak?.tuerme?.length ?? 0);
@@ -202,13 +212,32 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   function grund(art, dauer, prio) {
     E.art = art; E.start = t; E.dauer = dauer; E.prio = prio; E.subj = 'schiff'; E.lokal.set(0, 0, 0); E.idx = -1; E.id = -1;
     E.modus = 'welt'; E.off.set(0, 0, 0); E.drift.set(0, 0, 0); E.hoch.copy(OBEN).applyQuaternion(Q); E.rumpfHoch = false;
-    E.zoomSuche = false; E.crash = false; E.groesse = L; E.fill = 0.6; E.nah = 1;
+    E.zoomSuche = false; E.crash = false; E.groesse = L; E.fill = 0.6; E.nah = 1; E.blickZiel = false;
+  }
+  /** Blick kam → ziel mindestens `rand` (rad) neben der Sonne? */
+  function sonneWeg(kam, ziel, rand) {
+    w1.copy(ziel).sub(kam); const l = w1.length();
+    return l < 1e-6 || w1.dot(SONNE_RICHTUNG) / l < Math.cos(rand);
+  }
+  /** Sonnen-Rand beim Auswählen: halber waagerechter Bildwinkel + 10° + was die Einstellung unterwegs dreht.
+   *  WARUM (Befund Browser R35): eine Hüllenkamera blickte genau in die Sonne — Bild weiß, Schiff weg. */
+  function sonnenRand() {
+    const fov = E.crash ? 15 : E.art === 'tele' ? 6 : E.fov;
+    let rand = Math.atan(Math.tan(fov * G / 2) * KINO.aspect) + KINO.sonne.rand;
+    if (E.modus === 'rumpf') rand += z.dreh ? Math.min(0.6, Math.hypot(z.dreh.x, z.dreh.y, z.dreh.z) * E.dauer) : 0; // dreht mit dem Schiff
+    if (E.modus === 'ziel') rand += KINO.sonne.schulter; // der Angreifer kurvt
+    return rand;
   }
   function pruefe(mitRumpf) {
     kamPunkt(v3); subjPunkt(v4);
     if (drin(v3)) return false;
-    if (E.modus === 'welt' && E.drift.lengthSq() > 0) { // Vorbeiflug/Drift: auch Mitte und Ende der Bahn prüfen
-      for (const f of [0.5, 1]) { v2.copy(v3).addScaledVector(E.drift, E.dauer * f); if (drin(v2)) return false; }
+    const rand = sonnenRand();
+    if (!sonneWeg(v3, v4, rand)) return false;
+    if (E.modus === 'welt' && E.drift.lengthSq() > 0) { // Vorbeiflug/Drift: auch Mitte und Ende der Bahn prüfen (Ort + Blick)
+      for (const f of [0.5, 1]) {
+        v2.copy(v3).addScaledVector(E.drift, E.dauer * f); if (drin(v2)) return false;
+        w2.copy(v4).addScaledVector(z.vel, E.dauer * f); if (!sonneWeg(v2, w2, rand)) return false;
+      }
     }
     return frei(v3, v4, mitRumpf);
   }
@@ -266,8 +295,15 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
       bestFrei = pruefe(false);
       if (bestFrei) return true;
     }
-    // WARUM trotzdem: die Totale ist der letzte Ersatz — lieber ein teils verdecktes Bild als keins (letzter Versuch bleibt)
-    kamPunkt(v3); if (drin(v3)) { E.off.multiplyScalar(1.3); }
+    // WARUM trotzdem: die Totale ist der letzte Ersatz — lieber ein teils verdecktes Bild als keins. Kamera dann auf der
+    // Sonnenseite (Blick von der Sonne weg, nie hinein), notfalls weiter draußen
+    const d = E.off.length(), rand = sonnenRand();
+    for (let v = 0; v < 8; v++) {
+      E.off.copy(SONNE_RICHTUNG).addScaledVector(v1.randomDirection(), 0.3).normalize().multiplyScalar(d * (1 + 0.15 * v))
+        .add(v2.copy(E.lokal).applyQuaternion(Q));
+      kamPunkt(v3); subjPunkt(v4);
+      if (!drin(v3) && sonneWeg(v3, v4, rand)) break;
+    }
     return true;
   }
   function bauRumpf(dauer, prio, aufZiel) {
@@ -285,12 +321,20 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
       const ki = rumpfPunkt(v1, E.off, v);
       E.modus = 'rumpf'; E.rumpfHoch = true; E.fov = wahl(30, 50); E.nah = 0.5;
       E.name = 'KAMERA ' + (ki + 1) + ' · RUMPF ' + seitenName(v1);
-      if (i >= 0) { E.subj = 'ziel'; E.idx = i; E.id = ziele[i].id; E.groesse = KINO.zielGroesse; }
-      else { // entlang der Hülle zum Bug (hintere Hälfte) bzw. zum Heck
-        const zu = E.off.z < (zMin + zMax) / 2 ? 1 : -1;
-        E.lokal.set(E.off.x * 0.4, E.off.y * 0.5, Math.max(zMin, Math.min(zMax, E.off.z + zu * 0.6 * L)));
+      // Blick entlang der Hülle zum Bug (hintere Hälfte) bzw. zum Heck, Motiv = eine Rumpfkugelmitte dort. WARUM immer der
+      // Rumpf (Befund Browser R35): auf ein Ziel gerichtet sah die Hüllenkamera nur Himmel — Hüllenkamera heißt: eigenes
+      // Schiff im Vordergrund. Ein Angreifer neigt den Blick nur bis 0,4 × halben Bildwinkel zu sich (subjPunkt).
+      const zu = E.off.z < (zMin + zMax) / 2 ? 1 : -1;
+      v2.set(E.off.x * 0.4, E.off.y * 0.5, Math.max(zMin, Math.min(zMax, E.off.z + zu * 0.6 * L)));
+      let bk = ki, bd = Infinity;
+      for (let k = 0; k < NK; k++) {
+        if (k === ki && NK > 1) continue;
+        const q = kugeln[k], d = (q.x - v2.x) ** 2 + (q.y - v2.y) ** 2 + (q.z - v2.z) ** 2;
+        if (d < bd) { bd = d; bk = k; }
       }
-      if (pruefe(i >= 0)) return true;
+      E.lokal.set(kugeln[bk].x, kugeln[bk].y, kugeln[bk].z);
+      if (i >= 0) { E.idx = i; E.id = ziele[i].id; E.blickZiel = true; }
+      if (pruefe(false)) return true;
     }
     return false;
   }
@@ -342,7 +386,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     const altD = kamPos.distanceTo(v4);
     E.name = (art === 'zerstoert' ? 'TELE · RUMPFBRUCH' : art === 'abschuss' ? 'TELE · ABSCHUSS' : 'TELE · TREFFER');
     // WARUM die alte Kamera behalten, wenn sie passt: dann ist der Crash-Zoom ein Zoom IN der Einstellung (wie im Vorbild)
-    if (!erst && altD > 3 * L && altD < 40 * L && !drin(kamPos) && frei(kamPos, v4, E.subj !== 'schiff')) {
+    if (!erst && altD > 3 * L && altD < 40 * L && !drin(kamPos) && sonneWeg(kamPos, v4, sonnenRand()) && frei(kamPos, v4, E.subj !== 'schiff')) {
       E.off.copy(kamPos).sub(S); E.nah = Math.min(60, altD * 0.01);
       return true;
     }
@@ -386,7 +430,21 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     }
     if (E.subj === 'welt') return out.copy(E.welt);
     if (E.modus === 'ziel') return zuWelt(v2.set(0, 0, 0), out); // Schulter: aufs Schiff
-    return zuWelt(E.lokal, out);
+    zuWelt(E.lokal, out);
+    if (E.blickZiel && E.idx >= 0 && ziele[E.idx].aktiv && ziele[E.idx].id === E.id) {
+      // Hüllenkamera mit Angreifer: Blick vom Rumpfpunkt zum Angreifer hin drehen, höchstens 0,4 × halber senkrechter Bildwinkel
+      kamPunkt(w3); w1.copy(out).sub(w3); const d = w1.length();
+      if (d > 1e-6) {
+        w1.divideScalar(d); zielPos(E.idx, w2).sub(w3).normalize();
+        const c = Math.max(-1, Math.min(1, w1.dot(w2))), th = Math.acos(c), max = 0.4 * E.fov * G / 2;
+        if (th > 1e-6) {
+          const a = Math.min(th, max);
+          w2.addScaledVector(w1, -c).normalize(); // senkrecht zu w1 in der Ebene (w1, Ziel)
+          out.copy(w3).addScaledVector(w1, Math.cos(a) * d).addScaledVector(w2, Math.sin(a) * d);
+        }
+      }
+    }
+    return out;
   }
 
   // ---------------- Schnitt ----------------
@@ -467,16 +525,31 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     let g = '';
     if (alter >= E.dauer) g = 'ablauf';
     else if (verdecktSeit >= KINO.verdecktSchnitt) g = 'verdeckt';
+    else if (sonneSeit >= KINO.verdecktSchnitt) g = 'sonne';
     else if (zielWeg) g = 'zielweg';
     else if (pOffen > KINO.faktor * rest(E.prio, alter) && (pOffen >= 60 || t - letzterEreignisSchnitt >= KINO.ereignisAbstand)) g = 'ereignis';
     if (!g) return;
     if (g === 'ereignis') letzterEreignisSchnitt = t;
     // Reißschwenk als Übergang (nicht bei Ereignissen ≥ 60: die sollen sofort kommen)
     if ((g === 'ablauf' || g === 'zielweg') && zufall() < KINO.reiss.anteil) {
-      reiss.an = true; reiss.t0 = t; reiss.dauer = Math.max(KINO.reiss.dauer, 4 / hz); reiss.dir = zufall() < 0.5 ? 1 : -1; reiss.grund = g;
-      return;
+      // Richtung, in der der Schwenk nicht durch die Sonne reißt; geht keine, wird hart geschnitten
+      const d0 = zufall() < 0.5 ? 1 : -1, dir = reissSicher(d0) ? d0 : reissSicher(-d0) ? -d0 : 0;
+      if (dir) { reiss.an = true; reiss.t0 = t; reiss.dauer = Math.max(KINO.reiss.dauer, 4 / hz); reiss.dir = dir; reiss.grund = g; return; }
     }
     schneideNaechste(g);
+  }
+  /** Reißschwenk in Richtung dir ohne Sonne im Bild? Geprüft an der UNGEWACKELTEN Lage des letzten Bildes (qBasis) —
+   *  WARUM: sonst hinge die Entscheidung am Wackeln (Wackeln 0 muss dieselben Schnitte geben). Schrittweite ≤ Prüfkegel. */
+  function reissSicher(dir) {
+    const tanV = Math.tan(kamera.fov * G / 2), kegel = Math.atan(Math.hypot(tanV, tanV * KINO.aspect)) + KINO.sonne.halten + KINO.sonne.reissRand;
+    const grenze = Math.cos(kegel), n = Math.ceil(KINO.reiss.winkel / kegel) + 1;
+    w1.set(0, 1, 0).applyQuaternion(qBasis); // Drehachse von rotateY (Kamera-Hochachse)
+    for (let k = 0; k <= n; k++) {
+      qT.setFromAxisAngle(w1, dir * KINO.reiss.winkel * k / n);
+      w2.set(0, 0, -1).applyQuaternion(qBasis).applyQuaternion(qT);
+      if (w2.dot(SONNE_RICHTUNG) > grenze) return false;
+    }
+    return true;
   }
   function schneideNaechste(g) { const [art, gr, anlass] = naechsteArt(g); schneide(art, gr, anlass); }
 
@@ -565,7 +638,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     // Nachführen: Blick = Motiv + Feder-Versatz; Ziel des Versatzes = −Relativtempo · Verspätung (relativ geglättet)
     if (dt > 0) {
       v1.copy(subj).sub(subjVor).sub(v2.copy(kamPos).sub(kamVor)).divideScalar(dt);
-      const maxV = Math.tan(Math.max(fovIst, 3) * G * 0.35) * kamPos.distanceTo(subj);
+      const maxV = Math.tan(Math.max(fovIst, 3) * G * (E.art === 'rumpf' ? 0.1 : 0.35)) * kamPos.distanceTo(subj); // Rumpf: Schiff bleibt im Bild
       aimZiel.copy(v1).multiplyScalar(-P.verz);
       if (aimZiel.length() > maxV) aimZiel.setLength(maxV);
       feder(dt, 2 * Math.PI / 0.4, 0.65);
@@ -585,17 +658,40 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     zoomFeder(dt, sollFov(tau), E.crash && tau < 0.8 ? crashW : 4, E.crash ? 0.62 : 0.8);
     const fovAus = Math.max(KINO.fovMin, Math.min(KINO.fovMax, fovIst));
 
-    // Ausrichtung + Wackeln
-    kamera.position.copy(kamPos);
-    if (E.rumpfHoch) kamera.up.copy(OBEN).applyQuaternion(Q); else kamera.up.copy(E.hoch);
-    kamera.lookAt(blick);
-    if (reiss.an) { const p = Math.min(1, (t - reiss.t0) / reiss.dauer); kamera.rotateY(reiss.dir * KINO.reiss.winkel * p * p); }
-    else if (t - reiss.nachT0 < 0.15) { const p = 1 - (t - reiss.nachT0) / 0.15; kamera.rotateY(reiss.nachDir * KINO.reiss.nach * p * p); }
+    // Wackel-Stärken (vor dem Ausrichten: der Sonnen-Rand rechnet sie mit ein)
     trauma = Math.max(0, trauma - dt * 2);
     const zf = E.art === 'tele' || E.crash ? Math.max(1, Math.min(2.5, 6 / fovAus)) : 1;
     const tief = P.tief * G * zf, mittel = P.mittel * G * zf, stoss = trauma * trauma * P.stoss * 2 * G;
     const fS = E.art === 'rumpf' ? 4.5 : 11; // Hüllenkamera: dumpfer Stoß 3–6 Hz, sonst 8–15 Hz
     const w = wackelRegler;
+    const nachP = !reiss.an && t - reiss.nachT0 < 0.15 ? 1 - (t - reiss.nachT0) / 0.15 : 0;
+
+    // Sonne: halber Bildwinkel über die Diagonale (deckt auch schmalere Fenster im kino-Modus ab). Nah dran (≥ 0,3 s) →
+    // Schnitt wie „verdeckt“; bis dahin drückt der Kameramann den Blick knapp an der Sonne vorbei (nie ins Bild).
+    const tanV = Math.tan(fovAus * G / 2), halbD = Math.atan(Math.hypot(tanV, tanV * KINO.aspect));
+    w1.copy(blick).sub(kamPos); const bl = w1.length();
+    let sonneNah = false;
+    if (bl > 1e-6) {
+      w1.divideScalar(bl);
+      const c = w1.dot(SONNE_RICHTUNG);
+      sonneNah = c > Math.cos(halbD + KINO.sonne.schnitt);
+      const grenze = Math.min(Math.PI * 0.9, halbD + KINO.sonne.halten + w * 1.5 * (tief + mittel + stoss) + KINO.reiss.nach * nachP * nachP);
+      if (c > Math.cos(grenze)) {
+        w2.copy(w1).addScaledVector(SONNE_RICHTUNG, -c);
+        if (w2.lengthSq() < 1e-10) { w2.copy(OBEN).applyQuaternion(Q); w2.addScaledVector(SONNE_RICHTUNG, -SONNE_RICHTUNG.dot(w2)); }
+        w2.normalize();
+        blick.copy(kamPos).addScaledVector(SONNE_RICHTUNG, Math.cos(grenze) * bl).addScaledVector(w2, Math.sin(grenze) * bl);
+      }
+    }
+    sonneSeit = sonneNah ? sonneSeit + dt : 0;
+
+    // Ausrichtung + Wackeln
+    kamera.position.copy(kamPos);
+    if (E.rumpfHoch) kamera.up.copy(OBEN).applyQuaternion(Q); else kamera.up.copy(E.hoch);
+    kamera.lookAt(blick);
+    qBasis.copy(kamera.quaternion);
+    if (reiss.an) { const p = Math.min(1, (t - reiss.t0) / reiss.dauer); kamera.rotateY(reiss.dir * KINO.reiss.winkel * p * p); }
+    else if (nachP > 0) kamera.rotateY(reiss.nachDir * KINO.reiss.nach * nachP * nachP);
     let yaw = 0, nick = 0, roll = 0;
     if (w > 0) {
       yaw = w * (tief * glatt(t * 0.7, 1) + mittel * band(5, 2) + stoss * band(fS, 3));
@@ -617,6 +713,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     unschaerfe = Math.min(1, Math.max(suche, crashU, stossU));
 
     einstellung.alter = tau; einstellung.verdeckt = !sicht; einstellung.zielWeg = zielWeg; einstellung.fov = fovAus;
+    einstellung.sonne = sonneNah; einstellung.reiss = reiss.an || nachP > 0;
   }
 
   return {
