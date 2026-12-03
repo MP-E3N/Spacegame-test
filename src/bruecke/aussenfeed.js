@@ -2,7 +2,8 @@
 //        Außenaufnahmen oder Videofeed, zum Ein- und Ausschalten an der Kapitänskonsole“). Rendert die Außenszene aus einer
 //        Begleitkamera in eine Textur; darüber eine Leinwand-Schicht (Kennung, Uhr, „KEIN SIGNAL“ wenn aus).
 //        R34 = einfache Begleitkamera (Handkamera-Gefühl: langes Objektiv, langsames Wandern, leichtes Zittern).
-//        R35: die Action-Kamera (Flugsystem) liefert stattdessen die Kamera → setzeRegie({ kamera, aktualisiere(dt) }).
+//        R35: die Action-Kamera (Flugsystem, src/grafik/actionkamera.js) liefert die Kamera → setzeRegie(regie); der Feed
+//        reicht seinen Takt (hz) durch, zeigt regie.name im HUD und bei regie.unschaerfe ein weiches Bild (Fokus sucht).
 // LIEFERT: erstelleAussenfeed({ bild, gefecht, mesh, takt? }) → { aktualisiere(dt, zeit, hell), setze(an), get an,
 //          setzeRegie(regie | null), leinwand ({ canvas, ctx, tex } für Glitches), kamera }
 // REGEL: liest nur. Leistung: Render-Durchgang nur, wenn an, nur alle 1/takt s und nur in der Brücke (Aufrufer); kleine
@@ -16,6 +17,11 @@ const BEGLEIT = { hinten: 2.6, hoch: 0.55, seite: 0.9, fov: 22, wandern: 0.07, z
 
 export function erstelleAussenfeed({ bild, gefecht, mesh, takt = 15 }) {
   const ziel = new THREE.WebGLRenderTarget(AUFL.b, AUFL.h, { type: THREE.HalfFloatType, samples: 2 });
+  // R35: Fokus-Ersatz der Action-Kamera (regie.unschaerfe) — WARUM kleines Ziel statt Weichzeichner-Shader: ein Render-Durchgang
+  // in 1/4 Auflösung, vergrößert gefiltert, sieht wie „Fokus verloren“ aus und kostet weniger als das scharfe Bild
+  const zielWeich = new THREE.WebGLRenderTarget(AUFL.b / 4, AUFL.h / 4, { type: THREE.HalfFloatType });
+  const regieLage = { hz: takt }; // fest — kein neues Objekt je Aufruf
+  let weich = false;
   const kam = new THREE.PerspectiveCamera(BEGLEIT.fov, AUFL.b / AUFL.h, 2, 20000);
   let laenge = 255;
   for (const k of gefecht.daten?.kugeln ?? []) laenge = Math.max(laenge, Math.abs(k.z) * 2 + k.r);
@@ -75,14 +81,17 @@ export function erstelleAussenfeed({ bild, gefecht, mesh, takt = 15 }) {
     if ((uhr += dt) < 1 / takt) return;
     const schritt = uhr; uhr = 0;
     let k = kam;
-    if (regie) { regie.aktualisiere(schritt); k = regie.kamera; } else begleiten(schritt);
+    if (regie) { regie.aktualisiere(schritt, regieLage); k = regie.kamera; } else begleiten(schritt);
     tmp.copy(k.position); // Testhilfe-Wert (letzte Kameralage)
+    // R35: Fokus sucht → weiches Bild (Hysterese 0,45/0,3, damit es nicht je Bild umspringt)
+    const u = regie?.unschaerfe ?? 0, sollWeich = weich ? u > 0.3 : u > 0.45;
+    if (sollWeich !== weich) { weich = sollWeich; mesh.material.map = weich ? zielWeich.texture : ziel.texture; mesh.material.needsUpdate = true; }
     const r = bild.renderer, alt = r.getRenderTarget();
-    r.setRenderTarget(ziel); r.render(bild.scene, k); r.setRenderTarget(alt);
+    r.setRenderTarget(weich ? zielWeich : ziel); r.render(bild.scene, k); r.setRenderTarget(alt);
   }
   function setze(neu) {
     an = !!neu;
-    mesh.material.map = an ? ziel.texture : schwarz; mesh.material.needsUpdate = true;
+    mesh.material.map = an ? (weich ? zielWeich.texture : ziel.texture) : schwarz; mesh.material.needsUpdate = true;
     zeichneHud(0);
   }
   return {

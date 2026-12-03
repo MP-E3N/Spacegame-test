@@ -9,6 +9,7 @@ import { erstelleStaub } from '../grafik/staub.js';
 import { erstelleAsteroiden } from '../grafik/asteroiden.js';
 import { erstelleBollwerk } from '../grafik/schiff/bollwerk.js';
 import { erstelleKamera } from '../grafik/kamera.js';
+import { erstelleActionKamera } from '../grafik/actionkamera.js';
 import { erstelleFlakGrafik } from '../grafik/waffen/flakgrafik.js';
 import { erstelleAngreiferGeschossGrafik } from '../grafik/waffen/angreifergeschosse.js';
 import { erstelleDrohnenGrafik } from '../labor/drohnen.js';
@@ -30,7 +31,7 @@ import { erstelleRauschen } from './rauschen.js';
 
 const SCHRITT = 1 / 60;
 const LEER_BEFEHL = Object.freeze({});
-const KAMERA_NAMEN = { verfolger: 'Verfolger', weit: 'Übersicht', frei: 'Frei — Maus ziehen, Rad zoomt' };
+const KAMERA_NAMEN = { verfolger: 'Verfolger', kino: 'Kino — Action-Kamera (Wackeln: ⚙ REGLER)', weit: 'Übersicht', frei: 'Frei — Maus ziehen, Rad zoomt' };
 
 const bild = erstelleRenderer(document.getElementById('leinwand'));
 bild.camera.far = Math.max(bild.camera.far, 12000); bild.camera.updateProjectionMatrix(); // Angreifer sammeln sich auf 1,8–2,6 km
@@ -60,6 +61,11 @@ kamera.setzeSkala(modell.laenge / 150);
 bild.setzeSchattenRadius(Math.max(110, modell.laenge * 0.62));
 
 const gefecht = formDaten ? erstelleGefecht({ typ: formId(formDaten.name), daten: formDaten, werte: formDaten.werte }) : erstelleGefecht();
+// R35 (Nutzer: „Action-Cam überarbeiten — bei BSG werden oft Kameras/Winkel gewechselt, herangezoomt und gewackelt“):
+// EINE Regie (Flugsystem) für den rechten Brückenschirm (Außen-Feed) und die Außenansicht „Kino“ (C). WARUM eine: Brücke und
+// Außenansicht sind nie gleichzeitig zu sehen — es bewegt immer genau ein Aufrufer die Regie.
+const kino = erstelleActionKamera({ gefecht, laenge: modell.laenge });
+kamera.setzeKino(kino);
 const { welt, schiff, flak, angreifer } = gefecht;
 const sim = schiff;
 // Turm-Modelle des Schiffs in der Reihenfolge der Flak-Lafetten (Zuordnung über die Schiffs-Turm-id)
@@ -168,6 +174,7 @@ if (!BRUECKEN_VARIANTEN.some((v) => v.id === brueckeVariante)) brueckeVariante =
 const raum = erstelleBruecke({ renderer: bild.renderer, variante: brueckeVariante });
 const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung, ton,
   turmModell: (i) => modell.tuerme?.[gefecht.lafetten[i]?.id] ?? null }); // R34: Geschützkamera hängt am Turm-Modell
+bruecke.feed?.setzeRegie(kino); // R35: rechter Schirm zeigt die Action-Kamera
 // R33c: Glitch-Knopf (Schirme/Tafeln/Holo, gemerkt) und Regler-Feld (Rauschen-Stärke, Kopfschwanken, gemerkt)
 const merke = (k, v) => { try { localStorage.setItem(k, String(v)); } catch { /* ohne Speicher */ } };
 const lies = (k, std) => { try { return localStorage.getItem(k) ?? std; } catch { return std; } };
@@ -182,13 +189,15 @@ function setzeGlitch(an, melden = true) {
 setzeGlitch(lies('schwarmfront.glitch', '1') === '1', false);
 glitchKnopf.addEventListener('click', () => setzeGlitch(!bruecke.glitch.an));
 const reglerKnopf = document.createElement('button'); reglerKnopf.id = 'regler-knopf'; reglerKnopf.type = 'button';
-reglerKnopf.textContent = '⚙ REGLER'; reglerKnopf.title = 'Rauschen-Stärke, Kopfschwanken und Flak-Reichweite einstellen';
+reglerKnopf.textContent = '⚙ REGLER'; reglerKnopf.title = 'Rauschen-Stärke, Kopfschwanken, Flak-Reichweite und Kino-Wackeln einstellen';
 const reglerFeld = document.createElement('div'); reglerFeld.id = 'regler-feld';
 reglerFeld.innerHTML = '<label>BILDRAUSCHEN <b class="w-r"></b></label><input type="range" class="r-r" min="0" max="200" step="5">' +
   '<label>KOPFSCHWANKEN <b class="w-k"></b></label><input type="range" class="r-k" min="0" max="200" step="5">' +
   // R34 (Nutzer: „Regler hinzufügen, die die Flak-Reichweite umstellen können“) — Stationsbefehl waffen.reichweite, wie der Schieber am Waffen-Pult
   '<label title="Serie: Flakwand unter ~6 km · über ~4 km nur noch Flächensperre">FLAK-REICHWEITE <b class="w-f"></b></label>' +
-  '<input type="range" class="r-f" min="' + FLAK_REICHWEITE.min + '" max="' + FLAK_REICHWEITE.max + '" step="100">';
+  '<input type="range" class="r-f" min="' + FLAK_REICHWEITE.min + '" max="' + FLAK_REICHWEITE.max + '" step="100">' +
+  // R35 (Recherche: „Wackelstärke als Regler“ — Dauerwackeln störte Zuschauer) — Action-Kamera auf dem rechten Schirm + Kino (C)
+  '<label>KINO-WACKELN <b class="w-w"></b></label><input type="range" class="r-w" min="0" max="200" step="5">';
 reglerKnopf.addEventListener('click', () => { const an = !reglerFeld.classList.contains('an'); reglerFeld.classList.toggle('an', an); reglerKnopf.classList.toggle('an', an); });
 const rR = reglerFeld.querySelector('.r-r'), rK = reglerFeld.querySelector('.r-k'), wR = reglerFeld.querySelector('.w-r'), wK = reglerFeld.querySelector('.w-k');
 function setzeRauschStaerke(p) { rauschen.setzeStaerke(p / 100); rR.value = String(p); wR.textContent = p + ' %'; merke('schwarmfront.rauschenStaerke', p); }
@@ -197,6 +206,10 @@ rR.addEventListener('input', () => setzeRauschStaerke(+rR.value));
 rK.addEventListener('input', () => setzeSchwanken(+rK.value));
 setzeRauschStaerke(+lies('schwarmfront.rauschenStaerke', '100'));
 setzeSchwanken(+lies('schwarmfront.schwanken', '100'));
+const rW = reglerFeld.querySelector('.r-w'), wW = reglerFeld.querySelector('.w-w');
+function setzeKinoWackeln(p) { kino.setzeWackeln(p / 100); rW.value = String(p); wW.textContent = p + ' %'; merke('schwarmfront.kinoWackeln', p); }
+rW.addEventListener('input', () => setzeKinoWackeln(+rW.value));
+setzeKinoWackeln(+lies('schwarmfront.kinoWackeln', '100'));
 const rF = reglerFeld.querySelector('.r-f'), wF = reglerFeld.querySelector('.w-f');
 const kmText = (m) => (m / 1000).toFixed(1).replace('.', ',') + ' km';
 rF.addEventListener('input', () => { wF.textContent = kmText(+rF.value); });
@@ -350,7 +363,7 @@ function frame(jetzt) {
     bruecke.aktualisiere(dt, zeit);
     bruecke.zeichne();
   } else {
-    kamera.update(dt, lagePos, lageRot, e);
+    kamera.update(dt, lagePos, lageRot, e, rest / SCHRITT); // R35: alpha für die Kino-Regie (Gegner ruckeln sonst im Tele)
     staub.aktualisiere(bild.camera.position, sim.z.vel);
     bild.zeichnen();
   }
@@ -366,12 +379,12 @@ function frame(jetzt) {
 
 // ---------------- DEBUG / Testhilfen (Browser-Konsole) ----------------
 window.spiel = {
-  THREE, bild, gefecht, welt, sim, flak, angreifer, grafik, modell, kamera, flakBefehl, SCHRITT, cic, zentrale, bruecke, raum, konsole, ton,
+  THREE, bild, gefecht, welt, sim, flak, angreifer, grafik, modell, kamera, kino, flakBefehl, SCHRITT, cic, zentrale, bruecke, raum, konsole, ton,
   befehlErsatz: null,
   /** n ganze Bilder von Hand (verdecktes Pane: requestAnimationFrame läuft nicht). */
   bilder(n = 60, befehl = {}) {
     flakBedienen();
-    for (let i = 0; i < n; i++) { simSchritt({ ...befehl, ...(this.befehlErsatz ?? {}) }); zeit += SCHRITT; darstellen(SCHRITT, 1); kamera.update(SCHRITT, lagePos, lageRot, null); }
+    for (let i = 0; i < n; i++) { simSchritt({ ...befehl, ...(this.befehlErsatz ?? {}) }); zeit += SCHRITT; darstellen(SCHRITT, 1); kamera.update(SCHRITT, lagePos, lageRot, null, 1); }
     if (bruecke.aktiv) { bruecke.aktualisiere(SCHRITT * n, zeit); bruecke.zeichne(); }
     else { staub.aktualisiere(bild.camera.position, sim.z.vel); bild.zeichnen(); }
     gefechtHud(SCHRITT * n); cic.aktualisiere(SCHRITT * n);
