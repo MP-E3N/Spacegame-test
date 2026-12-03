@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 
 const BREITE = 640;                   // CSS-Pixel je Tafel (Breite); Höhe nach Seitenverhältnis des Schirms
+const BREITE_JE_M = 800;              // R35: Navigator — CSS-Pixel je Meter Schirmbreite (0,45 m → 360 px), gedeckelt auf BREITE
 const FUELLEN = { breite: 0.88, hoehe: 0.86 };
 const MIN_PX = 36;                    // kleiner im Bild → nicht als DOM zeigen (die Schirm-Textur genügt)
 // R33b: zoom-Stufe · R33e (Nutzer: Schrift „wieder nicht richtig angezeigt — hängt ggf. mit dem Zoom zusammen“): 3 px feste
@@ -44,7 +45,10 @@ export function erstelleTafeln({ raum, cic }) {
     const schirm = raum.posten[id].schirm, pulte = cic.pulte?.[id];
     if (!schirm || !pulte?.length) continue;
     const f = flaeche(schirm), { w, h } = f;
-    const W = BREITE, H = Math.round(BREITE * h / w);
+    // R35 (Setbauer: Navigator-Schirm halb so breit, 0,45 m): schmale Schirme bekommen weniger CSS-Pixel (je Meter wie ein
+    // 0,8-m-Schirm), sonst würde die Schrift auf dem kleinen Schirm halb so groß. Nur Navigator: die Kapitänstafel (0,52 × 0,22)
+    // ist auf 640 px Breite gestaltet (Schnellbefehle in Reihen) und bleibt so.
+    const W = id === 'navigator' ? Math.round(Math.min(BREITE, BREITE_JE_M * w)) : BREITE, H = Math.round(W * h / w);
     const el = document.createElement('div');
     el.className = 'cic-schirmtafel tafel-' + id;
     el.style.width = W + 'px'; el.style.height = H + 'px';
@@ -157,8 +161,8 @@ export function erstelleTafeln({ raum, cic }) {
   const v = new THREE.Vector3(), zu = new THREE.Vector3();
   const X = [0, 0, 0, 0], Y = [0, 0, 0, 0];
   function setzeAn(T, ok) { if (ok !== T.an) { T.el.style.display = ok ? '' : 'none'; T.an = ok; } }
-  /** Je Bild. an = Brücke wird gezeigt. */
-  function aktualisiere(kamera, an = true, dt = 1 / 60) {
+  /** Je Bild. an = Brücke wird gezeigt. ruhig = Kopf steht am Posten (kein Umsehen/Zurückdrehen) → SCHARF erlaubt. */
+  function aktualisiere(kamera, an = true, dt = 1 / 60, ruhig = true) {
     const hell = raum.schirmHell ?? 1;
     const bw = innerWidth, bh = innerHeight;
     for (const id in tafeln) {
@@ -194,7 +198,8 @@ export function erstelleTafeln({ raum, cic }) {
       // als Rechteck im Bild (gemessen: 0,0 px Abweichung) — dann SCHARF: CSS-zoom = Bildmaßstab (Text wird in echter
       // Bildschirmgröße gesetzt), Transform nur noch eben (Maßstab ≈ 1, Drehung, Verschiebung). Sonst wie bisher matrix3d.
       let zoom = 1, m = null;
-      if (id === sichtbar) {
+      // R35: nur bei ruhigem Kopf (sonst Scherung + zoom-Springen beim Zurückdrehen nach Alt, Nutzerbefund)
+      if (id === sichtbar && ruhig) {
         const exX = (X[1] - X[0] + X[2] - X[3]) / 2, exY = (Y[1] - Y[0] + Y[2] - Y[3]) / 2;
         const eyX = (X[3] - X[0] + X[2] - X[1]) / 2, eyY = (Y[3] - Y[0] + Y[2] - Y[1]) / 2;
         const mx = (X[0] + X[1] + X[2] + X[3]) / 4, my = (Y[0] + Y[1] + Y[2] + Y[3]) / 4;
@@ -206,6 +211,8 @@ export function erstelleTafeln({ raum, cic }) {
         if (fehler < Math.max(SCHARF.min, SCHARF.anteil * Math.hypot(exX, exY))) {
           // Maßstab in Stufen (WARUM: jede zoom-Änderung setzt die Tafel neu — beim Treffer-Wackeln nicht jedes Bild)
           zoom = Math.max(0.3, Math.round(Math.hypot(exX, exY) / W / SCHARF.stufe) * SCHARF.stufe);
+          // R35: Hysterese — am Stufenrand (Atmen, Neigung) nicht zwischen zwei Stufen hin- und herspringen
+          if (t.zoom !== 1 && Math.abs(Math.hypot(exX, exY) / W - t.zoom) < SCHARF.stufe * 0.8) zoom = t.zoom;
           const tx = mx - exX / 2 - eyX / 2, ty = my - exY / 2 - eyY / 2;
           // mit zoom z gilt Bild = z · M(u) (u in ungezoomten CSS-px) — gemessen im Browser: Linear- UND Verschiebungsteil / z
           m = 'matrix(' + (exX / W / zoom) + ',' + (exY / W / zoom) + ',' + (eyX / H / zoom) + ',' + (eyY / H / zoom) + ',' + (tx / zoom) + ',' + (ty / zoom) + ')';

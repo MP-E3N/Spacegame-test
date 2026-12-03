@@ -247,4 +247,6 @@
 }
 .cic-schirmtafel *, .cic-schirmtafel *::before, .cic-schirmtafel *::after { box-sizing: border-box; }
 .cic-schirmtafel .cic-pult { flex: 0 0 auto; min-height: auto; }
+/* R35: Navigator-Schirm halb so breit (Schubhebel daneben) — Werte dürfen umbrechen statt die Tafel zu sprengen */
+.tafel-navigator .cic-tafelzeile b { min-width: 0; overflow-wrap: anywhere; }
 .cic.p-waffen .cic-schirmrahmen { display: none !important; } /* kein Extra-Fenster mehr übers Bild (Nutzer R26) */

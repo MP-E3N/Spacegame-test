@@ -39,6 +39,7 @@ const NAH = { abstand: 1.5, winkel: 75 * Math.PI / 180 };
 const GLEITEN = 0.45;            // s zum Pult und zurück
 // R31 (Nutzer: „wenn man Alt gedrückt hält zum Freischauen bitte 360 Grad erlauben“): gier ohne Grenze, nick ±1,35 wie beim Laufen
 const KOPF = { nick: 1.35, zurueck: 6 }; // Umsehen am Posten: Nick-Grenze (rad) und Rückkehr (1/s)
+const RUHIG_AB = 0.006; // R35: Restversatz (rad) nach dem Umsehen, ab dem die Tafel wieder SCHARF gesetzt wird
 const umPi = (w) => w - Math.round(w / (2 * Math.PI)) * 2 * Math.PI; // Winkel nach (−π, π] — Rückkehr auf dem kurzen Weg
 // R31 (Nutzer: „Interaktion von E auf F setzen — Fehler, wenn man vom Pilotensitz weg möchte, weil man da mit E lenkt“):
 // F = Interaktion (übernehmen/aufstehen) und gehört IMMER der Brücke — darum nicht in FLUGTASTEN; Sinken am Navigator-Pult
@@ -80,7 +81,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
 
   // Holo-Ebene dicht über der Platte (Bildprüfung PL: 0,35 m darüber sah man sie vom Kapitänsplatz fast nur von der Kante)
   const T = raum.lagetisch, holoY = (T.platte ?? T.mitte.y - 0.35) + 0.16;
-  const tisch = { mitte: new THREE.Vector3(T.mitte.x, holoY, T.mitte.z), radius: T.radius, hoehe: 0.5 };
+  const tisch = { mitte: new THREE.Vector3(T.mitte.x, holoY, T.mitte.z), radius: T.radius, hoehe: 0.5, platte: T.platte ?? T.mitte.y - 0.35 }; // R35: platte für den Gradring
   const lagetisch = erstelleLagetisch({ szene: raum.szene, tisch, gefecht, zentrale, sende, leinwand, kamera, meldung });
   // Sitz je Posten = Augpunkt + Blickziel. Kapitän: über den Tisch gebeugt (≈ 27° von oben) und mit V eine Draufsicht
   // (≈ 60°, wie eine Lagekarte) — WARUM eigene Punkte: aufrecht am Pult sähe er die Holo-Ebene fast nur von der Kante.
@@ -811,7 +812,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (Math.abs(neig) > 1e-4) { qNeig.setFromAxisAngle(LAENGS, -NEIG_ANTEIL * neig); kamera.quaternion.premultiply(qNeig); }
     // Befund Prüfer R25 (Soll 2): project() nutzt matrixWorldInverse — sonst hängen die Schilder ein Bild nach (beim Stoß sichtbar)
     kamera.updateMatrixWorld();
-    tafeln.aktualisiere(kamera, true, dt);
+    // R35 (Nutzer: „Alt loslassen → die Bildschirme schwanken bzw. verzerren sich“): solange der Kopf vom Umsehen
+    // zurückdreht (oder die Kamera zum Posten gleitet), keine SCHARF-Näherung — sonst schwimmt die Tafel geschert und mit
+    // springendem zoom über dem Schirm. Ruhig = am Posten, Alt los, Versatz fast abgeklungen.
+    const ruhig = modus === 'posten' && !umsehen && Math.abs(versatz.gier) + Math.abs(versatz.nick) < RUHIG_AB;
+    tafeln.aktualisiere(kamera, true, dt, ruhig);
     if (ton) { kamera.getWorldDirection(tonVor); ton.setzeHoerer(kamera.position, tonVor, kamera.up); }
     effekte.aktualisiere(dt, kamera);
     ambiente.aktualisiere(dt);

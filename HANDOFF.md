@@ -16,7 +16,7 @@ auf dem rechten Schirm UND als Außenansicht (R35) · E Gegner können eigene Ra
 - **Schutzfilter:** Recherche (1. Versuch), Prüfer-Frühwarnung und der KI-Bau wurden von Anthropics Filter abgebrochen
   (`[general_harms]`). Nutzer: „ohne KI-Teil weiter“. **Offen:** `turmziel.js` liest die Reichweite NICHT (Sperrräume ≤ 2000 m,
   KI-Zünder ≤ 4 s) → über 2,5 km wirkt der Regler nur auf Hand-Feuer; bei 1000 m zünden Granaten bis ~1,4 km. Im Worktree
-  `../Schwarmfront-wt/ki` liegt eine halbfertige, nicht committete Änderung (nicht übernommen) — Nutzer fragen, ob verwerfen.
+  `../Schwarmfront-wt/ki` liegt eine halbfertige, nicht committete Änderung (nicht übernommen) — Nutzer 2026-12-03: „vorerst behalten“ (nicht löschen, nicht übernehmen).
 - **Pulte (Setbauer 38c4e15):** Aufsatz in der Schirmebene (Navigator `oben.route`/`voraus` 0,90 × 0,30, Waffen `oben.status`,
   Technik `oben.reaktor` je 0,54 × 0,18), Geschützkamera-Monitor 0,64 × 0,36 am Schwenkarm links außen am Waffen-Pult,
   Tastenblöcke/Schieber/Kippschalter statt Hebel/Pilz, Griffe als EIN InstancedMesh (`raum.griffe`), `raum.aussenSchirm` (3,0 m, 16:9)

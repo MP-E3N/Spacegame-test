@@ -132,6 +132,31 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP') setzePause(!pausiert);
   else if (e.code === 'F9') { e.preventDefault(); setzeRauschen(!rauschen.an); }
 }, true);
+// R35 (Nutzer: „bitte einen FPS-Zähler hinzufügen“): Bilder/s + mittlere und schlechteste Bildzeit der letzten 0,5 s,
+// Außenansicht unten rechts über „Esc Menü“, Brücke unten rechts. F7 blendet ihn aus (gemerkt). WARUM schlechteste Bildzeit
+// zusätzlich: Ruckler (einzelne lange Bilder) verschwinden im Mittelwert.
+const FPS_SCHLUESSEL = 'schwarmfront.fps';
+const fpsSchild = document.createElement('div'); fpsSchild.id = 'fps-zaehler'; fpsSchild.title = 'Bilder pro Sekunde (F7 = aus/an)';
+const fpsMess = { bilder: 0, summe: 0, max: 0, uhr: 0 };
+function setzeFps(an) {
+  fpsSchild.classList.toggle('an', an);
+  try { localStorage.setItem(FPS_SCHLUESSEL, an ? '1' : '0'); } catch { /* ohne Speicher */ }
+}
+{ let gemerkt = '1'; try { gemerkt = localStorage.getItem(FPS_SCHLUESSEL) ?? '1'; } catch { /* Standard: an */ } setzeFps(gemerkt === '1'); }
+document.body.append(fpsSchild);
+addEventListener('keydown', (e) => {
+  if (e.code !== 'F7' || e.repeat) return;
+  e.preventDefault(); setzeFps(!fpsSchild.classList.contains('an'));
+}, true);
+/** Je Bild mit der echten Bildzeit (s) — schreibt die Anzeige nur alle 0,5 s. */
+function messeFps(echt) {
+  fpsMess.bilder++; fpsMess.summe += echt; fpsMess.max = Math.max(fpsMess.max, echt);
+  if ((fpsMess.uhr += echt) < 0.5) return;
+  const fps = fpsMess.bilder / fpsMess.summe, ms = fpsMess.summe / fpsMess.bilder * 1000;
+  fpsSchild.textContent = 'FPS ' + Math.round(fps) + ' · ' + ms.toFixed(1).replace('.', ',') + ' ms · max ' + Math.round(fpsMess.max * 1000) + ' ms';
+  fpsSchild.classList.toggle('schlecht', fps < 45); fpsSchild.classList.toggle('mittel', fps >= 45 && fps < 55);
+  fpsMess.bilder = 0; fpsMess.summe = 0; fpsMess.max = 0; fpsMess.uhr = 0;
+}
 // R28 (Nutzer: „erstelle eine andere Variante, gib mir eine Möglichkeit durchzuwechseln“): Wahl gemerkt, F8/Knopf wechselt
 // und lädt die Seite neu (WARUM neu laden: Raum, Lichter und Shader hängen an vielen Stellen — ein sauberer Neuaufbau ist sicherer)
 const VARIANTE_SCHLUESSEL = 'schwarmfront.brueckeVariante';
@@ -278,6 +303,7 @@ function darstellen(dt, alpha) {
 
 function frame(jetzt) {
   const dt = Math.min(0.1, (jetzt - zuletzt) / 1000);
+  if (jetzt > zuletzt) messeFps(Math.min(1, (jetzt - zuletzt) / 1000)); // R35: echte Bildzeit (ungedeckelt bis 1 s)
   zuletzt = jetzt;
   const e = leseEingabe();
   flakBedienen();

@@ -91,6 +91,16 @@ body.in-bruecke #regler-feld { right: 12px; top: 222px; bottom: auto; }
 #regler-feld label b { color: #ffc870; font-weight: normal; }
 #regler-feld input[type=range] { width: 100%; accent-color: #e0a040; }
 
+/* R35 (Nutzer: „einen FPS-Zähler hinzufügen“) — außen unten rechts über „Esc Menü“ (Knopfreihe bei
+   1024 px voll, oben liegen Tastenhilfe und Gefechtsfeld), in der Brücke unten rechts (oben liegt die CIC-Kopfleiste); F7 = aus/an */
+#fps-zaehler { display: none; position: fixed; right: 18px; bottom: 46px; z-index: 70; pointer-events: none;
+  font: 11px Consolas, monospace; letter-spacing: 0.06em; color: #8affa8; background: rgba(10, 12, 13, 0.8);
+  border: 1px solid #2f6a44; padding: 3px 8px; white-space: nowrap; }
+#fps-zaehler.an { display: block; }
+#fps-zaehler.mittel { color: #ffc870; border-color: #8a6a34; }
+#fps-zaehler.schlecht { color: #ff7a5a; border-color: #6a3a2a; }
+body.in-bruecke #fps-zaehler { right: 12px; bottom: 10px; opacity: 0.75; }
+
 /* R34 Spieltest (Muss): in der Brücke verdecken die Knöpfe oben rechts den Außen-Schirm und Bildränder — halbtransparent, bis der Zeiger darüber ist */
 body.in-bruecke button[id$="-knopf"] { opacity: 0.38; transition: opacity 0.2s; }
 body.in-bruecke button[id$="-knopf"]:hover, body.in-bruecke button[id$="-knopf"].zeiger-ueber, body.in-bruecke #regler-knopf.an { opacity: 1; }

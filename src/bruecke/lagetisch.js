@@ -101,7 +101,10 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * R * 1.16, 2 * R * 1.16).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.5, 1.5, 1.5), transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
-    mesh.position.y = -0.004; gruppe.add(mesh);
+    // R35 (Nutzer: „der Schalter für die Action-Cam wird vom Hologramm teilweise verdeckt“; Setbauer gemessen: der Ring
+    // schwebte auf Holo-Höhe über dem Kapitänspult — Schalter + 64 % des Kapitänsschirms darunter): Ring liegt jetzt 3 mm über
+    // dem Tischglas, wie eine Gravur. WARUM nicht kleiner: die Zahlen gehören an den Tischrand; das Pult verdeckt sie jetzt natürlich.
+    mesh.position.y = Number.isFinite(tisch.platte) ? tisch.platte + 0.003 - tisch.mitte.y : -0.004; gruppe.add(mesh);
     return mesh;
   })();
   const randMat = linienMat(0x5ae088, 0.9);
