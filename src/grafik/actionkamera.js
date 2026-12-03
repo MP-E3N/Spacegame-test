@@ -568,6 +568,16 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   }
   function leseZaehler(dt) {
     if (zaehler.takt < gelTakt) { gelAbschuss = 0; gelTreffer = 0; gelSchaden = 0; warZerstoert = false; salveGel.fill(0); schadenFenster = 0; }
+    // R35 Prüfer (Soll 1): die Regie ruht, solange weder Feed noch Kino-Ansicht sie aufrufen — beim Wiederaufruf NICHT den Stau
+    // der Pause als Ereignis melden (Phantom-Treffer), sondern still auf den heutigen Stand setzen. Deckt auch einen Neustart
+    // während der Ruhe ab, nach dem takt schon am alten Stand vorbeigelaufen ist. 30 Schritte = 0,5 s.
+    else if (zaehler.takt - gelTakt > 30) {
+      gelTakt = zaehler.takt; gelAbschuss = zaehler.abschuesse; gelTreffer = zaehler.trefferAmSchiff; gelSchaden = zaehler.schadenAmSchiff;
+      warZerstoert = !!z.zerstoert; schadenFenster = 0;
+      const tu = gefecht.flak?.tuerme;
+      if (tu) for (let i = 0; i < tu.length && i < salveGel.length; i++) salveGel[i] = tu[i].schuesse;
+      return;
+    }
     gelTakt = zaehler.takt;
     if (zaehler.abschuesse > gelAbschuss) {
       const ring = gefecht.abschuesse, n = ring.length;

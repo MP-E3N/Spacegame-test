@@ -212,12 +212,14 @@ export function erstelleTafeln({ raum, cic }) {
           // Maßstab in Stufen (WARUM: jede zoom-Änderung setzt die Tafel neu — beim Treffer-Wackeln nicht jedes Bild)
           zoom = Math.max(0.3, Math.round(Math.hypot(exX, exY) / W / SCHARF.stufe) * SCHARF.stufe);
           // R35: Hysterese — am Stufenrand (Atmen, Neigung) nicht zwischen zwei Stufen hin- und herspringen
-          if (t.zoom !== 1 && Math.abs(Math.hypot(exX, exY) / W - t.zoom) < SCHARF.stufe * 0.8) zoom = t.zoom;
+          // (Prüfer R35, Kann 2: eigenes Feld t.scharf statt „zoom ≠ 1“ — Stufe 1,0 ist ein gültiger Wert)
+          if (t.scharf && Math.abs(Math.hypot(exX, exY) / W - t.zoom) < SCHARF.stufe * 0.8) zoom = t.zoom;
           const tx = mx - exX / 2 - eyX / 2, ty = my - exY / 2 - eyY / 2;
           // mit zoom z gilt Bild = z · M(u) (u in ungezoomten CSS-px) — gemessen im Browser: Linear- UND Verschiebungsteil / z
           m = 'matrix(' + (exX / W / zoom) + ',' + (exY / W / zoom) + ',' + (eyX / H / zoom) + ',' + (eyY / H / zoom) + ',' + (tx / zoom) + ',' + (ty / zoom) + ')';
         }
       }
+      t.scharf = m !== null;
       if (m === null) m = 'matrix3d(' + (a / W) + ',' + (d / W) + ',0,' + (g / W) + ',' + (b / H) + ',' + (e / H) + ',0,' + (hh / H) + ',0,0,1,0,' + c + ',' + f + ',0,1)';
       if (zoom !== t.zoom) { t.el.style.zoom = zoom === 1 ? '' : String(zoom); t.zoom = zoom; }
       if (m !== t.m) { t.el.style.transform = m; t.m = m; }
