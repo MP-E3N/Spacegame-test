@@ -12,6 +12,8 @@ import { erstelleKamera } from '../grafik/kamera.js';
 import { erstelleActionKamera } from '../grafik/actionkamera.js';
 import { erstelleFlakGrafik } from '../grafik/waffen/flakgrafik.js';
 import { erstelleAngreiferGeschossGrafik } from '../grafik/waffen/angreifergeschosse.js';
+import { erstelleNahabwehrGrafik } from '../grafik/waffen/nahabwehrgrafik.js';
+import { erstelleRaketenGrafik } from '../grafik/waffen/raketengrafik.js';
 import { erstelleDrohnenGrafik } from '../labor/drohnen.js';
 import { lokaleGeschwindigkeit } from '../sim/schiff.js';
 import { erstelleGefecht } from '../sim/gefecht.js';
@@ -73,6 +75,9 @@ const grafik = erstelleFlakGrafik(bild.scene, bild.camera, { turmModelle: gefech
 // WARUM größer als im Labor: Kanonenboote sollen im Gefecht auch auf 1–2 km als Schiff mit rotem Auge lesbar sein (Spieltest R14)
 const feindGrafik = erstelleDrohnenGrafik(bild.scene, angreifer.ziele.length, /* R28: 34 Plätze mit Spawns */ { skala: 2, augePx: 6 });
 const feindFeuer = erstelleAngreiferGeschossGrafik(bild.scene, { max: angreifer.geschosse.max });
+// R36: Abwehrblase + NB-PDC (Kinder der Schiffsgruppe) und Testraketen (Waffentechniker)
+const nbGrafik = erstelleNahabwehrGrafik({ szene: bild.scene, gefecht, schiffGruppe: modell.gruppe, flakGrafik: grafik });
+const raketenGrafik = erstelleRaketenGrafik({ szene: bild.scene, gefecht });
 
 // Flak-Befehl (Seite → Sim): Standards wie im Labor, Killzone/Räume rechnet die KI im Schiffsrahmen
 // R23: modus/Freigabe/Munition/Zielvorgabe kommen aus der Gefechtszentrale (Waffen-Posten) — darum hier ohne modus.
@@ -256,7 +261,7 @@ function flakBedienen() {
 
 // ---------------- Gefecht-Anzeige ----------------
 const $ = (id) => document.getElementById(id);
-const gel = { welle: $('g-welle'), angreifer: $('g-angreifer'), abschuesse: $('g-abschuesse'), treffer: $('g-treffer'), flak: $('g-flak'), alarm: $('g-alarm'), bildzeit: $('g-bildzeit') };
+const gel = { raketen: $('g-raketen'), welle: $('g-welle'), angreifer: $('g-angreifer'), abschuesse: $('g-abschuesse'), treffer: $('g-treffer'), flak: $('g-flak'), alarm: $('g-alarm'), bildzeit: $('g-bildzeit') };
 const galt = {};
 const gsetze = (k, t) => { if (galt[k] !== t) { gel[k].textContent = t; galt[k] = t; } };
 let bildMittel = 16, hudUhr = 0;
@@ -279,6 +284,76 @@ function gefechtHud(dt) {
   gsetze('bildzeit', bildMittel.toFixed(1) + ' ms');
 }
 
+// ---------------- R36: Abwehrblase (Waffentechniker) ----------------
+// Nutzer: „eine unsichtbare Blase, die das Schiff umschließt … Flak-Explosionen auf deren Oberfläche, wenn ein Objekt zu nahe
+// kommt … reine Verteidigung, kein 100-%iger Schutz … Button zum Togglen der Blase und für die Flak-Effekte“ (Rückfrage: Knöpfe
+// Blase an/aus, sichtbar, Testsalve, Effekte an/aus; Radius 80–250 m mit Regler). Sim-Grundwert ist AUS → Seite sendet den
+// gemerkten Zustand beim Start und nach jedem Neustart (E-R36-2).
+const abwehr = { an: lies('schwarmfront.blase', '1') === '1', sichtbar: lies('schwarmfront.blaseSichtbar', '0') === '1',
+  effekte: lies('schwarmfront.blaseEffekte', '1') === '1', radius: +lies('schwarmfront.blaseRadius', '120') };
+const abwehrKnopf = document.createElement('button'); abwehrKnopf.id = 'abwehr-knopf'; abwehrKnopf.type = 'button';
+abwehrKnopf.title = 'Abwehrblase (Nahabwehr-PDC) schalten, Radius, Testsalve Raketen';
+const abwehrFeld = document.createElement('div'); abwehrFeld.id = 'abwehr-feld';
+abwehrFeld.innerHTML =
+  '<div class="zeile"><button type="button" class="a-an"></button><button type="button" class="a-sicht"></button><button type="button" class="a-eff"></button></div>' +
+  '<label>RADIUS (vom Rumpf) <b class="a-rw"></b></label><input type="range" class="a-r" min="80" max="250" step="10">' +
+  '<label>TESTSALVE RAKETEN</label><div class="zeile"><select class="a-n"><option>4</option><option>8</option><option>16</option><option>24</option></select>' +
+  '<select class="a-dir"><option value="zufall">zufällig</option><option value="bug">Bug</option><option value="breit">Breitseite</option><option value="heck">Heck</option><option value="unten">von unten</option></select>' +
+  '<button type="button" class="a-feuer">SALVE ▸ (J)</button></div>' +
+  '<div class="a-stat"></div>';
+const aq = (k) => abwehrFeld.querySelector(k);
+function abwehrAnzeige() {
+  abwehrKnopf.textContent = '🛡 ABWEHR ' + (abwehr.an ? 'AN' : 'AUS'); abwehrKnopf.classList.toggle('an', abwehr.an);
+  aq('.a-an').textContent = abwehr.an ? 'BLASE AN' : 'BLASE AUS'; aq('.a-an').classList.toggle('an', abwehr.an);
+  aq('.a-sicht').textContent = abwehr.sichtbar ? 'SICHTBAR' : 'UNSICHTBAR'; aq('.a-sicht').classList.toggle('an', abwehr.sichtbar);
+  aq('.a-eff').textContent = abwehr.effekte ? 'EFFEKTE AN' : 'EFFEKTE AUS'; aq('.a-eff').classList.toggle('an', abwehr.effekte);
+  aq('.a-r').value = String(abwehr.radius); aq('.a-rw').textContent = abwehr.radius + ' m';
+}
+function abwehrSenden() { gefecht.befehl({ art: 'nahabwehr', an: abwehr.an, radius: abwehr.radius }); }
+function setzeAbwehr(teil, melden = true) {
+  Object.assign(abwehr, teil);
+  merke('schwarmfront.blase', abwehr.an ? '1' : '0'); merke('schwarmfront.blaseSichtbar', abwehr.sichtbar ? '1' : '0');
+  merke('schwarmfront.blaseEffekte', abwehr.effekte ? '1' : '0'); merke('schwarmfront.blaseRadius', abwehr.radius);
+  if ('an' in teil || 'radius' in teil) abwehrSenden();
+  nbGrafik.setzeSichtbar(abwehr.sichtbar); nbGrafik.setzeEffekte(abwehr.effekte);
+  abwehrAnzeige();
+  if (melden && 'an' in teil) zeigeMeldung('Abwehrblase ' + (abwehr.an ? 'AN — NB-PDC feuern selbsttätig' : 'AUS'));
+}
+const vorn = new THREE.Vector3();
+function testSalve() {
+  const n = +aq('.a-n').value, dir = aq('.a-dir').value;
+  vorn.set(0, 0, 1).applyQuaternion(sim.z.rot);
+  const bug = Math.atan2(-vorn.x, vorn.z); // Peilung WELT: Richtung (−sin p, 0, cos p)
+  // WARUM Math.random hier erlaubt: Seite (Darstellung/Testhilfe) — die Sim bekommt nur den fertigen Befehl
+  const peilung = dir === 'bug' ? bug : dir === 'heck' ? bug + Math.PI : dir === 'breit' ? bug + (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2
+    : dir === 'unten' ? bug + (Math.random() - 0.5) : Math.random() * Math.PI * 2;
+  const hoehe = dir === 'unten' ? -2500 : dir === 'zufall' ? (Math.random() - 0.5) * 2000 : 0;
+  const r = gefecht.befehl({ art: 'salve', anzahl: n, abstand: 3500, peilung, hoehe });
+  zeigeMeldung(r && r.ok === false ? 'Salve abgewiesen: ' + r.grund : 'RAKETEN IM ANFLUG — ' + n + ' Stück, ' + aq('.a-dir').selectedOptions[0].text);
+}
+// WARUM nur ein Feld offen: beide klappen in der Brücke an derselben Stelle auf
+abwehrKnopf.addEventListener('click', () => { const an = !abwehrFeld.classList.contains('an'); abwehrFeld.classList.toggle('an', an); if (an) { reglerFeld.classList.remove('an'); reglerKnopf.classList.remove('an'); } });
+reglerKnopf.addEventListener('click', () => { if (reglerFeld.classList.contains('an')) abwehrFeld.classList.remove('an'); });
+aq('.a-an').addEventListener('click', () => setzeAbwehr({ an: !abwehr.an }));
+aq('.a-sicht').addEventListener('click', () => setzeAbwehr({ sichtbar: !abwehr.sichtbar }));
+aq('.a-eff').addEventListener('click', () => setzeAbwehr({ effekte: !abwehr.effekte }));
+// WARUM erst bei change senden: die Befehlsschlange (16) ist gemeinsam — Ziehen soll sie nicht fluten (Prüfer R36)
+aq('.a-r').addEventListener('input', () => { aq('.a-rw').textContent = aq('.a-r').value + ' m'; });
+aq('.a-r').addEventListener('change', () => { setzeAbwehr({ radius: +aq('.a-r').value }, false); aq('.a-r').blur(); });
+for (const s of abwehrFeld.querySelectorAll('select')) s.addEventListener('change', () => s.blur());
+aq('.a-feuer').addEventListener('click', testSalve);
+addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat && !(e.target instanceof HTMLInputElement)) testSalve(); });
+document.body.append(abwehrKnopf, abwehrFeld);
+setzeAbwehr({}, false); abwehrSenden();
+let abwehrHudUhr = 0;
+function abwehrHud(dt) {
+  if ((abwehrHudUhr += dt) < 0.25) return; abwehrHudUhr = 0;
+  const st = gefecht.raketen.statistik;
+  const t = 'Raketen ' + st.gestartet + ' · abgefangen ' + st.abgefangen + ' · Rumpf ' + st.durch + (abwehr.an ? '' : ' · BLASE AUS');
+  if (aq('.a-stat').textContent !== t) aq('.a-stat').textContent = t;
+  gsetze('raketen', st.gestartet ? st.abgefangen + ' abgefangen · ' + st.durch + ' Rumpf' : (abwehr.an ? 'Blase ' + abwehr.radius + ' m' : 'Blase AUS'));
+}
+
 // ---------------- Hauptschleife ----------------
 const lagePos = new THREE.Vector3(), lageRot = new THREE.Quaternion(), vl = new THREE.Vector3();
 let zeit = 0, rest = 0, zuletzt = performance.now(), gelesen = 0;
@@ -299,6 +374,7 @@ function simSchritt(befehl) {
   if (offen.daempfer && sim.z.daempfer !== daempferVorher) zeigeMeldung(sim.z.daempfer ? 'Trägheitsdämpfer EIN' : 'Trägheitsdämpfer AUS — das Schiff treibt');
   offen.stopp = false; offen.daempfer = false;
   grafik.nachSchritt(flak);
+  nbGrafik.nachSchritt(gefecht);
   while (gelesen < gefecht.zaehler.abschuesse) { grafik.explosion(gefecht.abschuesse[gelesen % gefecht.abschuesse.length], 1); gelesen++; }
 }
 
@@ -309,6 +385,7 @@ function darstellen(dt, alpha) {
   bild.folgeSchatten(lagePos);
   // WARUM nach modell.darstellen: die Turm-Modelle hängen am Schiff — erst die Schiffslage, dann die Rohre
   grafik.aktualisiere(flak, alpha, dt, zeit, gefecht.ki.lage);
+  nbGrafik.aktualisiere(dt, alpha); raketenGrafik.aktualisiere(dt, alpha, sim.z.vel);
   feindGrafik.aktualisiere(angreifer.ziele, alpha, zeit, bild.camera);
   feindFeuer.aktualisiere(angreifer.geschosse, alpha, sim.z.vel);
   zeigeHud(sim.z, lokaleGeschwindigkeit(sim.z, vl), welt.werte);
@@ -343,7 +420,7 @@ function frame(jetzt) {
     zeigeMeldung(rt?.anzahl ? 'Route angehalten — Ruder von Hand (Navigator-Posten: ROUTE FOLGEN)' : 'Navigator aus — Ruder und Fahrt von Hand');
   }
   if (!drinnen) {
-    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
+    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); abwehrSenden(); gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
     if (e.hilfe) hilfeUmschalten();
     if (e.kamera) zeigeMeldung('Kamera: ' + KAMERA_NAMEN[kamera.naechsterModus()]);
     if ((e.maus.dx || e.maus.dy) && kamera.modus() !== 'frei') { kamera.setzeModus('frei'); zeigeMeldung('Kamera: ' + KAMERA_NAMEN.frei + ' (C = zurück)'); }
@@ -378,7 +455,7 @@ function frame(jetzt) {
     staub.aktualisiere(bild.camera.position, sim.z.vel);
     bild.zeichnen();
   }
-  gefechtHud(dt);
+  gefechtHud(dt); abwehrHud(dt);
   cic.aktualisiere(dt);
   // Ton: Flak-Rate geglättet (Schüsse/s, ~150/s = alle Türme), Schaden = 1 − Mittel der Bereiche
   if (dt > 0) { flakRate += (Math.min(1, schuesseImBild / dt / 150) - flakRate) * Math.min(1, dt * 3); schuesseImBild = 0; }
@@ -398,7 +475,7 @@ window.spiel = {
     for (let i = 0; i < n; i++) { simSchritt({ ...befehl, ...(this.befehlErsatz ?? {}) }); zeit += SCHRITT; darstellen(SCHRITT, 1); kamera.update(SCHRITT, lagePos, lageRot, null, 1); }
     if (bruecke.aktiv) { bruecke.aktualisiere(SCHRITT * n, zeit); bruecke.zeichne(); setzeKinoUnschaerfe(0); }
     else { setzeKinoUnschaerfe(kamera.modus() === 'kino' ? kino.unschaerfe ?? 0 : 0); staub.aktualisiere(bild.camera.position, sim.z.vel); bild.zeichnen(); }
-    gefechtHud(SCHRITT * n); cic.aktualisiere(SCHRITT * n);
+    gefechtHud(SCHRITT * n); abwehrHud(SCHRITT * n); cic.aktualisiere(SCHRITT * n);
     return { ...gefecht.zaehler, hp: Math.round(sim.z.hp), welle: angreifer.welle.nr, ...grafik.zaehler };
   },
   taste(code) { flakTasten.add(code); return code; },

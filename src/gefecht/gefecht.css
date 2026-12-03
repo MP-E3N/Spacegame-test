@@ -86,7 +86,7 @@ body.in-bruecke #regler-knopf { right: 12px; top: 196px; bottom: auto; }
 #regler-feld { display: none; position: fixed; right: 724px; bottom: 36px; z-index: 70; width: 240px; padding: 8px 10px; pointer-events: auto;
   font: 11px Consolas, monospace; color: #c9a46a; background: rgba(6, 8, 9, 0.9); border: 1px solid #3a4144; }
 #regler-feld.an { display: block; }
-body.in-bruecke #regler-feld { right: 12px; top: 222px; bottom: auto; }
+body.in-bruecke #regler-feld { right: 150px; top: 196px; bottom: auto; } /* R36: links neben der Knopfspalte (sonst deckt es ABWEHR zu) */
 #regler-feld label { display: flex; justify-content: space-between; margin-top: 4px; letter-spacing: 0.06em; }
 #regler-feld label b { color: #ffc870; font-weight: normal; }
 #regler-feld input[type=range] { width: 100%; accent-color: #e0a040; }
@@ -104,3 +104,24 @@ body.in-bruecke #fps-zaehler { right: 12px; bottom: 10px; opacity: 0.75; }
 /* R34 Spieltest (Muss): in der Brücke verdecken die Knöpfe oben rechts den Außen-Schirm und Bildränder — halbtransparent, bis der Zeiger darüber ist */
 body.in-bruecke button[id$="-knopf"] { opacity: 0.38; transition: opacity 0.2s; }
 body.in-bruecke button[id$="-knopf"]:hover, body.in-bruecke button[id$="-knopf"].zeiger-ueber, body.in-bruecke #regler-knopf.an { opacity: 1; }
+
+/* R36 (Nutzer: „Button zum Togglen der Blase und für die Flak-Effekte“) — Abwehrblase: Knopf + Feld wie ⚙ REGLER */
+#abwehr-knopf { position: fixed; right: 834px; bottom: 10px; z-index: 70; font: 11px Consolas, monospace; letter-spacing: 0.06em;
+  padding: 4px 9px; color: #c9a46a; background: rgba(6, 8, 9, 0.8); border: 1px solid #3a4144; cursor: pointer; pointer-events: auto; }
+#abwehr-knopf.an { color: #8affa8; border-color: #2f6a44; }
+#abwehr-knopf:hover, #abwehr-knopf.zeiger-ueber { color: #ffc870; border-color: #8a6a34; }
+body.in-bruecke #abwehr-knopf { right: 12px; top: 248px; bottom: auto; }
+#abwehr-feld { display: none; position: fixed; right: 18px; top: 290px; z-index: 70; width: 270px; padding: 8px 10px; pointer-events: auto;
+  font: 11px Consolas, monospace; color: #c9a46a; background: rgba(6, 8, 9, 0.9); border: 1px solid #3a4144; }
+#abwehr-feld.an { display: block; }
+body.in-bruecke #abwehr-feld { right: 150px; top: 196px; bottom: auto; }
+#abwehr-feld label { display: flex; justify-content: space-between; margin-top: 6px; letter-spacing: 0.06em; }
+#abwehr-feld label b { color: #ffc870; font-weight: normal; }
+#abwehr-feld input[type=range] { width: 100%; accent-color: #e0a040; }
+#abwehr-feld .zeile { display: flex; gap: 4px; margin-top: 3px; }
+#abwehr-feld button, #abwehr-feld select { flex: 1; font: 10px Consolas, monospace; letter-spacing: 0.04em; padding: 3px 4px;
+  color: #c9a46a; background: rgba(0, 0, 0, 0.5); border: 1px solid #3a4144; cursor: pointer; }
+#abwehr-feld button.an { color: #8affa8; border-color: #2f6a44; }
+#abwehr-feld .a-feuer { color: #ff9a6a; border-color: #6a3a2a; }
+#abwehr-feld button:hover { color: #ffc870; border-color: #8a6a34; }
+#abwehr-feld .a-stat { margin-top: 6px; color: #8a9a90; }
