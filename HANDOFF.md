@@ -3,10 +3,10 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 34 gepusht**, 2026-12-02).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 37 gepusht**, 2026-12-05).
 > **Neuester Stand: Runde 37 (2026-12-05, Team):** Abwehrblase als Wirkraum der PDC (kein Schild, 20–250 m), Raketen mit Glut und
 > Rauchfahne, Gatling-Munition FLAK/NORMAL, A/D seitlich an den Stationen.
-> R35–R37 sind lokal committet, aber NICHT gepusht (gepusht bis R34). Das Nutzer-Urteil zu R37 steht noch aus.
+> R35–R37 sind gepusht (2026-12-05). Der Nutzer testet R37 gerade selbst; danach kommt seine Liste für Runde 38. Erster Kandidat: Gatlings verstummen nach ~60 s.
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
 
 ## Runde 37 (2026-12-05, Team) — Wirkraum-Blase, Raketen, Gatling NORMAL, A/D (Nutzerliste 5 Punkte)
