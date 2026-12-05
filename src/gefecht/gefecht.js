@@ -287,16 +287,18 @@ function gefechtHud(dt) {
 // ---------------- R36: Abwehrblase (Waffentechniker) ----------------
 // Nutzer: „eine unsichtbare Blase, die das Schiff umschließt … Flak-Explosionen auf deren Oberfläche, wenn ein Objekt zu nahe
 // kommt … reine Verteidigung, kein 100-%iger Schutz … Button zum Togglen der Blase und für die Flak-Effekte“ (Rückfrage: Knöpfe
-// Blase an/aus, sichtbar, Testsalve, Effekte an/aus; Radius 80–250 m mit Regler). Sim-Grundwert ist AUS → Seite sendet den
+// Blase an/aus, sichtbar, Testsalve, Effekte an/aus; Radius 80–250 m mit Regler; R37: 20–250 m, Standard 40, „sichtbar“ = nur Debug-Umriss, Gatling-Munition). Sim-Grundwert ist AUS → Seite sendet den
 // gemerkten Zustand beim Start und nach jedem Neustart (E-R36-2).
 const abwehr = { an: lies('schwarmfront.blase', '1') === '1', sichtbar: lies('schwarmfront.blaseSichtbar', '0') === '1',
-  effekte: lies('schwarmfront.blaseEffekte', '1') === '1', radius: +lies('schwarmfront.blaseRadius', '120') };
+  effekte: lies('schwarmfront.blaseEffekte', '1') === '1', radius: +lies('schwarmfront.blaseRadius', '40') }; // R37: Standard 40 m (Nutzerbild: eng um den Rumpf)
 const abwehrKnopf = document.createElement('button'); abwehrKnopf.id = 'abwehr-knopf'; abwehrKnopf.type = 'button';
 abwehrKnopf.title = 'Abwehrblase (Nahabwehr-PDC) schalten, Radius, Testsalve Raketen';
 const abwehrFeld = document.createElement('div'); abwehrFeld.id = 'abwehr-feld';
 abwehrFeld.innerHTML =
   '<div class="zeile"><button type="button" class="a-an"></button><button type="button" class="a-sicht"></button><button type="button" class="a-eff"></button></div>' +
-  '<label>RADIUS (vom Rumpf) <b class="a-rw"></b></label><input type="range" class="a-r" min="80" max="250" step="10">' +
+  '<label>RADIUS (vom Rumpf) <b class="a-rw"></b></label><input type="range" class="a-r" min="20" max="250" step="5">' +
+  // R37 (Nutzer: „einen Knopf hinzufügen, um bei den Dual-Gatlings die Flak-Geschosse auf normale zu wechseln“)
+  '<label>DUAL-GATLINGS · MUNITION</label><div class="zeile"><button type="button" class="a-gat"></button></div>' +
   '<label>TESTSALVE RAKETEN</label><div class="zeile"><select class="a-n"><option>4</option><option>8</option><option>16</option><option>24</option></select>' +
   '<select class="a-dir"><option value="zufall">zufällig</option><option value="bug">Bug</option><option value="breit">Breitseite</option><option value="heck">Heck</option><option value="unten">von unten</option></select>' +
   '<button type="button" class="a-feuer">SALVE ▸ (J)</button></div>' +
@@ -305,7 +307,7 @@ const aq = (k) => abwehrFeld.querySelector(k);
 function abwehrAnzeige() {
   abwehrKnopf.textContent = '🛡 ABWEHR ' + (abwehr.an ? 'AN' : 'AUS'); abwehrKnopf.classList.toggle('an', abwehr.an);
   aq('.a-an').textContent = abwehr.an ? 'BLASE AN' : 'BLASE AUS'; aq('.a-an').classList.toggle('an', abwehr.an);
-  aq('.a-sicht').textContent = abwehr.sichtbar ? 'SICHTBAR' : 'UNSICHTBAR'; aq('.a-sicht').classList.toggle('an', abwehr.sichtbar);
+  aq('.a-sicht').textContent = abwehr.sichtbar ? 'UMRISS AN' : 'UMRISS AUS'; aq('.a-sicht').classList.toggle('an', abwehr.sichtbar);
   aq('.a-eff').textContent = abwehr.effekte ? 'EFFEKTE AN' : 'EFFEKTE AUS'; aq('.a-eff').classList.toggle('an', abwehr.effekte);
   aq('.a-r').value = String(abwehr.radius); aq('.a-rw').textContent = abwehr.radius + ' m';
 }
@@ -340,6 +342,20 @@ reglerKnopf.addEventListener('click', () => { if (reglerFeld.classList.contains(
 aq('.a-an').addEventListener('click', () => setzeAbwehr({ an: !abwehr.an }));
 aq('.a-sicht').addEventListener('click', () => setzeAbwehr({ sichtbar: !abwehr.sichtbar }));
 aq('.a-eff').addEventListener('click', () => setzeAbwehr({ effekte: !abwehr.effekte }));
+// R37: Gatling-Munition FLAK ↔ NORMAL (Aufschlag, kein Zünder). Anzeige folgt dem Sim-Zustand (Neustart setzt FLAK).
+// Bei NORMAL zielen die Gatlings in der Sim selbst im Zielfeuer (Sperrfeuer trifft ohne Zünder kaum).
+const gatlingMun = () => waffen().gatling ?? 'flak';
+function gatlingAnzeige() {
+  const n = gatlingMun() === 'normal', k = aq('.a-gat'), t = n ? 'NORMAL (AUFSCHLAG) ▸ FLAK' : 'FLAK (ZÜNDER) ▸ NORMAL';
+  if (k.textContent !== t) k.textContent = t;
+  k.classList.toggle('an', n);
+}
+aq('.a-gat').addEventListener('click', () => {
+  const munition = gatlingMun() === 'normal' ? 'flak' : 'normal';
+  const r = zentrale.befehl({ station: 'waffen', art: 'gatlingMunition', munition });
+  zeigeMeldung(r && r.ok === false ? 'Gatling-Munition abgewiesen: ' + (r.grund ?? '?') : munition === 'normal' ? 'Dual-Gatlings: NORMALE Munition — Aufschlag, Zielfeuer' : 'Dual-Gatlings: FLAK-Munition — Zünder');
+  aq('.a-gat').blur(); gatlingAnzeige();
+});
 // WARUM erst bei change senden: die Befehlsschlange (16) ist gemeinsam — Ziehen soll sie nicht fluten (Prüfer R36)
 aq('.a-r').addEventListener('input', () => { aq('.a-rw').textContent = aq('.a-r').value + ' m'; });
 aq('.a-r').addEventListener('change', () => { setzeAbwehr({ radius: +aq('.a-r').value }, false); aq('.a-r').blur(); });
@@ -352,6 +368,7 @@ let abwehrHudUhr = 0;
 function abwehrHud(dt) {
   if (abwehrOffen) abwehrSenden();
   if ((abwehrHudUhr += dt) < 0.25) return; abwehrHudUhr = 0;
+  gatlingAnzeige();
   const st = gefecht.raketen.statistik;
   const t = 'Raketen ' + st.gestartet + ' · abgefangen ' + st.abgefangen + ' · Rumpf ' + st.durch + (abwehr.an ? '' : ' · BLASE AUS');
   if (aq('.a-stat').textContent !== t) aq('.a-stat').textContent = t;

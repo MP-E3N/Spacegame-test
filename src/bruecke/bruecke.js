@@ -6,7 +6,7 @@
 //          { get aktiv, umschalten(), aktualisiere(dt, zeit), zeichne(), get lenktSelbst, kamera, lagetisch, test }
 // BEDIENUNG: Laufen: W A S D (Umschalt = schneller), Maus = Kopf (Klick fängt den Zeiger, Esc gibt ihn frei),
 //        F am Pult = Posten übernehmen (R31, vorher E). Am Posten: Maus bedient Tafel/Tisch, Alt HALTEN = Kopf frei drehen (loslassen →
-//        Blick zurück), E oder Esc = aufstehen, Rad = Zoom. Am Lagetisch (R25): A/D = um den Tisch gehen, W/S = Fahrtstufe,
+//        Blick zurück), E oder Esc = aufstehen, Rad = Zoom. An den übrigen Posten (R37): A/D = seitlich vor dem Pult. Am Lagetisch (R25): A/D = um den Tisch gehen, W/S = Fahrtstufe,
 //        V = Draufsicht ↔ über den Tisch gebeugt. Laufen wackelt leicht; Treffer stoßen die Kamera (treffer(staerke)). Navigator mit „Ruder von Hand“: Flugtasten steuern das Schiff (E = rollen,
 //        darum dort nur Esc zum Aufstehen). Tab = zurück in die Außenansicht (gefecht.js).
 // REGEL: liest Sim-Zustand nur, Befehle nur über sende(). In der Brücke erreichen Tasten die Flugsteuerung (eingabe.js),
@@ -39,6 +39,9 @@ const NAH = { abstand: 1.5, winkel: 75 * Math.PI / 180 };
 const GLEITEN = 0.45;            // s zum Pult und zurück
 // R31 (Nutzer: „wenn man Alt gedrückt hält zum Freischauen bitte 360 Grad erlauben“): gier ohne Grenze, nick ±1,35 wie beim Laufen
 const KOPF = { nick: 1.35, zurueck: 6 }; // Umsehen am Posten: Nick-Grenze (rad) und Rückkehr (1/s)
+// R37 (Nutzer: „an einer Konsole per A/D den Charakter vor den Bildschirmen positionieren — bei drei Bildschirmen hat man
+// nicht alle im Fokus“): seitlich vor dem Pult gehen; Tempo m/s, Anlauf/Auslauf 1/s, Grenze = Anteil der halben Pultbreite
+const SEIT_GANG = { tempo: 0.9, anlauf: 6, auslauf: 8, anteil: 0.7, max: 1.2 }; // anteil 0.85 schob den Außenschirm schon über die Bildmitte (R37-Bild)
 const RUHIG_AB = 0.006; // R35: Restversatz (rad) nach dem Umsehen, ab dem die Tafel wieder SCHARF gesetzt wird
 const umPi = (w) => w - Math.round(w / (2 * Math.PI)) * 2 * Math.PI; // Winkel nach (−π, π] — Rückkehr auf dem kurzen Weg
 // R31 (Nutzer: „Interaktion von E auf F setzen — Fehler, wenn man vom Pilotensitz weg möchte, weil man da mit E lenkt“):
@@ -107,13 +110,17 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   }
   // R26: Stationen = über das Pult gebeugt, so dass der Schirm mit der Tafel das Bild füllt (tafeln.rahmen)
   let nah = false;
+  // R37: Seitversatz am Posten (m, + = Bild-rechts) um den Augpunkt seitBasis, den Übernehmen/G setzen
+  let seit = 0, seitV = 0;
+  const seitBasis = new THREE.Vector3();
   const sitzFuer = (id) => (id === 'kapitaen' ? rechneSitzKap() : (tafeln.rahmen(id, kamera, nah) ?? raum.posten[id]));
   /** G am Posten: nah an die Bedientafel ↔ Tafel + Lage-Schirm zusammen. */
   function schalteNah() {
     // R34: am Waffen-Pult drei Stufen — Gesamt → Tafel nah → Geschützkamera nah (der Arm-Monitor ist im Gesamtbild klein)
     nah = posten === 'waffen' && raum.posten.waffen?.oben?.kamera ? (nah === false ? true : nah === true ? 'kamera' : false) : !nah;
     const p = sitzFuer(posten);
-    gleite(p.stand, p.blick, () => { modus = 'posten'; pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0; tafeln.zeige(tafelFuer()); });
+    seit = seitV = 0;
+    gleite(p.stand, p.blick, () => { modus = 'posten'; pos.copy(p.stand); seitBasis.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier; kopf.nick = basis.nick; versatz.gier = versatz.nick = 0; tafeln.zeige(tafelFuer()); });
     meldung(nah === 'kamera' ? 'Geschützkamera nah (G = zurück zum ganzen Pult)' : nah ? 'Nah an der Tafel (G = weiter)' : 'Tafel + Lage-Schirm (G = nah)');
   }
   const effekte = erstelleBrueckenEffekte({ szene: raum.szene, funken: raum.funken ?? [], rauch: raum.rauch ?? [], grenze: { ...raum.begehbar.grenze, decke: raum.decke ?? RAUM.decke } });
@@ -269,11 +276,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     }
     const p = sitzFuer(id);
     for (const c of tasten) gesperrt.add(c);
-    tasten.clear(); vel.set(0, 0);
+    tasten.clear(); vel.set(0, 0); seit = seitV = 0;
     // R27: Zeigerfang bleibt — am Posten wird das Fadenkreuz zum Mauszeiger (zeiger.js)
     zeiger.mitte();
     gleite(p.stand, p.blick, () => {
-      modus = 'posten'; posten = id; pos.copy(p.stand);
+      modus = 'posten'; posten = id; pos.copy(p.stand); seitBasis.copy(p.stand);
       // R33: am Kapitänstisch KEIN Zeigerfang — echter (unsichtbarer) Mauszeiger + Fadenkreuz, Klicks nativ (zeiger.js FREI).
       // Ersetzt den R28-Kniff „Fadenkreuz auf die Tischmitte setzen“ (der war nur unter Fang nötig).
       if (id === 'kapitaen') gibZeigerFrei();
@@ -296,7 +303,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       if (kapAnsicht === 2) kapAnsicht = 0;
       fov = fovZiel = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
       kopf.gier += versatz.gier; kopf.nick += versatz.nick; versatz.gier = versatz.nick = 0;
-      posten = null; modus = 'laufen';
+      posten = null; modus = 'laufen'; seit = seitV = 0;
     }
     setzeSprung(null);
     uebernehme(id);
@@ -329,7 +336,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     if (kapAnsicht === 2) kapAnsicht = 0;
     kopf.gier = basis.gier + versatz.gier; kopf.nick = Math.max(-0.5, Math.min(0.5, basis.nick + versatz.nick));
     versatz.gier = versatz.nick = 0;
-    posten = null; modus = 'laufen';
+    posten = null; modus = 'laufen'; seit = seitV = 0;
     tasten.clear();
     meldung(STATIONEN[id] + ' verlassen');
     ton?.ereignis('aufstehen', 1, pos);
@@ -400,6 +407,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
         if (e.code.startsWith('Shift')) lagetisch.beiTaste(e); // Umschalt-Zustand des Tisches weiter mitführen
       }
       else if (posten === 'kapitaen' && (e.code === 'KeyW' || e.code === 'KeyS')) fahrtStufe(e.code === 'KeyW' ? 1 : -1);
+      // R37: an den übrigen Posten A/D = seitlich vor dem Pult gehen. Navigator „Ruder von Hand“ ist oben schon durchgelassen
+      // (dort bleibt A/D Gieren); am Waffen-Pult gehören ←/→ dem Geschütz — darum nur A/D, nicht die Pfeile
+      else if (e.code === 'KeyA' || e.code === 'KeyD') tasten.add(e.code);
       else lagetisch.beiTaste(e);
     }
   }
@@ -775,6 +785,26 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       const p = rechneSitzKap();
       pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier + kapVoraus; kopf.nick = basis.nick;
     } else { kapV = 0; kapVoraus = 0; }
+    // R37: Seitschritt am Posten — parallel verschoben (Blickrichtung bleibt), begrenzt auf die Pultbreite.
+    // WARUM lenktSelbst(): schaltet der Navigator mitten im Schritt auf „Ruder von Hand“, gehört A/D sofort dem Ruder.
+    if (modus === 'posten' && posten && posten !== 'kapitaen') {
+      const dw = lenktSelbst() ? 0 : (tasten.has('KeyD') ? 1 : 0) - (tasten.has('KeyA') ? 1 : 0);
+      const R = tafeln.tafeln?.[posten]?.rahmen, halb = R ? Math.min(SEIT_GANG.max, (R.w / 2) * SEIT_GANG.anteil) : 0.8;
+      const vSoll = dw * SEIT_GANG.tempo;
+      seitV += (vSoll - seitV) * Math.min(1, (vSoll ? SEIT_GANG.anlauf : SEIT_GANG.auslauf) * dt);
+      if (!vSoll && Math.abs(seitV) < 1e-3) seitV = 0;
+      const roh = seit + seitV * dt, neu = Math.max(-halb, Math.min(halb, roh));
+      if (neu !== roh) seitV = 0;
+      seit = neu;
+      // Bild-rechts bei Gier g = (cos g, 0, −sin g) (Kamera schaut nach (−sin g, 0, −cos g))
+      pos.set(seitBasis.x + Math.cos(basis.gier) * seit, seitBasis.y, seitBasis.z - Math.sin(basis.gier) * seit);
+      kapGehen = Math.min(1, Math.abs(seitV) / SEIT_GANG.tempo) * 0.5; // leichtes Wippen (Seitschritt, kein Gehen)
+      if (kapGehen > 0.02) {
+        const alt = Math.floor(schrittPhase / Math.PI);
+        schrittPhase += 1.6 * Math.PI * dt * (kapGehen / 0.5);
+        if (ton && Math.floor(schrittPhase / Math.PI) !== alt) { fuss.set(pos.x, 0.05, pos.z); ton.ereignis('schritt', 0.45, fuss); }
+      }
+    }
     kamera.position.copy(pos);
     // R33c (Nutzer: „ein bisschen Kopfschwanken, wenn man läuft und an Konsolen sitzt — mit Regler für die Intensität“):
     // alles Wippen/Schwanken × schwanken (0..2, Regler in gefecht.js). Gehen: Auf/Ab + seitlich (wie R25) + Rollen im
@@ -817,7 +847,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     // R35 (Nutzer: „Alt loslassen → die Bildschirme schwanken bzw. verzerren sich“): solange der Kopf vom Umsehen
     // zurückdreht (oder die Kamera zum Posten gleitet), keine SCHARF-Näherung — sonst schwimmt die Tafel geschert und mit
     // springendem zoom über dem Schirm. Ruhig = am Posten, Alt los, Versatz fast abgeklungen.
-    const ruhig = modus === 'posten' && !umsehen && Math.abs(versatz.gier) + Math.abs(versatz.nick) < RUHIG_AB;
+    const ruhig = modus === 'posten' && !umsehen && Math.abs(versatz.gier) + Math.abs(versatz.nick) < RUHIG_AB && seitV === 0;
     tafeln.aktualisiere(kamera, true, dt, ruhig);
     if (ton) { kamera.getWorldDirection(tonVor); ton.setzeHoerer(kamera.position, tonVor, kamera.up); }
     effekte.aktualisiere(dt, kamera);
@@ -856,7 +886,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       h = (fang || posten === 'kapitaen' ? '<b>Maus</b> = Fadenkreuz · ' : '<b>Klick</b> = Fadenkreuz an · ') + '<b>Alt halten</b> = Kopf drehen · <b>Klick auf andere Station</b> = hinwechseln · ' + auf + ' · <b>Tab</b> Außenansicht';
       if (posten === 'kapitaen' && kapAnsicht === 2) h += '<br><b>Q</b> zurück an den Tisch · Pult mit der Maus bedienen';
       else if (posten === 'kapitaen') h += '<br><b>R</b> ' + (lagetisch.navModus ? '<span class="nav-an">NAVIGATION AN</span> — <b>Klick</b> Ziel · <b>Strg+Klick</b> anhängen · <b>ziehen</b> Ausrichtung · <b>Rechtsklick</b> löschen' : 'Navigation (Wegpunkte setzen) · <b>Maustaste halten + ziehen</b> = Kurs zeichnen') + ' · <b>Q</b> Kapitänspult (Alarm, Befehle, Bordbuch) · <b>A</b>/<b>D</b> um den Tisch · <b>W</b>/<b>S</b> Schub · <b>Klick auf Kontakt</b> Priorität · <b>Rad</b> Zoom · <b>+</b>/<b>−</b> Bereich · <b>K</b> Kurs/Nord oben · <b>V</b> ' + (kapAnsicht ? 'gebeugt' : 'Draufsicht');
-      else h += ' · <b>Rad</b> Zoom · <b>G</b> ' + (nah ? 'Tafel + Lage-Schirm' : 'nah an die Tafel') + (posten === 'navigator' ? '<br><b>Drehregler</b> unter der Fluglage: Rad/ziehen = Soll-Kurs/Nick/Roll für den Autopiloten · <b>Rechtsklick</b> = zurück' : '');
+      else h += ' · <b>Rad</b> Zoom · <b>G</b> ' + (nah ? 'Tafel + Lage-Schirm' : 'nah an die Tafel') + (selbstJetzt ? '' : ' · <b>A</b>/<b>D</b> seitlich vor dem Pult') + (posten === 'navigator' ? '<br><b>Drehregler</b> unter der Fluglage: Rad/ziehen = Soll-Kurs/Nick/Roll für den Autopiloten · <b>Rechtsklick</b> = zurück' : '');
     } else h = '';
     setzeHtml(hinweis, h);
   }
