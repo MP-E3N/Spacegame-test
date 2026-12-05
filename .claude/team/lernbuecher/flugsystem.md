@@ -44,3 +44,7 @@
   Zufall nur aus der Saat, Test mit echten Salven, Turmanteil geregelt (10,7 %, inkl. NB-PDC). Lehre: Zoom-Federn im Logarithmus;
   bewegte Ziele nachführen statt einmal vorhersagen; Stubs nur bis zum Merge — danach gegen den echten Stand messen; Verfügbarkeit
   einer Einstellungsart vor ihrem Anteil messen.
+- 2026-12-05 Runde 37 (Regie-Statistik): Bevor man an einer Regie-Quote dreht, im selben Gefecht ohne Kamera messen, wie lange es
+  überhaupt etwas zu zeigen gibt — 10 Seeds auf einem Gefecht messen nur einen Verlauf; eine Art, die nur „feuert gerade“ kennt, fällt
+  mit jeder Feuerpause aus (Turm-Bild jetzt auch „· FOLGT“). Turm-/PDC-Kamera nach hinaus() zusätzlich entlang der Turm-Hochachse aus
+  dem Rumpf schieben (überlappende Kugeln).

@@ -31,3 +31,7 @@
   Kino-Schnitte wurden verpasst (Befund „keine Explosion“, „kein Rohr“ — PL fand beides im pausierten Bild). Lehre: vor Screenshots
   PAUSE (Knopf #pause-knopf), dann spiel.bilder(n) — seit R36 steht auch die Kino-Regie in der Pause. Verfolgerkamera ist zu weit für
   Lafetten-Prüfungen. Vollbild-Streifen mit einem zweiten Bild gegenprüfen. Testfelder vor Abdeckungsprüfungen schließen.
+- 2026-12-05 Runde 37: Unter spiel.bilder() läuft im verdeckten Pane die Echtzeit weiter → Ereignis auslösen, wenige Bilder und
+  Screenshot in direkt aufeinanderfolgenden Aufrufen, Abstand (raketen.pos/aktiv) mitloggen. Vor einem Urteil „sieht aus wie X“ prüfen,
+  ob das Objekt überhaupt im Bild ist (Vector3.project(camera) → |x|,|y| < 1): die „Laserstriche“ waren Weltraumstaub, die Raketen lagen
+  außerhalb. Kamera festsetzen: spiel.kamera.update = () => {} und bild.camera selbst stellen (danach neu laden).

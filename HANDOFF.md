@@ -4,10 +4,38 @@
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 34 gepusht**, 2026-12-02).
-> **Neuester Stand: Runde 36 (2026-12-03/05, Team) — Gradzahlen wieder sichtbar (Kapitänspult 0,33 m nach außen), Action-Kamera
-> mit Heranzoomen + Scharfziehen, Turm-POV, Abfang-Einstellungen; Abwehrblase mit 12 NB-PDC + Testraketen (Knopf 🛡 ABWEHR, Taste J).
-> R35 + R36 lokal committet, NICHT gepusht (bis R34 gepusht); Nutzer-Urteil zu R36 offen.**
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (26 Dateien, ~160 s).
+> **Neuester Stand: Runde 37 (2026-12-05, Team):** Abwehrblase als Wirkraum der PDC (kein Schild, 20–250 m), Raketen mit Glut und
+> Rauchfahne, Gatling-Munition FLAK/NORMAL, A/D seitlich an den Stationen.
+> R35–R37 sind lokal committet, aber NICHT gepusht (gepusht bis R34). Das Nutzer-Urteil zu R37 steht noch aus.
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
+
+## Runde 37 (2026-12-05, Team) — Wirkraum-Blase, Raketen, Gatling NORMAL, A/D (Nutzerliste 5 Punkte)
+Protokoll: `.claude/team/protokolle/2026-12-05-runde37.md` (E-R37-1 … 5, Quoten, Retro). Zur Action-Kamera sagte der Nutzer „sehr cool, passt“.
+- **P1 Blase:**
+  - Gemessen wird der Abstand zur nächsten Rumpfkugel (`nahabwehr.abstandBlase`). Regler 20–250 m, Standard 40.
+  - Kein Schild mehr: Hülle und Ringwellen sind weg. Der Knopf UMRISS zeigt nur einen Debug-Umriss.
+  - Die PDC feuern mit Vorlauf (fällige Treffer im Ring). Puffs und Explosionen entstehen am Trefferort IN der Blase.
+  - Quote bei Salve 4: R 20 56 %, R 40 74 %, R 80 81 %, R 120 79 %. Größere Salven fallen ab (bis 35 %), nie 100 %.
+  - `durch` heißt jetzt: Rumpf trotz Blase erreicht.
+- **P2 Raketen:**
+  - Körper 9 m, Glut mit Mindestgröße (weiß mit grünem Saum, in 5 km 6 px).
+  - Rauchfahne aus stehenden Puffs (eigener Vorrat 2048, 10 m Abstand, r0 6) statt Laserstrich.
+- **P3 Gatling:**
+  - Knopf im Abwehr-Feld: FLAK (Zünder) ↔ NORMAL (Aufschlag). Befehl `{ station: 'waffen', art: 'gatlingMunition', munition }`, Feld `waffen.gatling`.
+  - Bei NORMAL läuft automatisch Zielfeuer; das gilt für alle Türme, auch die Hauptbatterie.
+  - NORMAL: v0 1100 m/s, Schaden 0,25 × (1 − Panzerung), 0,5 s Wechsel, Hash-Raster (+0,04 ms).
+- **P5 A/D:**
+  - An allen Posten außer dem Kapitänsposten geht man mit A/D seitlich vor dem Pult, um 0,6 der halben Pultbreite, höchstens 1,0 m.
+  - Am Navigator nur, wenn Route oder Kurs aktiv ist; bei „Ruder von Hand“ bleibt A/D Gieren.
+  - Tafeln werden erst wieder SCHARF, wenn man steht.
+- **Action-Kamera (Flugsystem):** Das Turm-Bild ist auch erlaubt, wenn der Turm einem Ziel nur folgt („· FOLGT“). Die PDC-Kamera sitzt über dem Rumpf. Kamera im Rumpf: 0.
+- **Offen / Nutzer fragen:**
+  - **Gatlings verstummen nach ~60 s Gefecht**, obwohl Ziele in 300–700 m sind und das Rohr ausgerichtet ist (`turmziel.js`, `feuer = false`; vermutlich `feuerFrei` oder `ueb[i]`). Besteht schon seit R36.
+  - Bei R 40 kommen ~40 % einer Salve 8 durch. Ist das gewollt?
+  - NORMAL hat im Messlauf mehr Abschüsse als FLAK (7 gegen 4 in 30 s). Ist das zu stark?
+  - NORMAL ist von außen kaum von FLAK zu unterscheiden.
+  - Jäger kommen nicht in eine kleine Blase (sie drehen bei ~380 m ab).
+  - Die R36-Kann-Punkte bleiben offen.
 
 ## Runde 36 (2026-12-03 bis 12-05, Team) — Gradring, Action-Kamera, Abwehrblase (Nutzerliste 3 Punkte)
 Protokoll `.claude/team/protokolle/2026-12-03-runde36.md` (E-R36-1 … 6, Messungen, Retro). Nutzer-Antworten: Jäger + einfache

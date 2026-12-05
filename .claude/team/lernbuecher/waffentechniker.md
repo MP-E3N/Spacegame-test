@@ -76,3 +76,8 @@
   4/8/16/24 = 80/64/52/46 %. Lehre: Quoten über verschiedene Zufallsfolgen messen; ein Parameter ohne Wirkung ist ein Messfehler.
   Fremder Schaden über flak.ereignisse.treffer (fremdTreffer) spart Änderungen in der KI-Datei. Draw-Calls im echten WebGL mit
   einer Wegwerf-Seite messen — und den Wegwerf-Server danach beenden (PL fand ihn noch auf Port 5191).
+- 2026-12-05 Runde 37: Wirkraum statt Oberfläche (Rumpfabstand ≤ R); bei kleinem R Vorlauf-Feuer + fällige Treffer im festen Ring,
+  Ereignis am echten Zielort. Quote über den Regler flach halten: p über Schussweite UND Stoß-Deckel je Rakete. Direktfeuer mit KI-Vorhalt
+  trifft 30–45 % → Schaden sehr klein (0,25). Viele Geschosse × viele Ziele: Hash-Raster aktiver Ziele (Rand = r + Zielschritt + Geschoss-
+  schritt), Schalter „raster aus“ als Gegenprobe. Wahl, die KI/Hand nicht überschreiben dürfen, als eigener Zustand der Waffe, nicht in
+  befehle[i]. Wer eine Schnittstelle umdeutet (Kapsel → Rumpfabstand), meldet das den Lesern (actionkamera) früh.

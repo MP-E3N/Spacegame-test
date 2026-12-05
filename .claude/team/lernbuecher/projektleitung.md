@@ -151,3 +151,9 @@
   unsichtbar — ich hatte nur „Schalter frei“ geprüft, nicht „Zahlen noch lesbar“. Parallel gebaute Kamera gegen einen Stub → nach dem
   Merge rot. Sitzungsabbruch mitten in der Testrunde. Lehre: bei jedem Verdeckungs-Fix prüfen, was der verschobene Teil selbst zeigen
   soll; Bauaufträge mit Abhängigkeit sofort nach dem Merge am echten Stand nachmessen lassen; vor Testrunden committen (war der Fall).
+- 2026-12-05 Runde 37 (Blase als Wirkraum, Raketen, Gatling NORMAL, A/D an Stationen) — Gut: Frühwarnung von Prüfer und
+  Waffentechniker parallel, Entscheidungen sofort ins Protokoll; Prüfer-Zwischenstand 0 Muss. PL-Teile (A/D, Knopf) früh lokal committet,
+  dadurch sauberer Merge. Schlecht: Bildprüfer hielt den Weltraumstaub für die Raketen (Muss „sieht aus wie Laser“) — die Raketen lagen
+  außerhalb des Bildes; erst mit eigener Kamera (kamera.update stillgelegt, Blick quer auf die Salve) war klar: Glut ok, Rauch als
+  Perlenkette. Lehre: Bildaufträge mit „Objekt in Bildmitte bringen“ (Projektion prüfen, Kamera festsetzen) statt „Kamera X, Bild Y“;
+  Rauch aus Einzelpuffs braucht Durchmesser ≥ Abstand (weicher Rand!), sonst Perlen.

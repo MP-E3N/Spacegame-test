@@ -74,3 +74,7 @@
   bleiben die Anker bitgleich. Wenn die Seite einen Schalter per Befehl über die Warteschlange setzt, die Rückgabe auswerten (in der
   Pause leert sich die Schlange nicht → Anzeige ≠ Sim). Prüfen, ob die neue Waffe im Standardfall überhaupt feuert (Jäger: 0 Stöße
   bei 120 m) — grüne Quoten für Raketen sagen nichts über die zweite Zielart.
+- 2026-12-05 Runde 37 Frühwarnung: Neuen Wert nicht in ein bestehendes Enum-Feld schreiben, das eine Code-Tabelle in der Prüfsumme hat
+  (MUN_CODE[...] → NaN). Vor jeder neuen Munition alle Stellen suchen, die das Feld JEDEN Takt überschreiben. Neue Taste an Posten gegen
+  die bestehende Belegung je Posten prüfen (Kapitän A/D = Ring). Zwischenstand: Messskript mit plan(g, t) + Prüfsumme jeden Takt auf
+  Number.isFinite; Umschalt-Knöpfe in der Pause rechnen vom wartenden Befehl, nicht vom Sim-Stand.
