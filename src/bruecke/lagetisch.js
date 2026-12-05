@@ -256,8 +256,17 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     p.set([ax + dx * t0, ay + (by - ay) * t0, az + dz * t0, ax + dx * t1, ay + (by - ay) * t1, az + dz * t1], o);
     return o + 6;
   }
+  /** R39: wie weit man von (x, z) in Richtung (dx, dz) (Einheitsvektor) gehen kann, bis der Tischrand (Radius rr) kommt. */
+  function bisRand(x, z, dx, dz, rr = R) {
+    const b = x * dx + z * dz, c = x * x + z * z - rr * rr, D = b * b - c;
+    return D <= 0 ? 0 : Math.max(0, -b + Math.sqrt(D));
+  }
   function pfeil(p, o, x, y, z, peil, l = 0.12) {
-    const dx = -Math.sin(peil), dz = Math.cos(peil), ex = x + dx * l, ez = z + dz * l, k = l * 0.35;
+    // R39 (Nutzer: „nichts soll über den Tischrand ragen“): Pfeil endet spätestens 5 mm vor dem Rand
+    const dx = -Math.sin(peil), dz = Math.cos(peil);
+    l = Math.min(l, bisRand(x, z, dx, dz, R - 0.005));
+    if (l < 0.02) return o;
+    const ex = x + dx * l, ez = z + dz * l, k = l * 0.35;
     p.set([x, y, z, ex, y, ez,
       ex, y, ez, ex - dx * k + dz * k * 0.7, y, ez - dz * k - dx * k * 0.7,
       ex, y, ez, ex - dx * k - dz * k * 0.7, y, ez - dz * k + dx * k * 0.7], o);
@@ -266,6 +275,17 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
 
   // ---------- Geste ----------
   const geist = { sichtbar: false, x: 0, z: 0, y: 0, ausrichtung: null, zieht: false, anhaengen: false, schmutzig: false };
+  // R39 (Nutzer: „Wegpunkte nur innerhalb der Tischfläche setzen, Klick außerhalb landet am Rand“): Zeiger zwischen Tischrand
+  // und Außenkante des Gradrings (1,16 · R) wird an den Rand gezogen; weiter außen wirkt der Tisch nicht (WARUM: sonst
+  // setzte jeder Klick irgendwo in die Brücke einen Wegpunkt). WP_RAND = Mitte einer Raute, die noch ganz auf dem Tisch liegt.
+  const RAND_FANG = 1.16, WP_RAND = R - 0.035;
+  /** Holo-Punkt t (x, z) auf den Tisch holen: innerhalb bleibt er, im Fangband → an WP_RAND, sonst false. */
+  function aufTisch(t) {
+    const d = Math.hypot(t.x, t.z);
+    if (d > R * RAND_FANG) return false;
+    if (d > WP_RAND) { t.x *= WP_RAND / d; t.z *= WP_RAND / d; }
+    return true;
+  }
   const maus = new THREE.Vector2(), strahl = new THREE.Raycaster(), ebene = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), treffer = new THREE.Vector3();
   let umschalt = false;
 
@@ -322,7 +342,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
       }
       return;
     }
-    if (!t || Math.hypot(t.x, t.z) > R) { geist.sichtbar = false; leinwand.style.cursor = ''; return; }
+    if (!t || !aufTisch(t)) { geist.sichtbar = false; leinwand.style.cursor = ''; return; }
     if ((!e.ctrlKey || !navModus) && kontaktAm(e) !== null) { geist.sichtbar = false; leinwand.style.cursor = 'pointer'; return; }
     leinwand.style.cursor = navModus ? 'crosshair' : '';
     if (!navModus) { geist.sichtbar = false; return; }
@@ -336,7 +356,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     if (!navModus) { starteZeichnen(e); return; } // R26: ohne Navigationsmodus setzt ein Klick keine Route — R31: Ziehen zeichnet
     if (!geist.zieht) {
       const t = aufEbene(e, 0);
-      if (t && Math.hypot(t.x, t.z) <= R) { geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.schmutzig = true; }
+      if (t && aufTisch(t)) { geist.sichtbar = true; geist.x = t.x; geist.z = t.z; geist.schmutzig = true; }
     }
     if (!geist.sichtbar) return;
     geist.zieht = true; geist.anhaengen = e.ctrlKey; geist.ausrichtung = null;
@@ -345,7 +365,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
   // ---------- R31: Kurs zeichnen ----------
   function starteZeichnen(e) {
     const t = aufEbene(e, 0);
-    if (!t || Math.hypot(t.x, t.z) > R) return;
+    if (!t || !aufTisch(t)) return;
     zeichnen.aktiv = true; zeichnen.n = 0; geist.sichtbar = false;
     zeichnePunkt(e, true);
     try { leinwand.setPointerCapture?.(e.pointerId); } catch { /* nachgestellter Klick am Fadenkreuz */ }
@@ -354,7 +374,7 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     const t = aufEbene(e, 0);
     if (!t) return;
     let x = t.x, z = t.z; const d = Math.hypot(x, z);
-    if (d > R) { x *= R / d; z *= R / d; } // am Tischrand festhalten
+    if (d > WP_RAND) { x *= WP_RAND / d; z *= WP_RAND / d; } // am Tischrand festhalten (R39: Raute bleibt ganz auf dem Tisch)
     const n = zeichnen.n;
     if (!erster && n > 0 && Math.hypot(x - zeichnen.xs[n - 1], z - zeichnen.zs[n - 1]) < R * 0.015) return;
     if (n >= ZEICHNEN_MAX) return;
@@ -491,14 +511,23 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     // erster Punkt = Schiff (die Vorhersage beginnt beim zuletzt gesehenen Zustand — WARUM: keine Lücke an der Spitze)
     p[0] = 0; p[1] = 0; p[2] = 0; { const f = ART_FARBE[v.art[0]] ?? ART_FARBE[0]; c[0] = f[0]; c[1] = f[1]; c[2] = f[2]; }
     let m = 1;
+    // R39: das Band ist b.breite breit — seine Mittellinie endet um die halbe Breite vor dem Rand, sonst steht eine Ecke über
+    const rb = R - b.breite;
     for (let i = 0; i < v.n; i++) {
       const wx = v.pos[i * 3], wy = v.pos[i * 3 + 1], wz = v.pos[i * 3 + 2];
-      const x = hx(wx), z = hz(wz);
-      if (x * x + z * z > R * R * 1.02) break; // Bahn endet am Tischrand
-      p[m * 3] = x; p[m * 3 + 1] = hy(wy); p[m * 3 + 2] = z;
+      let x = hx(wx), z = hz(wz), y = hy(wy), raus = false;
+      if (x * x + z * z > rb * rb) {
+        // R39 (Nutzer: „keine Linie ragt über den Tischrand“): letztes Stück genau am Rand abschneiden (vorher bis 1 % darüber)
+        const ax = p[(m - 1) * 3], ay = p[(m - 1) * 3 + 1], az = p[(m - 1) * 3 + 2], dx = x - ax, dz = z - az, L = Math.hypot(dx, dz);
+        if (L < 1e-9) break;
+        const t = Math.min(1, bisRand(ax, az, dx / L, dz / L, rb) / L);
+        x = ax + dx * t; z = az + dz * t; y = ay + (y - ay) * t; raus = true;
+      }
+      p[m * 3] = x; p[m * 3 + 1] = y; p[m * 3 + 2] = z;
       const f = ART_FARBE[v.art[i]] ?? ART_FARBE[0];
       c[m * 3] = f[0]; c[m * 3 + 1] = f[1]; c[m * 3 + 2] = f[2];
       m++;
+      if (raus) break;
     }
     // Band: Ecken quer zur Richtung (vorheriger → nächster Punkt) in der Waagerechten
     const P = g.attributes.position.array, C = g.attributes.color.array, w = b.breite / 2;
@@ -540,7 +569,9 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     }
     // Schiff
     schiffMesh.quaternion.copy(z.rot);
-    { const p = fahrtLinie.geometry.attributes.position.array, k = s * 8; // 8 s Fahrt voraus
+    { const p = fahrtLinie.geometry.attributes.position.array; let k = s * 8; // 8 s Fahrt voraus
+      // R39: Fahrtstrich höchstens bis zum Tischrand (kleiner Bereich + hohe Fahrt ragte sonst hinaus)
+      const vh = Math.hypot(z.vel.x, z.vel.z) * k; if (vh > R) k *= R / vh;
       p[0] = 0; p[1] = 0; p[2] = 0; p[3] = z.vel.x * k; p[4] = Math.max(-H, Math.min(H, z.vel.y * k)); p[5] = z.vel.z * k;
       fahrtLinie.geometry.attributes.position.needsUpdate = true; fahrtLinie.geometry.setDrawRange(0, 2); }
     // Kontakte (nur in Sensorreichweite und auf dem Tisch)
@@ -574,7 +605,14 @@ export function erstelleLagetisch({ szene, tisch, gefecht, zentrale, sende, lein
     let w = 0, ow = 0, op = 0;
     const ps = wpStiele.geometry.attributes.position.array, pp = wpPfeile.geometry.attributes.position.array;
     if (Rt) for (let i = Rt.ziel; i < Rt.anzahl; i++) {
-      const p = Rt.punkte[i], x = hx(p.x), y = hy(p.y), zz = hz(p.z);
+      const p = Rt.punkte[i], y = hy(p.y);
+      let x = hx(p.x), zz = hz(p.z);
+      // R39 (Nutzer: „kein Wegpunkt ragt über den Tischrand“): Punkte jenseits des Rands (Bereich verkleinert, Schiff
+      // weitergeflogen) zeigt der Tisch nicht — ihr Schenkel endet am Rand und zeigt die Richtung. Knapp am Rand wird die
+      // Raute nach innen gerückt (Mitte auf WP_RAND), damit sie nicht übersteht.
+      const d = Math.hypot(x, zz);
+      if (d > R) { aus(wpSchilder[i]); continue; }
+      if (d > WP_RAND) { x *= WP_RAND / d; zz *= WP_RAND / d; }
       m4.compose(v3.set(x, y, zz), q0, eins); wpMesh.setMatrixAt(w++, m4);
       ow = stiel(ps, ow, x, y, zz);
       if (p.ausrichtung !== null && p.ausrichtung !== undefined) op = pfeil(pp, op, x, y, zz, p.ausrichtung);
