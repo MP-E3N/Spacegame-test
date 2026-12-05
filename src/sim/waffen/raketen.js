@@ -8,6 +8,11 @@
 //          Pool in WELT: aktiv (Uint8, 1 = fliegt — für Grafik/Kamera), zustand (Uint8: 0 frei, 1 wartet auf Start, 2 fliegt),
 //          pos/vorPos/vel (Float64 ×3), alter (Uint16, Takte seit Start), zaeh (Uint8: 1 = Zünder der Abwehr versagt sicher).
 //          statistik.durch = Rumpftreffer (die Rakete kam durch), verfehlt = Lebensdauer abgelaufen.
+// R38 (Nutzer: „PDCs entfernen … die Flak soll auch auf Raketen schießen … wird eine Rakete zerstört, eine große
+//        Explosion“): ziele[i] = Zielansicht je Pool-Platz { id (ID0 + laufende Nummer), aktiv, art 'rakete', pos, vel,
+//        vorPos, r, hp, hpMax, angriff, panzer 0 } — dieselbe Form wie angreifer.ziele, damit Turm-KI und Flak sie wie
+//        Jäger behandeln. flakTreffer(liste) zieht den Flak-Schaden ab (ereignisse.treffer, zielId ≥ ID0) → zerstoere(i).
+//        Jede Zerstörung schreibt in den Ring explosionen { anzahl, pos (Float64 × 3 × ring) } — Eintrag n bei n % ring.
 // REGEL: Simulation — kein DOM, kein Math.random (eigener Zufall, nur bei einer Salve gezogen), fester Schritt, keine
 //        neuen Objekte im Schritt. Peilung WELT wie gefecht.befehl spawn (0 = +Z, Richtung (−sin p, 0, cos p)).
 //        Der Schaden am Schiff wird nur gemeldet (treffer) — die Gefecht-Welt bucht ihn (wie Angreifer-Treffer).
@@ -24,6 +29,9 @@ export const RAKETE = Object.freeze({
   streu: 40,        // m: Startpunkte ± streu um den Salvenpunkt
   schaden: 75,      // HP je Einschlag (1,5 % des Bollwerks)
   zaeh: 0.03,       // Anteil der Raketen, deren Abfang sicher misslingt (Zünder/Härtung) — WARUM: nie 100-%-Schutz
+  // R38: als Flak-Ziel. WARUM hp 30 (Messung R38, Bollwerk stehend, 7 Salven 8–24 aus verschiedenen Richtungen):
+  // hp 20 → 73 % abgefangen, 30 → 60 %, 40 → 30 %, 60 → 9 %. Genau von achtern (Triebwerke) bleibt ein toter Winkel.
+  r: 3, hp: 30, ID0: 1000000, ring: 32,
 });
 
 export function erstelleRaketen({ startwert = 505 } = {}) {
@@ -34,11 +42,16 @@ export function erstelleRaketen({ startwert = 505 } = {}) {
   const statistik = { gestartet: 0, abgefangen: 0, durch: 0, verfehlt: 0 };
   const trefferVorrat = Array.from({ length: N }, () => ({ pos: { x: 0, y: 0, z: 0 }, schaden: 0 }));
   const treffer = [];
+  // R38: Zielansicht je Platz (Turm-KI + Flak) und Explosions-Ring
+  const ziele = Array.from({ length: N }, () => ({ id: 0, aktiv: false, art: 'rakete', angriff: true, panzer: 0, r: R.r, hp: 0, hpMax: R.hp,
+    pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, vorPos: { x: 0, y: 0, z: 0 } }));
+  const explosionen = { anzahl: 0, pos: new Float64Array(R.ring * 3) };
+  let laufNr = 0;
   const a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 }, c = { x: 0, y: 0, z: 0 };
   let rnd = zufall(startwert >>> 0), imPool = 0; // imPool = belegte Plätze (wartend + fliegend)
   const api = {
-    max: N, anzahlAktiv: 0, aktiv, zustand, pos, vorPos, vel, alter, zaeh, statistik, treffer,
-    frei, salve, schritt, zerstoere, zuruecksetzen, pruefsumme,
+    max: N, anzahlAktiv: 0, aktiv, zustand, pos, vorPos, vel, alter, zaeh, statistik, treffer, ziele, explosionen,
+    frei, salve, schritt, zerstoere, flakTreffer, zuruecksetzen, pruefsumme,
   };
 
   function frei() { let n = 0; for (let i = 0; i < N; i++) if (!zustand[i]) n++; return n; }
@@ -60,6 +73,7 @@ export function erstelleRaketen({ startwert = 505 } = {}) {
       const dx = p.x - pos[j], dy = p.y - pos[j + 1], dz = p.z - pos[j + 2], d = Math.hypot(dx, dy, dz) || 1;
       vel[j] = dx / d * R.tempo; vel[j + 1] = dy / d * R.tempo; vel[j + 2] = dz / d * R.tempo;
       zustand[i] = 1; imPool++; warte[i] = n * R.staffel; alter[i] = 0; aktiv[i] = 0;
+      const zl = ziele[i]; zl.id = R.ID0 + (++laufNr); zl.hp = R.hp; zl.aktiv = false;
       n++;
     }
     return n;
@@ -68,13 +82,40 @@ export function erstelleRaketen({ startwert = 505 } = {}) {
   function beende(i) {
     if (zustand[i] === 2) api.anzahlAktiv--;
     if (zustand[i]) imPool--;
-    zustand[i] = 0; aktiv[i] = 0; alter[i] = 0; warte[i] = 0;
+    zustand[i] = 0; aktiv[i] = 0; alter[i] = 0; warte[i] = 0; ziele[i].aktiv = false;
   }
 
-  /** Von der Nahabwehr zerstört. */
+  /** Abgeschossen (Flak): große Explosion am Ort (Ring), Platz frei. */
   function zerstoere(i) {
     if (zustand[i] !== 2) return;
+    const e = (explosionen.anzahl % R.ring) * 3, j = i * 3;
+    explosionen.pos[e] = pos[j]; explosionen.pos[e + 1] = pos[j + 1]; explosionen.pos[e + 2] = pos[j + 2]; explosionen.anzahl++;
     beende(i); statistik.abgefangen++;
+  }
+
+  /** R38: Flak-Treffer (Liste { zielId, schaden }) auf Raketen anwenden — NACH flak.schritt im selben Schritt. */
+  function flakTreffer(liste) {
+    if (!api.anzahlAktiv) return;
+    for (let k = 0; k < liste.length; k++) {
+      const t = liste[k];
+      if (t.zielId < R.ID0) continue;
+      for (let i = 0; i < N; i++) {
+        const zl = ziele[i];
+        if (!zl.aktiv || zl.id !== t.zielId) continue;
+        zl.hp -= t.schaden;
+        if (zl.hp <= 0) { zl.hp = 0; zerstoere(i); }
+        break;
+      }
+    }
+  }
+
+  /** Zielansicht von Platz i aus dem Pool nachziehen (nur fliegende Raketen sind aktiv). */
+  function zielNach(i) {
+    const zl = ziele[i], j = i * 3;
+    zl.pos.x = pos[j]; zl.pos.y = pos[j + 1]; zl.pos.z = pos[j + 2];
+    zl.vorPos.x = vorPos[j]; zl.vorPos.y = vorPos[j + 1]; zl.vorPos.z = vorPos[j + 2];
+    zl.vel.x = vel[j]; zl.vel.y = vel[j + 1]; zl.vel.z = vel[j + 2];
+    zl.aktiv = zustand[i] === 2;
   }
 
   function schritt(dt, schiffZ, kugeln) {
@@ -128,7 +169,8 @@ export function erstelleRaketen({ startwert = 505 } = {}) {
         beende(i); statistik.durch++;
         continue;
       }
-      if (alter[i] >= LEBEN) { beende(i); statistik.verfehlt++; }
+      if (alter[i] >= LEBEN) { beende(i); statistik.verfehlt++; continue; }
+      zielNach(i);
     }
   }
 
@@ -137,7 +179,9 @@ export function erstelleRaketen({ startwert = 505 } = {}) {
     pos.fill(0); vorPos.fill(0); vel.fill(0);
     for (const k of Object.keys(statistik)) statistik[k] = 0;
     for (const t of trefferVorrat) { t.pos.x = t.pos.y = t.pos.z = 0; t.schaden = 0; }
-    treffer.length = 0; api.anzahlAktiv = 0; imPool = 0;
+    treffer.length = 0; api.anzahlAktiv = 0; imPool = 0; laufNr = 0;
+    for (const zl of ziele) { zl.id = 0; zl.aktiv = false; zl.hp = 0; zl.pos.x = zl.pos.y = zl.pos.z = 0; zl.vel.x = zl.vel.y = zl.vel.z = 0; zl.vorPos.x = zl.vorPos.y = zl.vorPos.z = 0; }
+    explosionen.anzahl = 0; explosionen.pos.fill(0);
     rnd = zufall(startwert >>> 0);
   }
 

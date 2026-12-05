@@ -134,6 +134,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   { let a = Infinity, b = -Infinity, r = 0;
     for (const k of kugeln) { a = Math.min(a, k.z); b = Math.max(b, k.z); r = Math.max(r, Math.hypot(k.x, k.y) + k.r); }
     KAPSEL_ERSATZ.zA = a; KAPSEL_ERSATZ.zB = b; KAPSEL_ERSATZ.rKern = r; }
+  const abfOrt = { x: 0, y: 0, z: 0 }; // R38: Ort des letzten Flak-Abschusses (fest, keine Objekte je Bild)
   let gelStoss = -1, gemeldet = null, gelAbfang = -1, gelGestartet = -1, letzterAbfangT = -1e9, fovAimVor = 30;
   const gewoehnt = Object.create(null); // Ereignisart → Zeit ihres letzten Schnitts
   const zielHist = { id: new Int32Array(16).fill(-1), t: new Float64Array(16), i: 0 };
@@ -1079,6 +1080,15 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
       else if (st > gelStoss) { gelStoss = st; ereignis('stoss', 1); }
       if (gelAbfang < 0 || a < gelAbfang) gelAbfang = a;
       else if (a > gelAbfang) { gelAbfang = a; letzterAbfangT = t; const e = letztesAbfang(NB.ereignisse); ereignis('abfang', 1, e?.ort ?? null); }
+    } else if (R?.explosionen) {
+      // R38: Nahabwehr entfernt — Abschüsse kommen jetzt von der Flak und stehen im Explosions-Ring der Raketen.
+      // WARUM eigener Zweig: ohne ihn meldete die Regie keinen einzigen Abschuss mehr (Anteil neue Arten fiel auf 31 %).
+      const X = R.explosionen, a = X.anzahl, ring = X.pos.length / 3;
+      if (gelAbfang < 0 || a < gelAbfang) gelAbfang = a;
+      else if (a > gelAbfang) {
+        gelAbfang = a; letzterAbfangT = t; const e = ((a - 1) % ring) * 3;
+        abfOrt.x = X.pos[e]; abfOrt.y = X.pos[e + 1]; abfOrt.z = X.pos[e + 2]; ereignis('abfang', 1, abfOrt);
+      }
     }
     if (!R?.aktiv) return;
     if (!gemeldet || gemeldet.length < R.aktiv.length) gemeldet = new Uint8Array(R.aktiv.length); // einmal (Pool fest)
@@ -1098,7 +1108,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   /** nach Ruhe/Neustart: Abwehr-Zähler still auf den heutigen Stand (keine Phantom-Ereignisse, R35-Regel) */
   function abwehrStill() {
     const NB = gefecht.nahabwehr, R = gefecht.raketen;
-    gelAbfang = NB?.zaehler ? NB.zaehler.abfaenge : -1; gelStoss = NB?.zaehler ? (NB.zaehler.stoesse ?? 0) : -1;
+    gelAbfang = NB?.zaehler ? NB.zaehler.abfaenge : R?.explosionen ? R.explosionen.anzahl : -1; gelStoss = NB?.zaehler ? (NB.zaehler.stoesse ?? 0) : -1;
     gelGestartet = R?.statistik ? R.statistik.gestartet : -1;
     if (R?.aktiv) { if (!gemeldet || gemeldet.length < R.aktiv.length) gemeldet = new Uint8Array(R.aktiv.length); for (let k = 0; k < R.aktiv.length; k++) gemeldet[k] = R.aktiv[k] ? 1 : 0; }
   }

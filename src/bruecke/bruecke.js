@@ -41,7 +41,9 @@ const GLEITEN = 0.45;            // s zum Pult und zurück
 const KOPF = { nick: 1.35, zurueck: 6 }; // Umsehen am Posten: Nick-Grenze (rad) und Rückkehr (1/s)
 // R37 (Nutzer: „an einer Konsole per A/D den Charakter vor den Bildschirmen positionieren — bei drei Bildschirmen hat man
 // nicht alle im Fokus“): seitlich vor dem Pult gehen; Tempo m/s, Anlauf/Auslauf 1/s, Grenze = Anteil der halben Pultbreite
-const SEIT_GANG = { tempo: 0.9, anlauf: 6, auslauf: 8, anteil: 0.6, max: 1.0 }; // 0.85 schob den Außenschirm über die Bildmitte, 0.7 zeigte am A-Ende halb Wand (R37-Bilder)
+// R38 (Nutzer: „mit A und D laufen soll schneller gehen, es ist zu träge“): Tempo 0,9 → 2,2 m/s, Anlauf 6 → 14, Auslauf 8 → 16
+// (ganze Strecke 2 m jetzt ~1 s statt ~2,5 s, steht nach ~0,15 s)
+const SEIT_GANG = { tempo: 2.2, anlauf: 14, auslauf: 16, anteil: 0.6, max: 1.0 }; // 0.85 schob den Außenschirm über die Bildmitte, 0.7 zeigte am A-Ende halb Wand (R37-Bilder)
 const RUHIG_AB = 0.006; // R35: Restversatz (rad) nach dem Umsehen, ab dem die Tafel wieder SCHARF gesetzt wird
 const umPi = (w) => w - Math.round(w / (2 * Math.PI)) * 2 * Math.PI; // Winkel nach (−π, π] — Rückkehr auf dem kurzen Weg
 // R31 (Nutzer: „Interaktion von E auf F setzen — Fehler, wenn man vom Pilotensitz weg möchte, weil man da mit E lenkt“):
@@ -536,6 +538,12 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const z = bedienZug, b = z.b, lo = b.min ?? 0, hi = b.max ?? 1;
     const anteil = ((x - z.sx) * z.vx + (y - z.sy) * z.vy) / z.l2; // Anteil am ganzen Weg
     b.setze(Math.max(lo, Math.min(hi, z.w0 + anteil * (hi - lo))));
+    // R38 (Nutzer: „wenn ich die Reichweite der Flak einstelle, soll sich der Radius auf allen Bildschirmen in Echtzeit
+    // aktualisieren“): schon beim Ziehen senden — nur bei neuem 100-m-Wert und höchstens alle 80 ms (Befehlsschlange 32)
+    if (z.id === 'waffen' && z.name === 'reichweite') {
+      const m = Math.round((b.wert ?? 0) / 100) * 100, jetzt = performance.now();
+      if (m !== z.gesendet && jetzt - (z.gesendetZeit ?? 0) >= 80) { z.gesendet = m; z.gesendetZeit = jetzt; sende({ station: 'waffen', art: 'reichweite', m }); }
+    }
   }
   function bedienEnde() { if (!bedienZug) return; const z = bedienZug; bedienZug = null; bedienAus(z.id, z.name, z.b); }
   const strahl = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitP = new THREE.Vector3(), tischEbene = new THREE.Plane(new THREE.Vector3(0, 1, 0), -holoY);

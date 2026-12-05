@@ -3,11 +3,41 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 37 gepusht**, 2026-12-05).
-> **Neuester Stand: Runde 37 (2026-12-05, Team):** Abwehrblase als Wirkraum der PDC (kein Schild, 20–250 m), Raketen mit Glut und
-> Rauchfahne, Gatling-Munition FLAK/NORMAL, A/D seitlich an den Stationen.
-> R35–R37 sind gepusht (2026-12-05). Der Nutzer testet R37 gerade selbst; danach kommt seine Liste für Runde 38. Erster Kandidat: Gatlings verstummen nach ~60 s.
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 38 gepusht**, 2026-12-05).
+> **Neuester Stand: Runde 38 (2026-12-05, Schnellrunde OHNE Kickoff auf Nutzerwunsch):** PDC + Blase entfernt, Flak schießt auf
+> Raketen (große Explosion), Zielpriorität AUTO/JÄGER/RAKETE, Sperrfeuer ohne Gegner behoben, Flak-Reichweite live auf allen
+> Schirmen, A/D schneller. **R38 committet + gepusht** (Hash: `git log`), `npm test` grün. Nutzer testet selbst. Offen: Gatlings
+> verstummen nach ~60 s (R36/R37); Raketen auf dem Holotisch; Nutzerfragen am Ende des R38-Abschnitts. Nicht im Repo (bewusst):
+> `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
+
+## Runde 38 (2026-12-05, Schnellrunde ohne Kickoff) — Nutzerliste 5 Punkte
+- **PDC + Blase entfernt:** `src/sim/waffen/nahabwehr.js`, `src/grafik/waffen/nahabwehrgrafik.js`, `tests/nahabwehr.mjs` gelöscht
+  (git rm). `gefecht.nahabwehr = null`, Befehl `nahabwehr` unbekannt. Action-Kamera liest Nahabwehr nur optional (PDC-/Blasen-
+  Einstellungen fallen weg). Knopf heißt jetzt **🚀 RAKETEN** (Priorität, Gatling-Munition, Testsalve J); HUD-Zeile „Raketen“.
+- **Sperrfeuer ohne Gegner (Ursache):** die Sperrräume blieben nach dem letzten Gegner auf ihrer alten Soll-Lage, die Rohre
+  bestrichen sie weiter — gemessen 8660 Schuss in 38 s ohne Gegner. Fix `turmziel.js` `raumFeuer`: Räume (Gatlings, Raumfeuer der
+  Hauptbatterie, feste Wand) feuern nur, wenn ein aktives Ziel ≤ Reichweite + 400 m (`TURMKI.feuerRand`) ist. Jetzt 0 Schuss.
+  Anker Lauf 1 in `tests/gefecht.mjs` neu (db7c554f8887175f), Zielfeuer/Halt bitgleich.
+- **Flak gegen Raketen:** `raketen.ziele` (Zielansicht je Pool-Platz, `art: 'rakete'`, id ≥ 1 000 000, r 3, **hp 30**);
+  `gefecht.zieleAlle` = Angreifer + Raketen → Turm-KI (MAXZ 160) und Flak; `raketen.flakTreffer()` direkt nach `flak.schritt`.
+  Abschuss → Ring `raketen.explosionen` → Seite zeichnet `grafik.explosion(pos, 1,4)` + Puff (Jäger-Abschuss = 1,0).
+  Messung (stehend, 7 Salven): hp 20 → 73 %, **30 → 60–65 %**, 40 → 30 %, 60 → 9 %. Genau von achtern (Triebwerke) toter Winkel.
+- **Priorität:** Befehl `{ station: 'waffen', art: 'prioritaet', wert: 'auto'|'jaeger'|'rakete' }`, Zustand `waffen.prioritaet`.
+  `PRIO` in turmziel.js: Zuschlag Zielwahl, Gewicht im Sperrraum, Killzone-Reihenfolge; Turm auf „falscher“ Art wechselt ohne
+  Haltezeit. Gemessen (gleiche Richtung): RAKETE 46 % der Turm-Takte auf Raketen, JÄGER 0 %. Knöpfe **PRIO AUTO/JÄGER/RAKETE** oben
+  links im Feuerleit-Radar (Waffen-Pult) und im 🚀-Feld.
+- **Radar:** Raketen = roter gefüllter Pfeil zum Schiff (Feuerleitung blinkt mit Ring, Kennung R01…), auch Lageschirm + Piloten-Route.
+  Holotisch (lagetisch.js) zeigt Raketen noch NICHT (eigener InstancedMesh-Vorrat je Angreifer-Platz).
+- **Reichweite live:** Waffen-Pult-Schieber und ⚙-Regler senden schon beim Ziehen (neuer 100-m-Wert, ≤ alle 80 ms). Gestrichelter
+  oranger Flak-Ring jetzt auch auf Feuerleit-Radar, Lageschirm und Piloten-Route (Holotisch hatte ihn).
+- **A/D am Posten:** `SEIT_GANG` 0,9 → 2,2 m/s, Anlauf 14, Auslauf 16.
+- Neuer Test `tests/raketen.mjs` (ersetzt nahabwehr.mjs in npm test).
+- **Action-Kamera:** meldet Flak-Abschüsse jetzt aus `raketen.explosionen` als „abfang“ (sonst kein einziger Abschuss mehr im Feed).
+  `tests/actionkamera.mjs` feuert wieder echte Salven ohne Nahabwehr, Art „blase“ aus der Pflichtliste gestrichen.
+  Beobachtung im 180-s-Gefecht mit Jägern (Prio AUTO, Schiff fährt): nur 4 von 62 Raketen abgeschossen — die Flak ist mit Jägern
+  beschäftigt. Bei Prio RAKETE deutlich mehr (siehe Priorität). `npm test` komplett grün (2026-12-05).
+- **Nutzer fragen:** Abschussquote ~60 % passend? Explosion groß genug? A/D-Tempo jetzt gut? Raketen auch auf dem Holotisch?
 
 ## Runde 37 (2026-12-05, Team) — Wirkraum-Blase, Raketen, Gatling NORMAL, A/D (Nutzerliste 5 Punkte)
 Protokoll: `.claude/team/protokolle/2026-12-05-runde37.md` (E-R37-1 … 5, Quoten, Retro). Zur Action-Kamera sagte der Nutzer „sehr cool, passt“.

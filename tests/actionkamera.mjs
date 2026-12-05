@@ -190,10 +190,10 @@ function auswerten(m, { hz, mitTreffer }) {
 // Abfänge: Rakete k wird in einem Schritt inaktiv UND der Ring (nahabwehr.ereignisse[n % 128]) hat dort ein 'abfang' → Ort.
 {
   const g = erstelleGefecht();
-  const echt = !!(g.raketen && g.nahabwehr && g.befehl);
-  if (echt) g.befehl({ art: 'nahabwehr', an: true, radius: 120 });
+  // R38: Nahabwehr entfernt — die Flak schießt Raketen ab, Abschüsse stehen in raketen.explosionen (Ring)
+  const echt = !!(g.raketen?.explosionen && g.befehl);
   const salvenRng = rng(5 + SAAT), MAXR = g.raketen?.max ?? 0, warAktiv = new Uint8Array(MAXR);
-  let naechsteSalve = 6, ringGel = g.nahabwehr?.zaehler?.ereignisse ?? 0;
+  let naechsteSalve = 6, ringGel = g.raketen?.explosionen?.anzahl ?? 0;
   const abfLog = []; // { i (Schritt), k (Rakete), ort }
   const SEEDS = 10, regien = [], pos = new THREE.Vector3(), rot = new THREE.Quaternion();
   const v = new THREE.Vector3(), w = new THREE.Vector3(), p = new THREE.Vector3();
@@ -213,16 +213,16 @@ function auswerten(m, { hz, mitTreffer }) {
         const anzahl = 4 + Math.floor(salvenRng() * 13), peilung = salvenRng() * 2 * Math.PI, hoehe = (salvenRng() - 0.5) * 1200;
         g.befehl({ art: 'salve', anzahl, abstand: 3500, peilung, hoehe }); naechsteSalve += 15;
       }
-      const NB = g.nahabwehr, RK = g.raketen, n = NB.zaehler.ereignisse;
+      const RK = g.raketen, X = RK.explosionen, n = X.anzahl, RING = X.pos.length / 3;
       for (let k = 0; k < MAXR; k++) {
-        if (warAktiv[k] && !RK.aktiv[k]) { // in diesem Schritt weg: abgefangen? (nächster 'abfang'-Ort des Schritts)
-          let best = null, bd = Infinity;
-          for (let m = Math.max(ringGel, n - 128); m < n; m++) {
-            const e = NB.ereignisse[m % 128]; if (e.art !== 'abfang') continue;
-            const d = Math.hypot(e.ort.x - RK.vorPos[k * 3], e.ort.y - RK.vorPos[k * 3 + 1], e.ort.z - RK.vorPos[k * 3 + 2]);
+        if (warAktiv[k] && !RK.aktiv[k]) { // in diesem Schritt weg: abgeschossen? (nächster Explosions-Ort des Schritts)
+          let best = -1, bd = Infinity;
+          for (let m = Math.max(ringGel, n - RING); m < n; m++) {
+            const e = (m % RING) * 3;
+            const d = Math.hypot(X.pos[e] - RK.vorPos[k * 3], X.pos[e + 1] - RK.vorPos[k * 3 + 1], X.pos[e + 2] - RK.vorPos[k * 3 + 2]);
             if (d < bd) { bd = d; best = e; }
           }
-          if (best && bd < 400) abfLog.push({ i, k, ort: new THREE.Vector3(best.ort.x, best.ort.y, best.ort.z) });
+          if (best >= 0 && bd < 400) abfLog.push({ i, k, ort: new THREE.Vector3(X.pos[best], X.pos[best + 1], X.pos[best + 2]) });
         }
         warAktiv[k] = RK.aktiv[k];
       }
@@ -267,7 +267,8 @@ function auswerten(m, { hz, mitTreffer }) {
     }
   }
   // Auswertung über alle Seeds
-  const NEU = ['anzoom', 'turm', 'blase', 'abfang', 'verfolger'];
+  // R38: 'blase' gestrichen — WARUM: die Abwehrblase ist entfernt, die Einstellung kann nicht mehr vorkommen
+  const NEU = ['anzoom', 'turm', 'abfang', 'verfolger'];
   const zahl = {}; let alle = 0, sonne = 0, drin = 0, zeit = 0, aufrufe = 0, folgeMax = 0, unterSperre = 0, doppelt = 0;
   for (const X of regien) {
     const m = X.m.m; sonne += m.sonne; drin += m.drin; zeit += m.zeit; aufrufe += m.aufrufe;
@@ -282,7 +283,7 @@ function auswerten(m, { hz, mitTreffer }) {
   const neu = NEU.reduce((a, k) => a + (zahl[k] ?? 0), 0) / alle;
   const pre = '[R36 10 Seeds] ';
   zeile(pre + 'Arten (Anzahl)', '(Info)', Object.entries(zahl).map(([k, n]) => k + ' ' + n).join(', '), true);
-  zeile(pre + 'Anteil neue Arten (anzoom, turm, blase, abfang, verfolger)', '33–50 %', (neu * 100).toFixed(1) + ' %', neu >= 0.33 && neu <= 0.5);
+  zeile(pre + 'Anteil neue Arten (anzoom, turm, abfang, verfolger)', '33–50 %', (neu * 100).toFixed(1) + ' %', neu >= 0.33 && neu <= 0.5);
   zeile(pre + 'Anteil turm (Flak, Batterie, NB-PDC)', '8–12 %', ((zahl.turm ?? 0) / alle * 100).toFixed(1) + ' % (davon NB-PDC-Bilder ' + regien.reduce((q, X) => q + X.turm.pdc, 0) + ')', (zahl.turm ?? 0) / alle >= 0.08 && (zahl.turm ?? 0) / alle <= 0.12);
   zeile(pre + 'Raketen gestartet / abgefangen / durch', '(Info)', g.raketen ? g.raketen.statistik.gestartet + ' / ' + g.raketen.statistik.abgefangen + ' / ' + g.raketen.statistik.durch : '-', true);
   zeile(pre + 'Anteil anzoom', '≥ 12 %', ((zahl.anzoom ?? 0) / alle * 100).toFixed(1) + ' %', (zahl.anzoom ?? 0) / alle >= 0.12);

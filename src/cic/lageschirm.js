@@ -17,7 +17,7 @@ const FARBE = {
   grund: '#040806', ring: 'rgba(110, 220, 140, 0.28)', ringText: 'rgba(130, 230, 160, 0.55)', rose: 'rgba(110, 220, 140, 0.45)',
   // R33d (Nutzer: Wegpunkte kaum von Feinden zu unterscheiden): Route/Kurs BLAU, priorisiertes Ziel ROT, Panzerboot bernstein (nicht mehr rot)
   schiff: '#a8ffc0', kurs: 'rgba(90, 175, 255, 0.95)', feind: '#ff9a4a', panzer: '#ffc04a', spur: 'rgb(255, 150, 70)',
-  wahl: '#ffe08a', vorgabe: '#ff2418', schirm: 'rgba(120, 230, 150, 0.35)', sensor: 'rgba(255, 90, 60, 0.5)', strahl: 'rgb(120, 255, 160)',
+  wahl: '#ffe08a', vorgabe: '#ff2418', rakete: '#ff3d6a', flak: 'rgba(255, 170, 70, 0.75)', // R38 schirm: 'rgba(120, 230, 150, 0.35)', sensor: 'rgba(255, 90, 60, 0.5)', strahl: 'rgb(120, 255, 160)',
 };
 
 export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () => {}, feste = null }) {
@@ -31,7 +31,7 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
   const bildPunkt = (dx, dz, kk, cx, cy) => { const u = -dx * kk, v = -dz * kk; P.x = cx + u * drC - v * drS; P.y = cy + u * drS + v * drC; return P; };
   let breite = 0, hoehe = 0, dpr = 1, maus = null;
   // Spuren je Ziel-Platz (angreifer.ziele hat feste Plätze): Welt x/z im Ring
-  const n = gefecht.angreifer.ziele.length;
+  const n = (gefecht.zieleAlle ?? gefecht.angreifer.ziele).length; // R38: + Raketen-Plätze
   const spur = Array.from({ length: n }, () => ({ id: -1, anzahl: 0, kopf: 0, xz: new Float32Array(SPUR.punkte * 2) }));
   let spurUhr = 0, glanz = null, glanzFuer = -1;
   const tmp = { x: 0, y: 0, z: 0 }, bug = { x: 0, y: 0, z: 0 }, VOR = { x: 0, y: 0, z: 1 };
@@ -55,7 +55,7 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
   function spurTakt(dt) {
     if ((spurUhr += dt) < SPUR.takt) return;
     spurUhr = 0;
-    const ziele = gefecht.angreifer.ziele;
+    const ziele = gefecht.zieleAlle ?? gefecht.angreifer.ziele; // R38: + Raketen
     for (let i = 0; i < ziele.length; i++) {
       const g = ziele[i], s = spur[i];
       if (!g.aktiv) { s.anzahl = 0; s.id = -1; continue; }
@@ -150,6 +150,13 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
       ctx.setLineDash([4, 6]); ctx.strokeStyle = FARBE.sensor;
       ctx.beginPath(); ctx.arc(cx, cy, W.sensorReichweite * kk, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
     }
+    // R38: Flak-Reichweite (live aus der Zentrale — Schieber am Waffen-Pult, ⚙-Regler)
+    { const rwF = zentrale.zustand.waffen.reichweite ?? 2500;
+      if (rwF < massstab * 1.05) {
+        ctx.setLineDash([8, 5]); ctx.strokeStyle = FARBE.flak; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(cx, cy, rwF * kk, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+        ctx.fillStyle = FARBE.flak; ctx.textAlign = 'left'; ctx.fillText('FLAK ' + (rwF / 1000).toFixed(1).replace('.', ',') + ' km', cx + rwF * kk * 0.71 + 4, cy + rwF * kk * 0.71 + 4);
+      } }
     // Flak-Räume (Schiffsrahmen → Welt)
     const schirme = gefecht.ki.lage?.schirme ?? [];
     ctx.strokeStyle = FARBE.schirm; ctx.setLineDash([3, 4]);
@@ -186,7 +193,7 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
       ctx.fillText('KURS ' + grad(Math.atan2(maus.x - cx, -(maus.y - cy)) - dr) + ' ?', maus.x + 10, maus.y - 10);
     }
     // Spuren + Kontakte
-    const ziele = gefecht.angreifer.ziele;
+    const ziele = gefecht.zieleAlle ?? gefecht.angreifer.ziele; // R38: + Raketen
     for (let i = 0; i < ziele.length; i++) {
       const g = ziele[i];
       if (!g.aktiv) continue;
@@ -204,8 +211,15 @@ export function erstelleLageschirm({ canvas, gefecht, zentrale, beiKlick = () =>
       let { x: sx, y: sy } = bildPunkt(dx, dz, kk, cx, cy);
       const rr = Math.hypot(sx - cx, sy - cy), draussen = rr > R;
       if (draussen) { sx = cx + (sx - cx) * R / rr; sy = cy + (sy - cy) * R / rr; }
-      const panzer = g.art === 'panzer' || (g.panzer ?? 0) >= 0.5;
-      ctx.strokeStyle = ctx.fillStyle = g.id === vorgabe ? FARBE.vorgabe : panzer ? FARBE.panzer : FARBE.feind; ctx.lineWidth = g.id === vorgabe ? 2.5 : 1.5;
+      const panzer = g.art === 'panzer' || (g.panzer ?? 0) >= 0.5, rak = g.art === 'rakete';
+      ctx.strokeStyle = ctx.fillStyle = g.id === vorgabe ? FARBE.vorgabe : rak ? FARBE.rakete : panzer ? FARBE.panzer : FARBE.feind; ctx.lineWidth = g.id === vorgabe ? 2.5 : 1.5;
+      if (rak) {
+        // R38: Rakete = gefüllter Pfeil zum Schiff, ohne Kennung (eine Salve wäre sonst ein Textknäuel)
+        const ax = cx - sx, ay = cy - sy, al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al, s = 7;
+        ctx.beginPath(); ctx.moveTo(sx + ux * s, sy + uy * s); ctx.lineTo(sx - ux * s * 0.7 - uy * s * 0.75, sy - uy * s * 0.7 + ux * s * 0.75);
+        ctx.lineTo(sx - ux * s * 0.3, sy - uy * s * 0.3); ctx.lineTo(sx - ux * s * 0.7 + uy * s * 0.75, sy - uy * s * 0.7 - ux * s * 0.75); ctx.closePath(); ctx.fill();
+        ctx.lineWidth = 1; continue;
+      }
       if (panzer) { ctx.fillRect(sx - 4, sy - 4, 8, 8); ctx.strokeRect(sx - 7, sy - 7, 14, 14); }
       else { ctx.beginPath(); ctx.moveTo(sx, sy - 6); ctx.lineTo(sx + 6, sy); ctx.lineTo(sx, sy + 6); ctx.lineTo(sx - 6, sy); ctx.closePath(); ctx.stroke(); }
       ctx.lineWidth = 1;

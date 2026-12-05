@@ -76,7 +76,10 @@ const LAEUFE = [['sperrfeuer', 'gerade', 3600], ['zielfeuer', 'manoever', 3600],
 // hasht m(aktiv) auch der leeren Plätze; über die ersten 10 Plätze gerechnet ist der Lauf bitgleich zu den R27-Ankern
 // 75110c4c026c15eb / f51c03b6bca530cb / 1ecd876cf82e7a15, pruefsumme() alle 60 Takte gleich (gemessen R28, mit und ohne
 // Änderung). Zweimal gemessen, gleich.
-const ANKER = ['00a1494ca6868d6b', '03a4b1b67e68ac4b', '42cfb6ec6d1b8815'];
+// R38 (Sperrfeuer ohne Gegner, turmziel.js raumFeuer): Lauf 1 (Sperrfeuer) neu gemessen — WARUM: in der Wellenpause und
+// solange alle Angreifer > Reichweite + 400 m sind, bestreichen die Rohre die Räume nicht mehr (vorher 00a1494ca6868d6b).
+// Läufe 2 (Zielfeuer) und 3 (Halt) unverändert. Zweimal gemessen, gleich.
+const ANKER = ['db7c554f8887175f', '03a4b1b67e68ac4b', '42cfb6ec6d1b8815'];
 if (process.env.MESSEN) {
   console.log(JSON.stringify(LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T).fp)));
   process.exit(0);

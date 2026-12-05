@@ -139,7 +139,9 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       hand: { turm: -1, rx: 0, ry: 0, rz: 0, feuer: false, zuender: ZUENDER_HAND.standard, still: 0 },
       reichweite: FLAK_REICHWEITE.standard,
       // R37: Gatling-Munition. WARUM nicht in munition: MUN_CODE (Prüfsumme) und die Hauptbatterie kennen kein 'normal'
-      gatling: 'flak' },
+      gatling: 'flak',
+      // R38: Zielpriorität der Türme ('auto' | 'jaeger' | 'rakete', Nutzer: „Prioritäten setzen können, Jäger, Rakete“)
+      prioritaet: 'auto' },
     navigator: { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 },
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
@@ -182,6 +184,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     zustand.waffen.zuweisung.fill(-1);
     handAus(); zustand.waffen.reichweite = FLAK_REICHWEITE.standard; // R34
     zustand.waffen.gatling = 'flak'; // R37
+    zustand.waffen.prioritaet = 'auto'; // R38
     Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 });
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
@@ -276,6 +279,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       case 'waffen.modus': W.modus = b.modus; break;
       case 'waffen.munition': W.munition = b.munition; break;
       case 'waffen.gatlingMunition': W.gatling = b.munition; break; // R37
+      case 'waffen.prioritaet': W.prioritaet = b.wert; ansage('waffen', 'Priorität: ' + ({ auto: 'AUTOMATIK', jaeger: 'JÄGER', rakete: 'RAKETEN' })[b.wert]); break; // R38
       case 'waffen.zielVorgabe': W.zielVorgabe = b.zielId; break;
       case 'waffen.zuweisung': {
         for (const t of b.tuerme) W.zuweisung[t] = b.zielId ?? -1;
@@ -534,6 +538,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     if (H.turm >= 0) s += (H.turm + 1) * 0.23 + H.rx * 0.29 + H.ry * 0.31 + H.rz * 0.37 + (H.feuer ? 0.41 : 0) + H.zuender * 0.0043 + H.still * 0.047;
     if (W.reichweite !== FLAK_REICHWEITE.standard) s += (W.reichweite - FLAK_REICHWEITE.standard) * 0.0031;
     if (W.gatling === 'normal') s += 0.71; // R37 — bei 'flak' Glied 0 (bitgleich zu R36)
+    if (W.prioritaet !== 'auto') s += W.prioritaet === 'jaeger' ? 0.83 : 0.89; // R38 — bei 'auto' Glied 0
     s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31 + N.rolle * 37;
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });

@@ -105,7 +105,7 @@ body.in-bruecke #fps-zaehler { right: 12px; bottom: 10px; opacity: 0.75; }
 body.in-bruecke button[id$="-knopf"] { opacity: 0.38; transition: opacity 0.2s; }
 body.in-bruecke button[id$="-knopf"]:hover, body.in-bruecke button[id$="-knopf"].zeiger-ueber, body.in-bruecke #regler-knopf.an { opacity: 1; }
 
-/* R36 (Nutzer: „Button zum Togglen der Blase und für die Flak-Effekte“) — Abwehrblase: Knopf + Feld wie ⚙ REGLER */
+/* R36 Abwehrblase → R38 Raketen-Feld (Blase entfernt): Testsalve, Zielpriorität, Gatling-Munition — Knopf + Feld wie ⚙ REGLER */
 #abwehr-knopf { position: fixed; right: 834px; bottom: 10px; z-index: 70; font: 11px Consolas, monospace; letter-spacing: 0.06em;
   padding: 4px 9px; color: #c9a46a; background: rgba(6, 8, 9, 0.8); border: 1px solid #3a4144; cursor: pointer; pointer-events: auto; }
 #abwehr-knopf.an { color: #8affa8; border-color: #2f6a44; }

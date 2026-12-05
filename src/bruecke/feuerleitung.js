@@ -60,7 +60,13 @@ const MAL = Array.from({ length: 65 }, (_, i) => '×' + i);
 const OHNE_STRICH = [], STRICH = [5, 5];
 const ACHTECK = new Float32Array(16);
 for (let k = 0; k < 8; k++) { const a = (k + 0.5) * Math.PI / 4; ACHTECK[2 * k] = Math.cos(a); ACHTECK[2 * k + 1] = Math.sin(a); }
-const kennung = (id) => (id >= 0 && id < 100 ? NR[id] : String(id)); // ids ≥ 100: selten, kurze Zeichenkette
+// R38: Raketen (id ≥ 1 000 000, raketen.js ID0) heißen „R“ + zweistellige laufende Nummer
+const RK = NR.map((s) => 'R' + s);
+const kennung = (id) => (id >= 1000000 ? RK[id % 100] : id >= 0 && id < 100 ? NR[id] : String(id)); // ids ≥ 100: selten, kurze Zeichenkette
+// R38: Raketen-Symbol (gefüllter Pfeil, blinkt) und Flak-Reichweitenring (Nutzer: „unterschiedlich auf dem Radar darstellen“,
+// „Reichweite … auf allen Bildschirmen in Echtzeit“). Prioritäts-Knöpfe oben links im Radar.
+const RAKETE_F = '#ff3d6a', FLAKRING = 'rgba(255, 170, 70, 0.75)', FLAK_STRICH = [10, 6];
+const PRIOS = [['auto', 'AUTO'], ['jaeger', 'JÄGER'], ['rakete', 'RAKETE']];
 const istSchwer = (t) => (t.typ ?? t.lafette?.typ) === 'schwer';
 
 export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu = () => {}, meldung = () => {} }) {
@@ -98,6 +104,9 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     const Rr = Math.max(40, Math.min(P.w / 2 - 14 * f, P.h / 2 - 34 * f));
     const mk = { w: Math.round(150 * f), h: Math.round(30 * f) };
     mk.x = P.x + P.w - mk.w - 6 * f; mk.y = P.y + 6 * f;
+    // R38: Prioritäts-Knöpfe oben links im Radar (gleiche Höhe wie der Maßstabsknopf)
+    const pkW = Math.round(Math.min(96 * f, (P.w - mk.w - 70 * f) / 3));
+    const pk = PRIOS.map(([id, text], j) => ({ id, text, x: P.x + 6 * f + 52 * f + j * (pkW + 4 * f), y: P.y + 6 * f, w: pkW, h: mk.h }));
 
     // ---------- Draufsicht: Maßstab ----------
     // Längs maßstäblich (s px/m), quer schematisch gestreckt (xs px/m): Rumpf ≈ FL.breite der Feldbreite. WARUM: ein
@@ -204,13 +213,13 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     const k1 = 12 * f + titelB + 28 * f, kp = k1 + gc.measureText(s1).width + 14 * f, k2 = kp + gc.measureText(pfeil).width + 14 * f;
 
     // Kontakt-Vorrat (fest, ein Platz je angreifer.ziele-Platz)
-    const nk = gefecht.angreifer?.ziele?.length ?? 0;
+    const nk = (gefecht.zieleAlle ?? gefecht.angreifer?.ziele)?.length ?? 0; // R38: + Raketen-Plätze
     A = {
-      W, H, f, fs, ft, L, P, cx, cy, Rr, mk, knopfY, kopfH, fussH, s, xs, k, hx, hy, hw, rumpf, rumpfB: R.b, rumpfH: R.h, Lz,
+      W, H, f, fs, ft, L, P, cx, cy, Rr, mk, pk, knopfY, kopfH, fussH, s, xs, k, hx, hy, hw, rumpf, rumpfB: R.b, rumpfH: R.h, Lz,
       grund, ober, knoepfe, gruppe, n, tuerme, tX, tY, aX, aY, tOben, tSchwer, tR, tNr, bX, bY, rT, minAbstand,
       tAus: new Uint8Array(n), tSlot: new Int8Array(n), schuss: new Int32Array(n).fill(-1), blitz: new Float32Array(n),
       kX: new Float32Array(nk), kY: new Float32Array(nk), kDy: new Float32Array(nk), kD: new Float32Array(nk),
-      kId: new Int32Array(nk), kPanzer: new Uint8Array(nk), kRand: new Uint8Array(nk), kAnzahl: 0,
+      kId: new Int32Array(nk), kPanzer: new Uint8Array(nk), kRak: new Uint8Array(nk), kRand: new Uint8Array(nk), kAnzahl: 0,
       s1, pfeil, s2, k1, kp, k2, fettS: 'bold ' + fs + SCHRIFT, normS: fs + SCHRIFT, quelle: q.art, daten: gefecht.daten, flak: gefecht.flak,
       fussText: '', fussSchluessel: -1, tagText: '', tagSchluessel: -1,
     };
@@ -223,7 +232,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
   // Lage: Kontakte (Kurs oben) und Farbplätze — je Bild und vor jedem Klick
   // ======================================================================================================
   function rechneKontakte() {
-    const z = gefecht.schiff?.z, ziele = gefecht.angreifer?.ziele ?? [];
+    const z = gefecht.schiff?.z, ziele = gefecht.zieleAlle ?? gefecht.angreifer?.ziele ?? [];
     const rs = zentrale.wirkung?.sensorReichweite ?? Infinity, kk = A.Rr / massstab;
     let m = 0;
     if (z) for (let i = 0; i < ziele.length && m < A.kId.length; i++) {
@@ -239,6 +248,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
       if (draussen) { sx = A.cx + (sx - A.cx) * A.Rr / rr; sy = A.cy + (sy - A.cy) * A.Rr / rr; }
       A.kX[m] = sx; A.kY[m] = sy; A.kDy[m] = rel.y; A.kD[m] = d; A.kId[m] = g.id; A.kRand[m] = draussen ? 1 : 0;
       A.kPanzer[m] = g.art === 'panzer' || (g.panzer ?? 0) >= 0.5 ? 1 : 0;
+      A.kRak[m] = g.art === 'rakete' ? 1 : 0;
       m++;
     }
     A.kAnzahl = m;
@@ -288,6 +298,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     return best;
   }
   const drin = (x, y, r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  function prioBei(x, y) { for (let j = 0; j < A.pk.length; j++) if (drin(x, y, A.pk[j])) return j; return -1; }
   function knopfBei(x, y) { for (let j = 0; j < A.knoepfe.length; j++) if (drin(x, y, A.knoepfe[j])) return j; return -1; }
 
   // ======================================================================================================
@@ -305,6 +316,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     const zTurm = zeigerAn ? turmBei(zx, zy) : -1, zKon = zeigerAn && zTurm < 0 ? kontaktBei(zx, zy) : -1;
     const zKnopf = zeigerAn && zTurm < 0 && zKon < 0 ? knopfBei(zx, zy) : -1;
     const zMass = zeigerAn && drin(zx, zy, A.mk);
+    const zPrio = zeigerAn ? prioBei(zx, zy) : -1;
     // Hervorgehobenes Ziel: Kontakt unter dem Zeiger oder Ziel des Turms unter dem Zeiger
     const hZiel = zKon >= 0 ? A.kId[zKon] : zTurm >= 0 && Z && zTurm < Z.length ? Z[zTurm] : -1;
 
@@ -413,6 +425,21 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     ctx.fillStyle = zMass ? '#12301c' : FELD; ctx.fillRect(mk.x, mk.y, mk.w, mk.h);
     ctx.strokeStyle = zMass ? GRUEN : RAHMEN; ctx.lineWidth = 2; ctx.strokeRect(mk.x + 1, mk.y + 1, mk.w - 2, mk.h - 2);
     ctx.font = A.normS; ctx.textAlign = 'center'; ctx.fillStyle = GRUEN; ctx.fillText(MASS_TEXT[massstab] ?? '', mk.x + mk.w / 2, mk.y + mk.h / 2 + 1);
+    // R38: Flak-Reichweite (folgt dem Schieber am Waffen-Pult live) und Prioritäts-Knöpfe
+    const rwF = W_.reichweite ?? 2500;
+    if (rwF * kk <= Rr * 1.02) {
+      ctx.strokeStyle = FLAKRING; ctx.setLineDash(FLAK_STRICH); ctx.lineWidth = 2 * f;
+      ctx.beginPath(); ctx.arc(cx, cy, rwF * kk, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash(OHNE_STRICH);
+      ctx.fillStyle = FLAKRING; ctx.textAlign = 'right'; ctx.fillText('FLAK ' + (rwF / 1000).toFixed(1).replace('.', ',') + ' KM', cx - rwF * kk * 0.71 - 4 * f, cy + rwF * kk * 0.71 + 12 * f);
+    } else { ctx.fillStyle = FLAKRING; ctx.textAlign = 'right'; ctx.fillText('FLAK ' + (rwF / 1000).toFixed(1).replace('.', ',') + ' KM ▸', A.P.x + A.P.w - 8 * f, A.P.y + A.P.h - 14 * f); }
+    ctx.textAlign = 'left'; ctx.fillStyle = MATT; ctx.fillText('PRIO', A.P.x + 8 * f, A.pk[0].y + A.pk[0].h / 2 + 1);
+    ctx.textAlign = 'center';
+    for (let j = 0; j < A.pk.length; j++) {
+      const kn = A.pk[j], an = (W_.prioritaet ?? 'auto') === kn.id;
+      ctx.fillStyle = an ? (kn.id === 'rakete' ? RAKETE_F : BERN) : j === zPrio ? '#12301c' : FELD; ctx.fillRect(kn.x, kn.y, kn.w, kn.h);
+      ctx.strokeStyle = an ? BERN : j === zPrio ? GRUEN : RAHMEN; ctx.lineWidth = 2; ctx.strokeRect(kn.x + 1, kn.y + 1, kn.w - 2, kn.h - 2);
+      ctx.fillStyle = an ? GRUND : GRUEN; ctx.fillText(kn.text, kn.x + kn.w / 2, kn.y + kn.h / 2 + 1);
+    }
 
     // 5) Zuweisungs-Linien Schiffsmitte → Ziel (unter den Kontakten)
     ctx.lineWidth = 2 * f;
@@ -434,8 +461,14 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
       const x = A.kX[m], y = A.kY[m], id = A.kId[m], p = farbeFuer(id);
       ctx.globalAlpha = A.kRand[m] ? 0.6 : 1;
       const prio = id === W_.zielVorgabe; // R33d: priorisiertes Ziel rot (wie Lagetisch und Lage-Schirme)
-      ctx.strokeStyle = ctx.fillStyle = prio ? VORGABE : A.kPanzer[m] ? PANZER : FEIND; ctx.lineWidth = (prio ? 3.5 : 2.5) * f;
-      if (A.kPanzer[m]) { ctx.fillRect(x - 6 * f, y - 6 * f, 12 * f, 12 * f); ctx.strokeRect(x - 10 * f, y - 10 * f, 20 * f, 20 * f); }
+      ctx.strokeStyle = ctx.fillStyle = prio ? VORGABE : A.kRak[m] ? RAKETE_F : A.kPanzer[m] ? PANZER : FEIND; ctx.lineWidth = (prio ? 3.5 : 2.5) * f;
+      if (A.kRak[m]) {
+        // R38 Rakete: gefüllter Pfeil zum Schiff hin + blinkender Warnring (gefährlich, schnell)
+        const ax = cx - x, ay = cy - y, al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al, s = 10 * f;
+        ctx.beginPath(); ctx.moveTo(x + ux * s, y + uy * s); ctx.lineTo(x - ux * s * 0.7 - uy * s * 0.75, y - uy * s * 0.7 + ux * s * 0.75);
+        ctx.lineTo(x - ux * s * 0.3, y - uy * s * 0.3); ctx.lineTo(x - ux * s * 0.7 + uy * s * 0.75, y - uy * s * 0.7 - ux * s * 0.75); ctx.closePath(); ctx.fill();
+        if (an) { ctx.lineWidth = 1.5 * f; ctx.beginPath(); ctx.arc(x, y, 14 * f, 0, Math.PI * 2); ctx.stroke(); }
+      } else if (A.kPanzer[m]) { ctx.fillRect(x - 6 * f, y - 6 * f, 12 * f, 12 * f); ctx.strokeRect(x - 10 * f, y - 10 * f, 20 * f, 20 * f); }
       else { ctx.beginPath(); ctx.moveTo(x, y - 9 * f); ctx.lineTo(x + 9 * f, y); ctx.lineTo(x, y + 9 * f); ctx.lineTo(x - 9 * f, y); ctx.closePath(); ctx.stroke(); }
       ctx.textAlign = 'left'; ctx.fillText(kennung(id), x + 14 * f, y - 11 * f);
       if (p >= 0) {
@@ -502,6 +535,14 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     sichere();
     const x = u * A.W, y = (1 - v) * A.H, dazu = !!(mods?.strg || mods?.umschalt), rechts = taste === 2;
     if (taste !== 0 && taste !== 2) return false;
+    // R38: Priorität
+    const pj = prioBei(x, y);
+    if (pj >= 0) {
+      if (rechts) return true;
+      const r = zentrale.befehl({ station: 'waffen', art: 'prioritaet', wert: A.pk[pj].id });
+      meldung(r && r.ok === false ? 'Priorität abgewiesen: ' + (r.grund ?? '?') : 'Türme: Priorität ' + A.pk[pj].text);
+      return true;
+    }
     // Maßstab
     if (drin(x, y, A.mk)) { if (!rechts) massstab = massstab === FL.massstaebe[0] ? FL.massstaebe[1] : FL.massstaebe[0]; return true; }
     // Gruppenknöpfe
@@ -579,7 +620,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
       sichere();
       return {
         quelle: A.quelle, massstab: A.s, quer: A.xs, minAbstand: A.minAbstand, trefferRadius: A.rT, draufsicht: A.L, radar: { x: A.P.x, y: A.P.y, w: A.P.w, h: A.P.h, cx: A.cx, cy: A.cy, r: A.Rr },
-        knoepfe: A.knoepfe.map((k) => ({ id: k.id, x: k.x, y: k.y, w: k.w, h: k.h })), massKnopf: A.mk,
+        knoepfe: A.knoepfe.map((k) => ({ id: k.id, x: k.x, y: k.y, w: k.w, h: k.h })), massKnopf: A.mk, prioKnoepfe: A.pk,
         tuerme: Array.from({ length: A.n }, (_, i) => ({ x: A.tX[i], y: A.tY[i], r: A.tR[i], ankerX: A.aX[i], ankerY: A.aY[i] })),
       };
     },

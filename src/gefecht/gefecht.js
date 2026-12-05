@@ -12,7 +12,6 @@ import { erstelleKamera } from '../grafik/kamera.js';
 import { erstelleActionKamera } from '../grafik/actionkamera.js';
 import { erstelleFlakGrafik } from '../grafik/waffen/flakgrafik.js';
 import { erstelleAngreiferGeschossGrafik } from '../grafik/waffen/angreifergeschosse.js';
-import { erstelleNahabwehrGrafik } from '../grafik/waffen/nahabwehrgrafik.js';
 import { erstelleRaketenGrafik } from '../grafik/waffen/raketengrafik.js';
 import { erstelleDrohnenGrafik } from '../labor/drohnen.js';
 import { lokaleGeschwindigkeit } from '../sim/schiff.js';
@@ -75,8 +74,7 @@ const grafik = erstelleFlakGrafik(bild.scene, bild.camera, { turmModelle: gefech
 // WARUM größer als im Labor: Kanonenboote sollen im Gefecht auch auf 1–2 km als Schiff mit rotem Auge lesbar sein (Spieltest R14)
 const feindGrafik = erstelleDrohnenGrafik(bild.scene, angreifer.ziele.length, /* R28: 34 Plätze mit Spawns */ { skala: 2, augePx: 6 });
 const feindFeuer = erstelleAngreiferGeschossGrafik(bild.scene, { max: angreifer.geschosse.max });
-// R36: Abwehrblase + NB-PDC (Kinder der Schiffsgruppe) und Testraketen (Waffentechniker)
-const nbGrafik = erstelleNahabwehrGrafik({ szene: bild.scene, gefecht, schiffGruppe: modell.gruppe, flakGrafik: grafik });
+// R36 Testraketen (R38: Abwehrblase/NB-PDC entfernt — die Flak schießt selbst auf Raketen)
 const raketenGrafik = erstelleRaketenGrafik({ szene: bild.scene, gefecht });
 
 // Flak-Befehl (Seite → Sim): Standards wie im Labor, Killzone/Räume rechnet die KI im Schiffsrahmen
@@ -217,7 +215,13 @@ rW.addEventListener('input', () => setzeKinoWackeln(+rW.value));
 setzeKinoWackeln(+lies('schwarmfront.kinoWackeln', '100'));
 const rF = reglerFeld.querySelector('.r-f'), wF = reglerFeld.querySelector('.w-f');
 const kmText = (m) => (m / 1000).toFixed(1).replace('.', ',') + ' km';
-rF.addEventListener('input', () => { wF.textContent = kmText(+rF.value); });
+// R38: live beim Ziehen senden (alle Schirme folgen sofort) — höchstens alle 80 ms, nur bei neuem Wert
+let rfGesendet = -1, rfZeit = 0;
+rF.addEventListener('input', () => {
+  wF.textContent = kmText(+rF.value);
+  const jetzt = performance.now();
+  if (+rF.value !== rfGesendet && jetzt - rfZeit >= 80) { rfGesendet = +rF.value; rfZeit = jetzt; zentrale.befehl({ station: 'waffen', art: 'reichweite', m: +rF.value }); }
+});
 rF.addEventListener('change', () => {
   const r = zentrale.befehl({ station: 'waffen', art: 'reichweite', m: +rF.value });
   zeigeMeldung(r && r.ok === false ? 'Reichweite abgewiesen: ' + r.grund : 'Flak-Reichweite ' + kmText(+rF.value));
@@ -284,19 +288,15 @@ function gefechtHud(dt) {
   gsetze('bildzeit', bildMittel.toFixed(1) + ' ms');
 }
 
-// ---------------- R36: Abwehrblase (Waffentechniker) ----------------
-// Nutzer: „eine unsichtbare Blase, die das Schiff umschließt … Flak-Explosionen auf deren Oberfläche, wenn ein Objekt zu nahe
-// kommt … reine Verteidigung, kein 100-%iger Schutz … Button zum Togglen der Blase und für die Flak-Effekte“ (Rückfrage: Knöpfe
-// Blase an/aus, sichtbar, Testsalve, Effekte an/aus; Radius 80–250 m mit Regler; R37: 20–250 m, Standard 40, „sichtbar“ = nur Debug-Umriss, Gatling-Munition). Sim-Grundwert ist AUS → Seite sendet den
-// gemerkten Zustand beim Start und nach jedem Neustart (E-R36-2).
-const abwehr = { an: lies('schwarmfront.blase', '1') === '1', sichtbar: lies('schwarmfront.blaseSichtbar', '0') === '1',
-  effekte: lies('schwarmfront.blaseEffekte', '1') === '1', radius: +lies('schwarmfront.blaseRadius', '40') }; // R37: Standard 40 m (Nutzerbild: eng um den Rumpf)
+// ---------------- R36/R38: Raketen-Feld (Waffentechniker) ----------------
+// R38 (Nutzer: „PDCs bitte entfernen, auch die Blase“): Blase, Radius, Umriss und Effekt-Knöpfe sind weg. Das Feld behält
+// die Gatling-Munition (R37), die Testsalve (J) und bekommt die Zielpriorität AUTO / JÄGER / RAKETEN (wie am Feuerleit-Schirm).
 const abwehrKnopf = document.createElement('button'); abwehrKnopf.id = 'abwehr-knopf'; abwehrKnopf.type = 'button';
-abwehrKnopf.title = 'Abwehrblase (Nahabwehr-PDC) schalten, Radius, Testsalve Raketen';
+abwehrKnopf.title = 'Testsalve Raketen, Zielpriorität, Gatling-Munition'; abwehrKnopf.textContent = '🚀 RAKETEN';
 const abwehrFeld = document.createElement('div'); abwehrFeld.id = 'abwehr-feld';
 abwehrFeld.innerHTML =
-  '<div class="zeile"><button type="button" class="a-an"></button><button type="button" class="a-sicht"></button><button type="button" class="a-eff"></button></div>' +
-  '<label>RADIUS (vom Rumpf) <b class="a-rw"></b></label><input type="range" class="a-r" min="20" max="250" step="5">' +
+  '<label>ZIELPRIORITÄT DER TÜRME</label><div class="zeile"><button type="button" class="a-p" data-p="auto">AUTO</button>' +
+  '<button type="button" class="a-p" data-p="jaeger">JÄGER</button><button type="button" class="a-p" data-p="rakete">RAKETEN</button></div>' +
   // R37 (Nutzer: „einen Knopf hinzufügen, um bei den Dual-Gatlings die Flak-Geschosse auf normale zu wechseln“)
   '<label>DUAL-GATLINGS · MUNITION</label><div class="zeile"><button type="button" class="a-gat"></button></div>' +
   '<label>TESTSALVE RAKETEN</label><div class="zeile"><select class="a-n"><option>4</option><option>8</option><option>16</option><option>24</option></select>' +
@@ -304,26 +304,12 @@ abwehrFeld.innerHTML =
   '<button type="button" class="a-feuer">SALVE ▸ (J)</button></div>' +
   '<div class="a-stat"></div>';
 const aq = (k) => abwehrFeld.querySelector(k);
-function abwehrAnzeige() {
-  abwehrKnopf.textContent = '🛡 ABWEHR ' + (abwehr.an ? 'AN' : 'AUS'); abwehrKnopf.classList.toggle('an', abwehr.an);
-  aq('.a-an').textContent = abwehr.an ? 'BLASE AN' : 'BLASE AUS'; aq('.a-an').classList.toggle('an', abwehr.an);
-  aq('.a-sicht').textContent = abwehr.sichtbar ? 'UMRISS AN' : 'UMRISS AUS'; aq('.a-sicht').classList.toggle('an', abwehr.sichtbar);
-  aq('.a-eff').textContent = abwehr.effekte ? 'EFFEKTE AN' : 'EFFEKTE AUS'; aq('.a-eff').classList.toggle('an', abwehr.effekte);
-  aq('.a-r').value = String(abwehr.radius); aq('.a-rw').textContent = abwehr.radius + ' m';
+const PRIO_TEXT = { auto: 'AUTOMATIK — Raketen leicht vorn', jaeger: 'JÄGER zuerst', rakete: 'RAKETEN zuerst' };
+function setzePrio(p) {
+  const r = zentrale.befehl({ station: 'waffen', art: 'prioritaet', wert: p });
+  zeigeMeldung(r && r.ok === false ? 'Priorität abgewiesen: ' + (r.grund ?? '?') : 'Türme: Priorität ' + PRIO_TEXT[p]);
 }
-// Befund Prüfer R36 (Soll 1): in der Pause leert sich die Befehlsschlange nicht — wird der Befehl abgewiesen (voll), bleibt er
-// offen und geht im nächsten Bild erneut raus; sonst zeigte die Anzeige „BLASE AN“, während die Sim aus bleibt
-let abwehrOffen = false;
-function abwehrSenden() { const r = gefecht.befehl({ art: 'nahabwehr', an: abwehr.an, radius: abwehr.radius }); abwehrOffen = !!(r && r.ok === false); }
-function setzeAbwehr(teil, melden = true) {
-  Object.assign(abwehr, teil);
-  merke('schwarmfront.blase', abwehr.an ? '1' : '0'); merke('schwarmfront.blaseSichtbar', abwehr.sichtbar ? '1' : '0');
-  merke('schwarmfront.blaseEffekte', abwehr.effekte ? '1' : '0'); merke('schwarmfront.blaseRadius', abwehr.radius);
-  if ('an' in teil || 'radius' in teil) abwehrSenden();
-  nbGrafik.setzeSichtbar(abwehr.sichtbar); nbGrafik.setzeEffekte(abwehr.effekte);
-  abwehrAnzeige();
-  if (melden && 'an' in teil) zeigeMeldung('Abwehrblase ' + (abwehr.an ? 'AN — NB-PDC feuern selbsttätig' : 'AUS'));
-}
+for (const k of abwehrFeld.querySelectorAll('.a-p')) k.addEventListener('click', () => { setzePrio(k.dataset.p); k.blur(); });
 const vorn = new THREE.Vector3();
 function testSalve() {
   const n = +aq('.a-n').value, dir = aq('.a-dir').value;
@@ -337,11 +323,8 @@ function testSalve() {
   zeigeMeldung(r && r.ok === false ? 'Salve abgewiesen: ' + r.grund : 'RAKETEN IM ANFLUG — ' + n + ' Stück, ' + aq('.a-dir').selectedOptions[0].text);
 }
 // WARUM nur ein Feld offen: beide klappen in der Brücke an derselben Stelle auf
-abwehrKnopf.addEventListener('click', () => { const an = !abwehrFeld.classList.contains('an'); abwehrFeld.classList.toggle('an', an); if (an) { reglerFeld.classList.remove('an'); reglerKnopf.classList.remove('an'); } });
-reglerKnopf.addEventListener('click', () => { if (reglerFeld.classList.contains('an')) abwehrFeld.classList.remove('an'); });
-aq('.a-an').addEventListener('click', () => setzeAbwehr({ an: !abwehr.an }));
-aq('.a-sicht').addEventListener('click', () => setzeAbwehr({ sichtbar: !abwehr.sichtbar }));
-aq('.a-eff').addEventListener('click', () => setzeAbwehr({ effekte: !abwehr.effekte }));
+abwehrKnopf.addEventListener('click', () => { const an = !abwehrFeld.classList.contains('an'); abwehrFeld.classList.toggle('an', an); abwehrKnopf.classList.toggle('an', an); if (an) { reglerFeld.classList.remove('an'); reglerKnopf.classList.remove('an'); } });
+reglerKnopf.addEventListener('click', () => { if (reglerFeld.classList.contains('an')) { abwehrFeld.classList.remove('an'); abwehrKnopf.classList.remove('an'); } });
 // R37: Gatling-Munition FLAK ↔ NORMAL (Aufschlag, kein Zünder). Anzeige folgt dem Sim-Zustand (Neustart setzt FLAK).
 // Bei NORMAL zielen die Gatlings in der Sim selbst im Zielfeuer (Sperrfeuer trifft ohne Zünder kaum).
 // Kann Prüfer R37: in der Pause wartet der Befehl in der Schlange — Umschalten rechnet vom gewünschten, nicht vom Sim-Stand
@@ -359,28 +342,26 @@ aq('.a-gat').addEventListener('click', () => {
   zeigeMeldung(r && r.ok === false ? 'Gatling-Munition abgewiesen: ' + (r.grund ?? '?') : munition === 'normal' ? 'Dual-Gatlings: NORMALE Munition — Aufschlag, Zielfeuer' : 'Dual-Gatlings: FLAK-Munition — Zünder');
   aq('.a-gat').blur(); gatlingAnzeige();
 });
-// WARUM erst bei change senden: die Befehlsschlange (16) ist gemeinsam — Ziehen soll sie nicht fluten (Prüfer R36)
-aq('.a-r').addEventListener('input', () => { aq('.a-rw').textContent = aq('.a-r').value + ' m'; });
-aq('.a-r').addEventListener('change', () => { setzeAbwehr({ radius: +aq('.a-r').value }, false); aq('.a-r').blur(); });
 for (const s of abwehrFeld.querySelectorAll('select')) s.addEventListener('change', () => s.blur());
 aq('.a-feuer').addEventListener('click', testSalve);
 addEventListener('keydown', (e) => { const z = e.target; if (e.code === 'KeyJ' && !e.repeat && !(z instanceof HTMLInputElement || z instanceof HTMLTextAreaElement || z instanceof HTMLSelectElement)) testSalve(); });
 document.body.append(abwehrKnopf, abwehrFeld);
-setzeAbwehr({}, false); abwehrSenden();
 let abwehrHudUhr = 0;
 function abwehrHud(dt) {
-  if (abwehrOffen) abwehrSenden();
   if ((abwehrHudUhr += dt) < 0.25) return; abwehrHudUhr = 0;
   gatlingAnzeige();
+  const p = waffen().prioritaet ?? 'auto';
+  for (const k of abwehrFeld.querySelectorAll('.a-p')) k.classList.toggle('an', k.dataset.p === p);
   const st = gefecht.raketen.statistik;
-  const t = 'Raketen ' + st.gestartet + ' · abgefangen ' + st.abgefangen + ' · Rumpf ' + st.durch + (abwehr.an ? '' : ' · BLASE AUS');
+  const t = 'Raketen ' + st.gestartet + ' · abgeschossen ' + st.abgefangen + ' · Rumpf ' + st.durch;
   if (aq('.a-stat').textContent !== t) aq('.a-stat').textContent = t;
-  gsetze('raketen', st.gestartet ? st.abgefangen + ' abgefangen · ' + st.durch + ' Rumpf' : (abwehr.an ? 'Blase ' + abwehr.radius + ' m' : 'Blase AUS'));
+  gsetze('raketen', st.gestartet ? st.abgefangen + ' abgeschossen · ' + st.durch + ' Rumpf' : 'keine');
 }
 
 // ---------------- Hauptschleife ----------------
 const lagePos = new THREE.Vector3(), lageRot = new THREE.Quaternion(), vl = new THREE.Vector3();
-let zeit = 0, rest = 0, zuletzt = performance.now(), gelesen = 0;
+let zeit = 0, rest = 0, zuletzt = performance.now(), gelesen = 0, raketenGelesen = 0;
+const rakPos = { x: 0, y: 0, z: 0 };
 const offen = { stopp: false, daempfer: false };
 const schrittBefehl = {};
 let schuesseImBild = 0, flakRate = 0;
@@ -398,8 +379,15 @@ function simSchritt(befehl) {
   if (offen.daempfer && sim.z.daempfer !== daempferVorher) zeigeMeldung(sim.z.daempfer ? 'Trägheitsdämpfer EIN' : 'Trägheitsdämpfer AUS — das Schiff treibt');
   offen.stopp = false; offen.daempfer = false;
   grafik.nachSchritt(flak);
-  nbGrafik.nachSchritt(gefecht);
   while (gelesen < gefecht.zaehler.abschuesse) { grafik.explosion(gefecht.abschuesse[gelesen % gefecht.abschuesse.length], 1); gelesen++; }
+  // R38 (Nutzer: „wenn eine Rakete zerstört wird, bitte eine große Explosion darstellen“): Gefechtskopf geht hoch —
+  // größer als ein Jäger-Abschuss (1,4) und zwei versetzte Nachdetonationen
+  const RX = gefecht.raketen.explosionen, ringN = RX.pos.length / 3;
+  if (raketenGelesen > RX.anzahl) raketenGelesen = 0; // Neustart
+  while (raketenGelesen < RX.anzahl) {
+    const o = (raketenGelesen % ringN) * 3; rakPos.x = RX.pos[o]; rakPos.y = RX.pos[o + 1]; rakPos.z = RX.pos[o + 2];
+    grafik.explosion(rakPos, 1.4); grafik.puff?.(rakPos, 2.5); raketenGelesen++;
+  }
 }
 
 function darstellen(dt, alpha) {
@@ -409,7 +397,7 @@ function darstellen(dt, alpha) {
   bild.folgeSchatten(lagePos);
   // WARUM nach modell.darstellen: die Turm-Modelle hängen am Schiff — erst die Schiffslage, dann die Rohre
   grafik.aktualisiere(flak, alpha, dt, zeit, gefecht.ki.lage);
-  nbGrafik.aktualisiere(dt, alpha); raketenGrafik.aktualisiere(dt, alpha, sim.z.vel);
+  raketenGrafik.aktualisiere(dt, alpha, sim.z.vel);
   feindGrafik.aktualisiere(angreifer.ziele, alpha, zeit, bild.camera);
   feindFeuer.aktualisiere(angreifer.geschosse, alpha, sim.z.vel);
   zeigeHud(sim.z, lokaleGeschwindigkeit(sim.z, vl), welt.werte);
@@ -444,7 +432,7 @@ function frame(jetzt) {
     zeigeMeldung(rt?.anzahl ? 'Route angehalten — Ruder von Hand (Navigator-Posten: ROUTE FOLGEN)' : 'Navigator aus — Ruder und Fahrt von Hand');
   }
   if (!drinnen) {
-    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); abwehrSenden(); gatlingSoll = null; gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
+    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); gatlingSoll = null; gelesen = 0; raketenGelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
     if (e.hilfe) hilfeUmschalten();
     if (e.kamera) zeigeMeldung('Kamera: ' + KAMERA_NAMEN[kamera.naechsterModus()]);
     if ((e.maus.dx || e.maus.dy) && kamera.modus() !== 'frei') { kamera.setzeModus('frei'); zeigeMeldung('Kamera: ' + KAMERA_NAMEN.frei + ' (C = zurück)'); }

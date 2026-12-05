@@ -46,6 +46,11 @@ export function erstellePilotRoute({ canvas, gefecht, zentrale }) {
       ctx.beginPath(); ctx.arc(cx, cy, r * k, 0, Math.PI * 2); ctx.stroke();
       ctx.fillText(r >= 1000 ? (r / 1000).toString().replace('.', ',') + ' km' : r + ' m', cx + 4, cy - r * k - 9);
     }
+    // R38: Flak-Reichweite (live aus der Zentrale)
+    { const rwF = zentrale.zustand.waffen.reichweite ?? 2500;
+      ctx.setLineDash([10, 6]); ctx.strokeStyle = 'rgba(255, 170, 70, 0.7)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, rwF * k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+      ctx.fillStyle = 'rgba(255, 170, 70, 0.85)'; ctx.fillText('FLAK ' + (rwF / 1000).toFixed(1).replace('.', ',') + ' km', cx + rwF * k * 0.71 + 4, cy - rwF * k * 0.71 - 4); }
     // Kollisionsschlauch voraus (entlang der Fahrt)
     const v = Math.hypot(z.vel.x, z.vel.z), p = {};
     const vx = v > 3 ? z.vel.x / v : bug.x, vz = v > 3 ? z.vel.z / v : bug.z;
@@ -84,7 +89,7 @@ export function erstellePilotRoute({ canvas, gefecht, zentrale }) {
       }
     }
     // Kontakte
-    const ziele = gefecht.angreifer.ziele, rs = zentrale.wirkung.sensorReichweite;
+    const ziele = gefecht.zieleAlle ?? gefecht.angreifer.ziele, rs = zentrale.wirkung.sensorReichweite; // R38: + Raketen
     ctx.font = '14px Consolas, monospace';
     for (const g of ziele) {
       if (!g.aktiv) continue;
@@ -94,6 +99,12 @@ export function erstellePilotRoute({ canvas, gefecht, zentrale }) {
       const x = cx + p.u * k, y = cy - p.v * k;
       if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
       const prio = g.id === vorgabe, panzer = g.art === 'panzer' || (g.panzer ?? 0) >= 0.5;
+      if (g.art === 'rakete') { // R38: Rakete = gefüllter Pfeil zum Schiff
+        const ax = cx - x, ay = cy - y, al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al, s = 9;
+        ctx.fillStyle = '#ff3d6a'; ctx.beginPath(); ctx.moveTo(x + ux * s, y + uy * s); ctx.lineTo(x - ux * s * 0.7 - uy * s * 0.75, y - uy * s * 0.7 + ux * s * 0.75);
+        ctx.lineTo(x - ux * s * 0.3, y - uy * s * 0.3); ctx.lineTo(x - ux * s * 0.7 + uy * s * 0.75, y - uy * s * 0.7 - ux * s * 0.75); ctx.closePath(); ctx.fill();
+        continue;
+      }
       ctx.strokeStyle = ctx.fillStyle = prio ? F.prio : panzer ? F.panzer : F.feind; ctx.lineWidth = prio ? 3 : 2;
       if (panzer) ctx.fillRect(x - 6, y - 6, 12, 12); else { ctx.beginPath(); ctx.moveTo(x, y - 8); ctx.lineTo(x + 8, y); ctx.lineTo(x, y + 8); ctx.lineTo(x - 8, y); ctx.closePath(); ctx.stroke(); }
       if (prio) { ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.stroke(); }

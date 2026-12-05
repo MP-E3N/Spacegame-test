@@ -61,6 +61,15 @@
 //          manuell) und richtet sich mit Vorhalt auf genau dieses Ziel (Gatling: Zielfeuer-Streuung; Hauptbatterie: Munition
 //          wie schwerSchritt), Feuer nur in Reichweite und erreichbar. Ziel nicht (mehr) aktiv → Turm wieder automatisch.
 //          Ohne zuweisung: bitgleich R30.
+//        · R38 (Nutzer: „wenn ich Sperrfeuer anhabe und keine Gegner in der Nähe sind, schießen die Geschütze trotzdem“):
+//          Ursache: die Sperrräume bleiben nach dem letzten Gegner auf ihrer alten Soll-Lage stehen (folgeSchirme ändert
+//          ohne Bedrohung nichts) und die Rohre bestrichen sie weiter — gemessen 8660 Schuss in 38 s ohne Gegner.
+//          Jetzt feuern Räume (Gatlings + Raumfeuer der Hauptbatterie, auch die feste Wand) nur, solange ein aktives Ziel
+//          höchstens Reichweite + feuerRand weit weg ist (raumFeuer). Die Räume selbst bleiben stehen (weicher Neuanfang).
+//        · R38 Raketen (Nutzer: „die Flak soll auch auf Raketen schießen … Prioritäten Jäger, Rakete“): Ziele mit
+//          art 'rakete' kommen in derselben Liste (gefecht.zieleAlle). befehl.prioritaet 'auto' | 'jaeger' | 'rakete'
+//          (fehlt = 'auto') wirkt über PRIO: Zuschlag in der Zielwahl, Gewicht in den Räumen, Abstands-Bonus in der
+//          Killzone-Reihenfolge. Ohne Raketen und mit 'auto' bitgleich zu R37 (bis auf den Feuer-Stopp ohne Gegner).
 // REGEL: Die KI ENTSCHEIDET, die Waffen (flak.js) FÜHREN AUS (Richten mit Grenzen, Feuern bei `ausgerichtet`).
 //        Simulation: kein DOM, kein Math.random, fester Schritt; keine neuen Objekte im Schritt.
 //        Abschuss-Zeitpunkt = aktuelle Drohnen-Lage (Schrittfolge Drohnen → Turm-KI → Waffen).
@@ -71,7 +80,19 @@ import { FLAK, WAFFEN_REGLER } from '../waffen/flak.js';
 // Deckel der Waffe (R10, Entscheidung 1): die KI liest sie aus FLAK, statt sie doppelt zu führen (· Entfernung ab Mündung).
 export const DECKEL = { querHell: FLAK.deckelQuerLeucht, querDunkel: FLAK.deckelQuer, laengs: FLAK.deckelTiefe };
 
+/** R38: Zielpriorität. zuschlag = + Bewertung (Zielfeuer), raum = × Gewicht im Sperrraum, kz = m Bonus in der
+ *  Killzone-Reihenfolge (> 0 = früher dran). WARUM Raketen auch bei 'auto' vorn: sie sind schnell und treffen sicher. */
+export const PRIO = Object.freeze({
+  // bevorzugt: Art, auf die ein Turm mit anderem Ziel bei JEDEM eigenen Bewertungstakt wechseln darf (ohne Haltezeit)
+  auto: Object.freeze({ bevorzugt: null, rakete: { zuschlag: 1.0, raum: 2, kz: 600 }, jaeger: { zuschlag: 0, raum: 1, kz: 0 } }),
+  rakete: Object.freeze({ bevorzugt: 'rakete', rakete: { zuschlag: 3.0, raum: 5, kz: 3000 }, jaeger: { zuschlag: 0, raum: 1, kz: 0 } }),
+  jaeger: Object.freeze({ bevorzugt: 'boot', rakete: { zuschlag: 0, raum: 0.3, kz: -1500 }, jaeger: { zuschlag: 2.0, raum: 1, kz: 0 } }),
+});
+const prioVon = (p) => PRIO[p] ?? PRIO.auto;
+
 export const TURMKI = {
+  // R38: Räume feuern nur, wenn ein Ziel höchstens Reichweite + feuerRand (m) weit weg ist
+  feuerRand: 400,
   // Ersatzwerte, falls turmZustand fehlt. v0-Standard 1000 m/s (Entscheidung R8). Zünder: frühestens nach 60 m Flug
   // (als Strecke, R8: bei 1100 m/s wären 0,1 s schon 110 m), spätestens nach 4 s.
   v0: 1000, reichweite: 2500, zuender: [0.1, 4], zuenderStrecke: 60,
@@ -298,7 +319,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   const halt = new Float64Array(n);           // Haltezeit des aktuellen Ziels je Turm
   const gesperrtZeit = new Float64Array(n);
   const zielSlot = new Int32Array(n).fill(-1); // Index in ziele[] (−1 = keins)
-  const MAXZ = 64;
+  const MAXZ = 160; // R38: Angreifer-Plätze + 64 Raketen
   const zaehl = new Int32Array(MAXZ);          // Türme je Ziel-Slot
   const nahSlot = new Uint8Array(MAXZ), nahId = new Float64Array(MAXZ).fill(-1); // Killzone-Hysterese je Ziel-Slot
   const nahTurm = new Int32Array(n);           // −1 = frei, sonst Ziel-Slot des Eindringlings
@@ -347,6 +368,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   // Befehlsrichtung je Ziel-Rohr (R12 Zenit-Bremse): Gier, Nick von der Mündung; nOk 0 frisch, 1 frei, 2 bremst
   const nG = new Float64Array(n), nN = new Float64Array(n), nOk = new Uint8Array(n);
   let nahDt = 1 / 60; // Schrittweite für die Zenit-Bremse (R12), je Takt gesetzt
+  let raumFeuer = false, prio = PRIO.auto; // R38: Räume nur mit Ziel in Reichweite; Zielpriorität
   let deckelDunkel = DECKEL.querDunkel; // wirksamer Querdeckel ohne Leuchtspur (befehl.waffe, R11), je Takt gelesen
 
   function zuruecksetzen() {
@@ -373,7 +395,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     for (const a of [zaehl, bG, bN, bD, bW, bVx, bVy, bVz, bE, bQ, bH, bK, bX, bY, bZ, grp, gmX, gmY, gmZ, kOrd, kAnz, kBel, ord]) a.fill(0);
     ab.t = ab.x = ab.y = ab.z = 0; abBest.t = abBest.x = abBest.y = abBest.z = 0;
     for (const k in W) W[k] = 0;
-    W.faktor = 1; nahDt = 1 / 60; deckelDunkel = DECKEL.querDunkel;
+    W.faktor = 1; nahDt = 1 / 60; deckelDunkel = DECKEL.querDunkel; raumFeuer = false; prio = PRIO.auto;
   }
 
   /** Bewertung von Ziel z für Turm i; −1 = ungültig. Schreibt den Abfangpunkt nach `aus`. */
@@ -397,6 +419,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     // bewerten (die Hauptbatterie übernimmt); CIC-Vorgabe bevorzugen
     if (z.panzer > 0) w *= 1 - KS.gatlingPanzer * Math.min(z.panzer, 1);
     if (vorgabe !== null && z.id === vorgabe) w += KS.vorgabeGatling;
+    w += z.art === 'rakete' ? prio.rakete.zuschlag : prio.jaeger.zuschlag; // R38
     return w;
   }
 
@@ -497,6 +520,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
         const z = ziele[j];
         let d = L(z.pos.x - M.x, z.pos.y - M.y, z.pos.z - M.z);
         if (z.panzer > 0) d += KS.kzPanzer * z.panzer; // R23: gepanzerte zuletzt (Gatling-Flak wirkt dort kaum)
+        d -= z.art === 'rakete' ? prio.rakete.kz : prio.jaeger.kz; // R38: Priorität
         if (d < bestD) { bestD = d; best = j; }
       }
       if (best < 0) break;
@@ -655,7 +679,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
       bX[nb] = qx; bY[nb] = qy; bZ[nb] = qz; bVx[nb] = z.vel.x; bVy[nb] = z.vel.y; bVz[nb] = z.vel.z;
       bG[nb] = Math.atan2(qx, qz); bN[nb] = Math.asin(klemme(qy / d, -1, 1)); bD[nb] = d;
       bQ[nb] = bG[nb] * Math.cos(bN[nb]) * d; bH[nb] = bN[nb] * d; // Bogenlängen für die Lücken
-      bW[nb] = 1 + (z.angriff ? 1 : 0) + 0.5 * klemme(an, 0, 1);
+      bW[nb] = (1 + (z.angriff ? 1 : 0) + 0.5 * klemme(an, 0, 1)) * (z.art === 'rakete' ? prio.rakete.raum : prio.jaeger.raum);
       nb++;
     }
     if (!schirmeBereit) {
@@ -1000,7 +1024,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
       b.munition = 'flak';
       b.streuKugel = leucht ? spurKugel(W.sperrQuer, d) : W.sperrQuer; b.streuTiefe = W.sperrTiefe;
       b.toleranz = klemme(0.5 * Math.min(q.breite, q.hoehe) / q.abstand, 0.015, K.toleranzSperr);
-      b.feuer = frei && reicht(i, px, py, pz);
+      b.feuer = frei && raumFeuer && reicht(i, px, py, pz); // R38
       return;
     }
     // Ruhe: Sektormitte, Munition bleibt geladen (kein unnötiges Nachladen)
@@ -1032,6 +1056,15 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     if (modus !== letzterModus) { zielSlot.fill(-1); halt.fill(0); letzterModus = modus; }
     const v0Std = turmZustand?.[ersteFlak]?.v0 ?? K.v0; // R23: v0 eines Gatling-Turms (Prüfstand: Turm 0)
     leseStreu(befehl?.streu); deckelDunkel = waffeWert(befehl?.waffe, 'deckelQuer'); nahDt = dt;
+    prio = prioVon(befehl?.prioritaet);
+    // R38: Raumfeuer nur mit einem aktiven Ziel in Reichweite + Rand (Abstand zur Schiffsmitte M)
+    { const rw = (turmZustand?.[ersteFlak]?.reichweite ?? K.reichweite) + K.feuerRand, rw2 = rw * rw;
+      raumFeuer = false;
+      for (let j = 0; j < ziele.length; j++) {
+        const z = ziele[j]; if (!z.aktiv) continue;
+        const dx = z.pos.x - M.x, dy = z.pos.y - M.y, dz = z.pos.z - M.z;
+        if (dx * dx + dy * dy + dz * dz <= rw2) { raumFeuer = true; break; }
+      } }
 
     zaehl.fill(0);
     killzone(dt, ziele, turmZustand);
@@ -1063,7 +1096,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
           // feste Wand: unverändert toleranzSperr
           b.toleranz = folgen ? klemme(0.5 * Math.min(s.breite, s.hoehe) / s.abstand, 0.015, K.toleranzSperr) : K.toleranzSperr;
           // WARUM kein Feuer im Übergang: der Punkt liegt dann zwischen den Räumen — Granaten dort treffen nichts
-          b.zielId = null; b.feuer = frei && !ueb[i];
+          b.zielId = null; b.feuer = frei && !ueb[i] && raumFeuer; // R38: ohne Ziel in Reichweite kein Raumfeuer
           // Sättigungsraum: Sperr-Kugel quer + Lagendicke längs (R10); feste Wand bleibt eine Schale (R7, Test B)
           b.streuKugel = folgen ? (leucht ? spurKugel(W.sperrQuer, L(b.punkt.x - m.x, b.punkt.y - m.y, b.punkt.z - m.z)) : W.sperrQuer) : 0;
           b.streuTiefe = folgen ? W.sperrTiefe : 0;
@@ -1098,7 +1131,9 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
         }
         halt[i] += dt;
         const eigenerTakt = takt % K.takteJeBewertung === i % K.takteJeBewertung;
-        const dran = cur < 0 || (eigenerTakt && (halt[i] >= K.haltezeit || vorgabeOffen[i]));
+        // R38: Ziel nicht von der bevorzugten Art → bei jedem eigenen Takt neu wählen (Priorität greift sofort)
+        const falscheArt = prio.bevorzugt !== null && cur >= 0 && (ziele[cur].art === 'rakete') !== (prio.bevorzugt === 'rakete');
+        const dran = cur < 0 || (eigenerTakt && (halt[i] >= K.haltezeit || vorgabeOffen[i] || falscheArt));
         if (dran) {
           const offen = vorgabeOffen[i]; vorgabeOffen[i] = 0;
           let best = -1, bestWert = -1;
@@ -1148,5 +1183,5 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   }
 
   zuruecksetzen();
-  return { befehle, lage, schritt, zuruecksetzen, statistik };
+  return { befehle, lage, schritt, zuruecksetzen, statistik, get raumFeuer() { return raumFeuer; } };
 }

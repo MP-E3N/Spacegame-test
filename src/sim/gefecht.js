@@ -50,6 +50,11 @@
 //   zusammengeführte feste Liste für lageZ.treffer → Zentrale). 6) Nahabwehr NACH flak.schritt — ihr Jäger-Schaden steht
 //   dann in flak.ereignisse.treffer (flak.fremdTreffer) und wirkt im nächsten Schritt wie Flak-Schaden.
 //   Wrack: kein Raketenschaden, Blase aus. „Feuer halt“ schaltet die Blase NICHT ab. Ohne Salve/Blase aus: bitgleich.
+// R38 (Nutzer: „PDCs bitte entfernen, auch die Blase … die Flak soll auch auf Raketen schießen“): Nahabwehr und Blase sind
+//   ENTFERNT (gefecht.nahabwehr = null, Befehl 'nahabwehr' unbekannt). Raketen sind jetzt Flak-Ziele: zieleAlle =
+//   angreifer.ziele + raketen.ziele (feste Liste) geht an Turm-KI (Schiffsrahmen) und Flak; raketen.flakTreffer() zieht
+//   den Flak-Schaden direkt NACH flak.schritt ab (Abschuss → raketen.explosionen). fbZ.prioritaet = flakBefehl.prioritaet
+//   ?? Zentrale waffen.prioritaet ('auto' | 'jaeger' | 'rakete').
 import { erstelleSimWelt } from './welt.js';
 import { SCHIFFSDATEN, rumpfSperre, registriereSchiff } from './schiffe/index.js';
 import { erstelleFlak, FLAK, reichweiteWert } from './waffen/flak.js';
@@ -63,9 +68,8 @@ import { punktInForm } from './form/kugeln.js';
 import { koerperListe } from './form/form.js';
 import { erstelleZentrale } from './zentrale.js';
 import { erstelleRaketen, RAKETE } from './waffen/raketen.js';
-import { erstelleNahabwehr, NAHABWEHR } from './waffen/nahabwehr.js';
 
-const START = { flak: 303, ki: 202, angreifer: 101, nahabwehr: 404, raketen: 505 };
+const START = { flak: 303, ki: 202, angreifer: 101, raketen: 505 };
 const ABSCHUSS_VORRAT = 32;
 const FEST = new Set(['bollwerk', 'ambos']);
 /** R28 Befehls-Warteschlange (Konsole). WARUM 16: mehr als ein Mensch zwischen zwei Takten tippt; Überlauf → abgewiesen. */
@@ -165,7 +169,8 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
   const schussfeld = schussfelder(flak, lafetten);
   // R36: Raketen + Abwehrblase (eigene Zufallsströme; ohne Salve / Blase aus wirkungslos)
   const raketen = erstelleRaketen({ startwert: startwerte?.raketen ?? START.raketen });
-  const nahabwehr = erstelleNahabwehr({ startwert: startwerte?.nahabwehr ?? START.nahabwehr, daten, hoehe: hoehenfeld ? hoehenfeld.hoehe : null });
+  // R38: gemeinsame Zielliste (feste Objekte) — Jäger zuerst, dann die 64 Raketen-Plätze
+  const zieleAlle = angreifer.ziele.concat(raketen.ziele);
   const trefferAlle = []; // zusammengeführte Treffer (Angreifer + Raketen) für die Zentrale — nur gefüllt, wenn Raketen trafen
   const stumm = [];
   schussfeld.forEach((f, i) => {
@@ -246,14 +251,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
       antwort = n < b.anzahl ? { ok: true, anzahl: n, grund: `nur ${n} von ${b.anzahl} — Raketen-Vorrat voll` } : { ok: true, anzahl: n };
       const q = schlange[inSchlange++];
       q.art = 'salve'; q.anzahl = n; q.abstand = b.abstand; q.peilung = b.peilung; q.hoehe = hoehe;
-    } else if (b.art === 'nahabwehr') {
-      const hatAn = b.an !== undefined, hatR = b.radius !== undefined, N = NAHABWEHR.radius;
-      if (!hatAn && !hatR) return abweisen('an oder radius fehlt');
-      if (hatAn && typeof b.an !== 'boolean') return abweisen('an muss true oder false sein');
-      if (hatR && (!Number.isFinite(b.radius) || b.radius < N.min || b.radius > N.max)) return abweisen(`radius ${N.min}–${N.max} m`);
-      const q = schlange[inSchlange++];
-      q.art = 'nahabwehr'; q.anGesetzt = hatAn; q.an = hatAn ? b.an : true; q.m = hatR ? b.radius : NaN;
-    } else return abweisen(`unbekannte art „${b.art}“ (spawn, wellen, leeren, salve, nahabwehr)`);
+    } else return abweisen(`unbekannte art „${b.art}“ (spawn, wellen, leeren, salve)`);
     befehlZaehler.angenommen++;
     return antwort;
   }
@@ -265,7 +263,6 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
       else if (q.art === 'wellen') angreifer.setzeWellen(q.an);
       else if (q.art === 'leeren') angreifer.leeren();
       else if (q.art === 'salve') { if (!schiff.z.zerstoert) raketen.salve(q.anzahl, q.abstand, q.peilung, q.hoehe, schiff.z, daten.kugeln); }
-      else if (q.art === 'nahabwehr') { if (q.anGesetzt) nahabwehr.setzeAn(q.an); if (Number.isFinite(q.m)) nahabwehr.setzeRadius(q.m); }
       q.art = '';
     }
     inSchlange = 0;
@@ -323,7 +320,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     }
     // 3) Montage-Rahmen, 4) KI im Schiffsrahmen, 5) Flak
     flak.setzeRahmen(schiff.z);
-    zieleLokal = inSchiffsrahmen(angreifer.ziele, schiff.z, zieleLokal);
+    zieleLokal = inSchiffsrahmen(zieleAlle, schiff.z, zieleLokal);
     // WARUM kein Feuer als Wrack: ein zerstörtes Schiff hat keine Energie für die Türme
     for (const k in fbZ) fbZ[k] = undefined; // WARUM: Felder, die der Seitenbefehl nicht mehr trägt, gelten nicht weiter
     Object.assign(fbZ, flakBefehl);
@@ -338,6 +335,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     fbZ.feuerFrei = (flakBefehl.feuerFrei ?? true) && wz.feuerFrei; fbZ.modus = gm === 'normal' ? 'zielfeuer' : flakBefehl.modus ?? wa.modus;
     fbZ.hauptMunition = flakBefehl.hauptMunition ?? wa.munition; fbZ.zielVorgabe = flakBefehl.zielVorgabe ?? wa.zielVorgabe;
     fbZ.zuweisung = flakBefehl.zuweisung ?? (wa.zugewiesen > 0 ? wa.zuweisung : undefined); // R31
+    fbZ.prioritaet = flakBefehl.prioritaet ?? wa.prioritaet; // R38
     // R34 (E-R34-1/2): Hand-Turm schweigt in der KI (befehl.manuell, R23-Weg), Reichweite aus EINER Quelle für Flak + KI.
     // WARUM undefined statt −1: ohne Hand bleibt fbZ wie R33 (die KI liest fehlendes manuell als −1 — bitgleich).
     const H = wa.hand, handT = H.turm >= 0 && H.turm < flak.tuerme.length ? H.turm : -1;
@@ -351,17 +349,17 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     // feuerFrei (Feuer halt, Alarm Grün, Wrack) gilt ebenso. Nur wenn die KI genau diesen Turm loslässt.
     if (handT >= 0 && fb.manuell === handT) handBefehl(befehle[handT], flak.tuerme[handT], H, flak.rahmen, !!fb.feuerFrei, fb.hauptMunition);
     for (const i of wz.tuermeAus) befehle[i].feuer = false; // beschädigt / ohne Energie / ohne Besatzung
-    flak.schritt(dt, befehle, angreifer.ziele);
+    flak.schritt(dt, befehle, zieleAlle);
     zaehler.schuesse += flak.ereignisse.schuesse.length;
-    // 6) R36: Abwehrblase NACH der Flak (Jäger-Schaden landet in flak.ereignisse.treffer → Angreifer im nächsten Schritt)
-    nahabwehr.schritt(dt, schiff.z, raketen, angreifer.ziele, flak);
+    // 6) R38: Flak-Schaden an Raketen sofort (Jäger verbuchen ihn im nächsten Schritt, angreifer.schritt)
+    raketen.flakTreffer(flak.ereignisse.treffer);
     zaehler.takt++;
     return ergebnis;
   }
 
   function zuruecksetzen() {
     welt.zuruecksetzen(); flak.zuruecksetzen(); ki.zuruecksetzen?.(); angreifer.zuruecksetzen(); zentrale.zuruecksetzen();
-    raketen.zuruecksetzen(); nahabwehr.zuruecksetzen(); trefferAlle.length = 0;
+    raketen.zuruecksetzen(); trefferAlle.length = 0;
     for (const k of Object.keys(zaehler)) zaehler[k] = 0;
     // R22 (Pflege): Neustart = frische Instanz — auch die eigenen Arbeitsfelder (Ziele im Schiffsrahmen, Abschuss-Ring,
     // Wrack-Haltebefehl, letztes Ergebnis). WARUM zieleLokal neu: eine frische Instanz beginnt mit leerer Liste.
@@ -386,9 +384,8 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     const A = angreifer;
     s += (A.welle.an ? 0 : 19) + A.statistik.gespawnt * 23 + inSchlange * 29;
     // R36: beide Glieder sind 0 im Grundzustand (keine Salve, Blase aus, Standard-Radius) → bitgleich zu R35
-    const r = raketen.pruefsumme(), n = nahabwehr.pruefsumme();
+    const r = raketen.pruefsumme();
     if (r !== 0) s += r;
-    if (n !== 0) s += n;
     // R37: Gatling-Munition — nur NORMAL oder laufender Wechsel zählt (bei FLAK Glied 0 → bitgleich zu R36)
     if (flak.gatlingWahl !== 'flak') s += 31;
     for (const t of flak.tuerme) if (t.gMunition !== 'flak' || t.gWechselRest > 0) s += (t.gMunition === 'normal' ? 0.37 : 0) + t.gWechselRest * 0.013;
@@ -397,7 +394,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
 
   return {
     welt, schiff, flak, ki, angreifer, zentrale, daten, lafetten, zaehler, abschuesse, schritt, zuruecksetzen, pruefsumme, START,
-    raketen, nahabwehr,
+    raketen, nahabwehr: null, zieleAlle,
     befehl, befehlZaehler, get befehleWartend() { return inSchlange; },
     typ: name, istForm, stumm, schussfeld, abstaende, hoehenfeld, ueberzaehlig,
     get zieleLokal() { return zieleLokal; },
