@@ -786,7 +786,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       pos.copy(p.stand); blickWinkel(p.stand, p.blick, basis); kopf.gier = basis.gier + kapVoraus; kopf.nick = basis.nick;
     } else { kapV = 0; kapVoraus = 0; }
     // R37: Seitschritt am Posten — parallel verschoben (Blickrichtung bleibt), begrenzt auf die Pultbreite.
-    // WARUM lenktSelbst(): schaltet der Navigator mitten im Schritt auf „Ruder von Hand“, gehört A/D sofort dem Ruder.
+    // WARUM lenktSelbst(): schaltet der Navigator mitten im Schritt auf „Ruder von Hand“, stoppt der Schritt sofort; das Ruder
+    // giert erst nach neuem Drücken (das keydown hat die Brücke als Schritt verschluckt — sicherer als ungewolltes Gieren).
     if (modus === 'posten' && posten && posten !== 'kapitaen') {
       const dw = lenktSelbst() ? 0 : (tasten.has('KeyD') ? 1 : 0) - (tasten.has('KeyA') ? 1 : 0);
       const R = tafeln.tafeln?.[posten]?.rahmen, halb = R ? Math.min(SEIT_GANG.max, (R.w / 2) * SEIT_GANG.anteil) : 0.8;

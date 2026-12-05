@@ -344,7 +344,9 @@ aq('.a-sicht').addEventListener('click', () => setzeAbwehr({ sichtbar: !abwehr.s
 aq('.a-eff').addEventListener('click', () => setzeAbwehr({ effekte: !abwehr.effekte }));
 // R37: Gatling-Munition FLAK ↔ NORMAL (Aufschlag, kein Zünder). Anzeige folgt dem Sim-Zustand (Neustart setzt FLAK).
 // Bei NORMAL zielen die Gatlings in der Sim selbst im Zielfeuer (Sperrfeuer trifft ohne Zünder kaum).
-const gatlingMun = () => waffen().gatling ?? 'flak';
+// Kann Prüfer R37: in der Pause wartet der Befehl in der Schlange — Umschalten rechnet vom gewünschten, nicht vom Sim-Stand
+let gatlingSoll = null;
+const gatlingMun = () => { const ist = waffen().gatling ?? 'flak'; if (gatlingSoll === ist) gatlingSoll = null; return gatlingSoll ?? ist; };
 function gatlingAnzeige() {
   const n = gatlingMun() === 'normal', k = aq('.a-gat'), t = n ? 'NORMAL (AUFSCHLAG) ▸ FLAK' : 'FLAK (ZÜNDER) ▸ NORMAL';
   if (k.textContent !== t) k.textContent = t;
@@ -353,6 +355,7 @@ function gatlingAnzeige() {
 aq('.a-gat').addEventListener('click', () => {
   const munition = gatlingMun() === 'normal' ? 'flak' : 'normal';
   const r = zentrale.befehl({ station: 'waffen', art: 'gatlingMunition', munition });
+  gatlingSoll = r && r.ok === false ? null : munition;
   zeigeMeldung(r && r.ok === false ? 'Gatling-Munition abgewiesen: ' + (r.grund ?? '?') : munition === 'normal' ? 'Dual-Gatlings: NORMALE Munition — Aufschlag, Zielfeuer' : 'Dual-Gatlings: FLAK-Munition — Zünder');
   aq('.a-gat').blur(); gatlingAnzeige();
 });
@@ -441,7 +444,7 @@ function frame(jetzt) {
     zeigeMeldung(rt?.anzahl ? 'Route angehalten — Ruder von Hand (Navigator-Posten: ROUTE FOLGEN)' : 'Navigator aus — Ruder und Fahrt von Hand');
   }
   if (!drinnen) {
-    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); abwehrSenden(); gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
+    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); abwehrSenden(); gatlingSoll = null; gelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
     if (e.hilfe) hilfeUmschalten();
     if (e.kamera) zeigeMeldung('Kamera: ' + KAMERA_NAMEN[kamera.naechsterModus()]);
     if ((e.maus.dx || e.maus.dy) && kamera.modus() !== 'frei') { kamera.setzeModus('frei'); zeigeMeldung('Kamera: ' + KAMERA_NAMEN.frei + ' (C = zurück)'); }
