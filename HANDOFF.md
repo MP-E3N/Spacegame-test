@@ -3,9 +3,20 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 38 gepusht**, 2026-12-05).
-> **Runde 39 (2026-12-05, Team):** Holotisch-Rand, Kapitänspult auf Sockel, Gatling-Spur halb, neuer Träger **TR-20 Hochburg**
-> — lokal committet (main), **nicht gepusht**, Nutzer-Urteil offen. Siehe Abschnitt Runde 39.
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 39b gepusht**, 2026-12-05).
+>
+> **Hier stehen geblieben (2026-12-05):** Runde 39 (Team) + 39b (Schnellanpassung) sind committet und gepusht.
+> - R39: Holotisch-Inhalt bleibt auf der Tischfläche · Kapitänspult steht auf Sockel und geht in den Tisch über · Gatling-Spur
+>   halb so lang (12,5 m + schwache Brücke) · neuer 600-m-Träger **TR-20 Hochburg** (Gefecht-Schiffswahl, Werkstatt-Beispiele,
+>   `freiflug.html?form=beispiel:TR-20 Hochburg`).
+> - R39b: Gefechtstest **⚙ REGLER → FLAK-PROFIL** wählt die im Flak-Labor gespeicherten Profile (T1/T2/T3 …).
+> - **Nutzer testet selbst.** Offene Fragen: Hochburg seitlich zu flach (47 m)? Gatling-Spur richtig (Brücke sichtbar)?
+>   Konsole von allen Seiten ohne Lücke (nur rechnerisch geprüft)? FPS mit Hochburg (332 Draw-Calls)? Welches Flak-Profil passt?
+> - **Nächste Kandidaten:** Kollisionskugeln (`kugeln.js`) decken die Mittellinie großer Formschiffe nur ~77 % · Testhilfe
+>   `bruecke.test.setzeKamera` · Gatlings verstummen nach ~60 s (seit R36) · Raketen auf dem Holotisch · Wackler
+>   `route.mjs` Zeitgrenze „Zickzack“ · Freiflug-Menü ohne Schiffswahl für Beispielschiffe (nur per Adresse).
+> - Schnellrunden: Nutzer sagt ausdrücklich „kein Kickoff, nur schnelle Anpassung“ → ohne Team-Meetings bauen, trotzdem im
+>   Browser prüfen und HANDOFF nachtragen.
 > **R38b (gleicher Tag):** Sperrfeuer bekämpft Raketen ab 1,8 km gezielt (1 Turm, 120 m Streuung), Raketen-hp 40 — gepusht (d231741), siehe Abschnitt R38b.
 > **Runde 38 (2026-12-05, Schnellrunde OHNE Kickoff auf Nutzerwunsch):** PDC + Blase entfernt, Flak schießt auf
 > Raketen (große Explosion), Zielpriorität AUTO/JÄGER/RAKETE, Sperrfeuer ohne Gegner behoben, Flak-Reichweite live auf allen
@@ -19,9 +30,9 @@
   gespeichert) + „Standard (T1 eingebaut)“. Übernimmt `streu` → `flakBefehl.streu` (Turm-KI), `waffe` → `flakBefehl.waffe` +
   `flak.einstellen` (je Schritt nachgezogen, sonst setzt Neustart die Deckel zurück), `grafik` → `grafik.regler` (geklemmt),
   `spurImmer`. Reichweite und v0 bleiben (Zentrale bzw. Turm-Munition). Wahl gemerkt (`schwarmfront.flakProfil`).
-  Browser: Liste T1/T2/T3, T3 gewählt → Streuung/Optik übernommen, nach Neuladen wieder T3 ✔. Lokal committet, nicht gepusht.
+  Browser: Liste T1/T2/T3, T3 gewählt → Streuung/Optik übernommen, nach Neuladen wieder T3 ✔. Committet + gepusht.
 
-## Runde 39 (2026-12-05, Team) — Nutzerliste 4 Punkte (lokal committet, nicht gepusht)
+## Runde 39 (2026-12-05, Team) — Nutzerliste 4 Punkte (committet + gepusht)
 Protokoll `.claude/team/protokolle/2026-12-05-runde39.md` (E-R39-1 … 5, Messungen, Retro). Nutzer-Antworten vorab:
 Holotisch „beides“ (setzen nur auf dem Tisch + abschneiden) · Gatling halb so lang, beide Munitionen · Träger in Werkstatt,
 Freiflug, Gefecht · mit Türmen + Hangars (ohne Jäger).
@@ -40,7 +51,7 @@ Freiflug, Gefecht · mit Türmen + Hangars (ohne Jäger).
 - **Offen / Nutzer fragen:** Seitenansicht flach (47 m hoch)? Gatling-Spur jetzt richtig (Brücke sichtbar)? Konsole von allen
   Seiten ok? FPS mit Hochburg (332 Draw-Calls)? **Kann:** Kollisionskugeln (`kugeln.js`) decken die Mittellinie der
   Hochburg nur zu 77 % (Silberlanze ähnlich) — Fix ändert Silberlanze-Werte. Testhilfe `bruecke.test.setzeKamera` fehlt.
-  `route.mjs` Zeitgrenze „Zickzack“ wackelt (3,02–3,12 ms). Push gewünscht?
+  `route.mjs` Zeitgrenze „Zickzack“ wackelt (3,02–3,12 ms).
 
 ## Runde 38b (2026-12-05, Nachtrag ohne Kickoff) — Sperrfeuer gegen Raketen (committet + gepusht)
 - **Befund (Nutzerfrage „Raketen nehmen erst Schaden unter dem Mindestabstand“):** gemessen im Sperrfeuer 95 % des
