@@ -21,8 +21,9 @@ const KOERPER = { laenge: 9, r: 0.35, spitze: 2 };
 // Glühen am Heck: Weltradius 2,2 m, mindestens 3 px Bildschirmradius (Messung R37: ≥ 3 px in 5 km), Kern weiß, Saum grün
 const GLUEH = { groesse: 2.2, minPx: 3, kern: [3.2, 3.4, 3.2], rand: [0.35, 1.0, 0.3], flackern: 0.12 };
 // Rauch: alle `abstand` m Flugweg ein Puff, der stehen bleibt, wächst (r0 → rMax) und in `leben` s verblasst.
-// WARUM 2048 / 20 m / 3 s: Salve 24 × 450 m/s / 20 m = 540 Puffs/s × 3 s ≈ 1620 lebende < 2048 → nichts überschrieben.
-const RAUCH = { max: 2048, abstand: 20, leben: 3.0, r0: 1.2, rMax: 7, deckkraft: 0.5, glut: 0.5, glutDauer: 0.2 };
+// WARUM 2048 / 10 m / 1,6 s: Salve 24 × 450 m/s / 10 m = 1080 Puffs/s × 1,6 s ≈ 1730 lebende < 2048 → nichts überschrieben.
+// R37 Bildprüfung PL: 20 m Abstand bei r0 1,2 las sich als Perlenkette — 10 m mit r0 6 (weicher Rand!) überlappen zu einer Fahne (~720 m lang)
+const RAUCH = { max: 2048, abstand: 10, leben: 1.6, r0: 6, rMax: 12, deckkraft: 0.3, glut: 0.5, glutDauer: 0.2 };
 
 /** Raketenkörper: Zylinder + Spitze + 4 Flossen, Achse +Z (Spitze vorne), Ursprung = Heck. */
 function koerperGeometrie() {

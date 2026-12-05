@@ -41,7 +41,7 @@ const GLEITEN = 0.45;            // s zum Pult und zurück
 const KOPF = { nick: 1.35, zurueck: 6 }; // Umsehen am Posten: Nick-Grenze (rad) und Rückkehr (1/s)
 // R37 (Nutzer: „an einer Konsole per A/D den Charakter vor den Bildschirmen positionieren — bei drei Bildschirmen hat man
 // nicht alle im Fokus“): seitlich vor dem Pult gehen; Tempo m/s, Anlauf/Auslauf 1/s, Grenze = Anteil der halben Pultbreite
-const SEIT_GANG = { tempo: 0.9, anlauf: 6, auslauf: 8, anteil: 0.7, max: 1.2 }; // anteil 0.85 schob den Außenschirm schon über die Bildmitte (R37-Bild)
+const SEIT_GANG = { tempo: 0.9, anlauf: 6, auslauf: 8, anteil: 0.6, max: 1.0 }; // 0.85 schob den Außenschirm über die Bildmitte, 0.7 zeigte am A-Ende halb Wand (R37-Bilder)
 const RUHIG_AB = 0.006; // R35: Restversatz (rad) nach dem Umsehen, ab dem die Tafel wieder SCHARF gesetzt wird
 const umPi = (w) => w - Math.round(w / (2 * Math.PI)) * 2 * Math.PI; // Winkel nach (−π, π] — Rückkehr auf dem kurzen Weg
 // R31 (Nutzer: „Interaktion von E auf F setzen — Fehler, wenn man vom Pilotensitz weg möchte, weil man da mit E lenkt“):
