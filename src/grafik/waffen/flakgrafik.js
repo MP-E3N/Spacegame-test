@@ -54,6 +54,10 @@ const GATLING = { blitzM: 1.4, blitzS: 0.03, rauchJeder: 10, drehzahl: 6 * Math.
 const SCHWER = { blitzM: 6, blitzS: 0.09, rauchM: 6, rauchS: 0.8, rauchDeckkraft: 0.35, rueck: 1.4, rueckZeit: 0.45 };
 const PANZER_SPUR = { laenge: 9, hell: 10 };
 const EINSCHLAG = { kern: 9, kernS: 0.22, kraft: 1.3, funken: 5, funkenM: 2.2, funkenS: 0.35, funkenV: 70 };
+// R37 Vollgeschoss (Gatling NORMAL, Ereignis einschlaege sorte 6): nur jeder `jeder`-te Treffer sprüht (Zähler, kein
+// Zufall) — kleiner Kern + 2 Funken, kein Rauch. WARUM ausgedünnt: im Dauerfeuer bis ~150 Treffer/s (Messung R37); jeder
+// mit Funken füllte den Glüh-Vorrat. Schuss/Spur der Sorte 6 wie die Gatling (2/3).
+const WUCHT = { jeder: 4, kern: 3.5, kernS: 0.1, kraft: 1.1, funken: 2, funkenM: 1.2, funkenS: 0.25, funkenV: 50 };
 // Zusatz-Explosionen je Detonation (R9, Nutzer: „3 weitere Explosionseffekte, nur visuell, für mehr Fülle“; R10: 4, weiter,
 // länger — „das Areal um ein Ziel viel weiter gestreut mit Flak-Wolken gesättigt“). Nur Grafik-Zufall (rnd), die Sim merkt
 // nichts — diese Wolken tragen KEINEN Schaden (Absicht, Entscheidung R10/3). Verzögerung über negatives Alter.
@@ -171,6 +175,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     dauer: new Float32Array(MAX_RAUCH).fill(1), r0: new Float32Array(MAX_RAUCH), rMax: new Float32Array(MAX_RAUCH),
     saat: new Float32Array(MAX_RAUCH), glut: new Float32Array(MAX_RAUCH), deckkraft: new Float32Array(MAX_RAUCH), zeiger: 0 };
   const mRauchZaehler = new Uint8Array(NT); // je Turm: nur jeder MRAUCH_JEDER-te Schuss raucht
+  let wuchtZaehler = 0; // R37: nur jeder WUCHT.jeder-te Vollgeschoss-Treffer sprüht
   // ueberschrieben: Effekte, die der volle Ring ersetzt hat, obwohl sie noch lebten/warteten (soll 0 bleiben)
   const zaehler = { spuren: 0, gluehen: 0, wolken: 0, ueberschrieben: 0, fuellVerworfen: 0, fuellGesetzt: 0, belegt: 0 }; // belegt: lebende + wartende Wolken (letztes Bild)
 
@@ -211,7 +216,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       // Mündung des vorigen Rahmens beginnend und mit dem Schiff treibend bleibt der Blitz am Rohr (Prüfstand: vorPos = pos, vel 0).
       const p = s.vorPos ?? s.pos, v = s.vel, vx = v ? v.x : 0, vy = v ? v.y : 0, vz = v ? v.z : 0, k = s.turmIndex ?? s.turmId;
       const so = s.sorte ?? 0;
-      if (so === 2 || so === 3) { // Gatling (R23)
+      if (so === 2 || so === 3 || so === 6) { // Gatling (R23; 6 = Vollgeschoss R37)
         neuesGluehen(p.x + s.richtung.x * 1.2, p.y + s.richtung.y * 1.2, p.z + s.richtung.z * 1.2, GATLING.blitzM, GATLING.blitzS, 1, 0, 0, vx, vy, vz);
         if (k < NT && ++mRauchZaehler[k] >= GATLING.rauchJeder) {
           mRauchZaehler[k] = 0;
@@ -240,6 +245,17 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     // Panzergranaten-Einschläge (R23, Ereignis einschlaege): Funkenkern (ohne Kern-Budget) + Funken zurück + Rauchpuff
     if (e.einschlaege) for (const ei of e.einschlaege) {
       const q = ei.pos, r = ei.richtung;
+      if (ei.sorte === 6) { // R37 Vollgeschoss: ausgedünnt, klein, ohne Rauch
+        if (++wuchtZaehler < WUCHT.jeder) continue;
+        wuchtZaehler = 0;
+        neuesGluehen(q.x, q.y, q.z, WUCHT.kern, WUCHT.kernS, WUCHT.kraft, 2);
+        for (let f = 0; f < WUCHT.funken; f++) {
+          const V = WUCHT.funkenV;
+          neuesGluehen(q.x, q.y, q.z, WUCHT.funkenM, WUCHT.funkenS * (0.6 + 0.6 * rnd()), 1, 0, 0,
+            (-r.x + rnd() - 0.5) * V, (-r.y + rnd() - 0.5) * V, (-r.z + rnd() - 0.5) * V);
+        }
+        continue;
+      }
       neuesGluehen(q.x, q.y, q.z, EINSCHLAG.kern, EINSCHLAG.kernS, EINSCHLAG.kraft, 2);
       for (let f = 0; f < EINSCHLAG.funken; f++) {
         const V = EINSCHLAG.funkenV;
@@ -415,7 +431,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       // R23: Gatling-Granaten ohne Leuchtspur-Befehl nur jede 3. als Dauerspur (Vorrat 640 bei ~1000 Granaten im Flug)
       // Echte Leuchtspur der Gatling (KI im Nahbereich: alle Türme) jede 2. — WARUM: sonst 563 von 640 Spuren belegt
       // (Messung R23 nach KI-Merge); auch echte Gatlings tragen Leuchtspur nur in jeder n-ten Patrone.
-      if (!panzer && (so === 2 || so === 3) && i % (echt ? 2 : GATLING.spurJeder) !== 0) continue;
+      if (!panzer && (so === 2 || so === 3 || so === 6) && i % (echt ? 2 : GATLING.spurJeder) !== 0) continue;
       const j = i * 3;
       const vx = gs.vel[j] - sx, vy = gs.vel[j + 1] - sy, vz = gs.vel[j + 2] - sz, v = Math.hypot(vx, vy, vz) || 1;
       const strecke = (gs.alter[i] + alpha) * v * SIM_DT;

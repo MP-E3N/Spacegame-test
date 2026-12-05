@@ -5,7 +5,7 @@
 //          zaehler, abschuesse, schritt(dt, steuerBefehl, flakBefehl) → { kollision, treffer }, zuruecksetzen(), pruefsumme(),
 //          typ, istForm, stumm [{ index, id }], schussfeld [0..1 je Lafette], abstaende (Form) | null, hoehenfeld | null,
 //          ueberzaehlig (Türme über 255, nicht bewaffnet), befehl(b) → { ok, grund?, anzahl? } (R28),
-//          raketen, nahabwehr (R36, siehe unten) } — R36: startwerte?: { raketen, nahabwehr } (Messläufe mit anderen
+//          raketen, nahabwehr (R36, siehe unten) } — R36/R37: startwerte?: { raketen, nahabwehr, angreifer, flak } (Messläufe mit anderen
 //          Zufallsfolgen; fehlt = START) · formAbstaende(daten)
 //          · GEFECHT_FORM · GEFECHT_BEFEHL
 // BEFEHLE (R28, Schnittstelle I — Konsole im Gefechtstest): befehl() prüft sofort und stellt in eine Warteschlange (fester
@@ -25,6 +25,8 @@
 //   R34 (E-R34-1/2): vor der KI flak.setzeReichweite(fbZ.reichweite) (Zentrale waffen.reichweite bzw. flakBefehl.reichweite);
 //   fbZ.manuell = Hand-Turm der Zentrale (flakBefehl.manuell geht vor). Nach der KI schreibt src/sim/waffen/hand.js den
 //   Befehl des Hand-Turms, DANACH sperrt tuermeAus (Schaden/Besatzung) — feuerFrei/Wrack gelten auch für die Hand.
+//   R37: vor der KI flak.setzeGatlingMunition(flakBefehl.gatlingMunition ?? Zentrale waffen.gatling); bei 'normal'
+//   fbZ.modus = 'zielfeuer'. Die Seite schaltet über { station: 'waffen', art: 'gatlingMunition', munition }.
 // REGEL: kein DOM, kein Math.random (jedes Modul hat einen Startwert), fester Schritt. Eigene Flak schadet dem eigenen
 //        Schiff nicht (Entscheidung 5). Killzone am Schiff 900/1000 m (Entscheidung 6).
 // FORM-SCHIFF (R21, Nutzer: „ich kann gespeicherte Formen nicht im Gefecht testen“):
@@ -157,8 +159,9 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     startwert: START.ki, lafetten, mitte: { x: 0, y: 0, z: 0 },
     killzone: { ...TURMKI.killzone, ein: 900, aus: 1000 }, erreichbar: flak.erreichbar,
   });
-  angreifer = istForm ? erstelleAngreifer({ startwert: START.angreifer, abstand: abstaende.angreifer })
-    : erstelleAngreifer({ startwert: START.angreifer });
+  const saatA = startwerte?.angreifer ?? START.angreifer; // R37: Messläufe über mehrere Wellen-Folgen
+  angreifer = istForm ? erstelleAngreifer({ startwert: saatA, abstand: abstaende.angreifer })
+    : erstelleAngreifer({ startwert: saatA });
   const schussfeld = schussfelder(flak, lafetten);
   // R36: Raketen + Abwehrblase (eigene Zufallsströme; ohne Salve / Blase aus wirkungslos)
   const raketen = erstelleRaketen({ startwert: startwerte?.raketen ?? START.raketen });
@@ -327,7 +330,12 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     const wa = zentrale.zustand.waffen;
     // WARUM „?? Zentrale“: ein ausdrücklicher Seiten-/Testbefehl (modus im flakBefehl) gilt weiter (Tests, Labor-Weg);
     // die Gefecht-Seite lässt modus weg und schaltet über die Zentrale (Tasten 1/2/Leertaste = Waffen-Posten).
-    fbZ.feuerFrei = (flakBefehl.feuerFrei ?? true) && wz.feuerFrei; fbZ.modus = flakBefehl.modus ?? wa.modus;
+    // R37: Gatling-Munition (Seiten-/Testbefehl gatlingMunition vor der Zentrale). NORMAL = Vollgeschoss ohne Zünder →
+    // die KI zielt im Zielfeuer (Vorhalt mit v0, keine Streukugel). WARUM erzwungen: Sperrfeuer legt Granaten in einen
+    // Raum — ein Vollgeschoss ohne Zünder träfe dort nichts. Bei FLAK bleibt alles wie R36.
+    const gm = flakBefehl.gatlingMunition ?? wa.gatling;
+    flak.setzeGatlingMunition(gm);
+    fbZ.feuerFrei = (flakBefehl.feuerFrei ?? true) && wz.feuerFrei; fbZ.modus = gm === 'normal' ? 'zielfeuer' : flakBefehl.modus ?? wa.modus;
     fbZ.hauptMunition = flakBefehl.hauptMunition ?? wa.munition; fbZ.zielVorgabe = flakBefehl.zielVorgabe ?? wa.zielVorgabe;
     fbZ.zuweisung = flakBefehl.zuweisung ?? (wa.zugewiesen > 0 ? wa.zuweisung : undefined); // R31
     // R34 (E-R34-1/2): Hand-Turm schweigt in der KI (befehl.manuell, R23-Weg), Reichweite aus EINER Quelle für Flak + KI.
@@ -381,6 +389,9 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     const r = raketen.pruefsumme(), n = nahabwehr.pruefsumme();
     if (r !== 0) s += r;
     if (n !== 0) s += n;
+    // R37: Gatling-Munition — nur NORMAL oder laufender Wechsel zählt (bei FLAK Glied 0 → bitgleich zu R36)
+    if (flak.gatlingWahl !== 'flak') s += 31;
+    for (const t of flak.tuerme) if (t.gMunition !== 'flak' || t.gWechselRest > 0) s += (t.gMunition === 'normal' ? 0.37 : 0) + t.gWechselRest * 0.013;
     return s;
   }
 

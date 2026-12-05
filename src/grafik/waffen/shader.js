@@ -1,11 +1,15 @@
 // ZWECK: Shader der Flak-Effekte (Leuchtspur, Glühen = Mündungsblitz + Detonationskern, Rauchwolke mit Fake-Licht).
-// LIEFERT: spurMaterial(), gluehMaterial(), rauchMaterial() → THREE.ShaderMaterial (gemeinsame Uniform uPixel)
+// LIEFERT: spurMaterial(), gluehMaterial({ minPx?, rand? }), rauchMaterial() → THREE.ShaderMaterial (gemeinsame Uniform uPixel,
+//          R37: gemeinsame Uniform uSonne aller Rauch-Materialien — die Flak-Grafik setzt beide je Bild)
 // REGEL: Alle Effekte sind Billboards auf InstancedBufferGeometry (ein Draw-Call je Art), Welt-Koordinaten in den
 //        Attributen, Mesh im Ursprung. HDR gedeckelt (min 30), pow nur mit max(basis, 0). Kein Licht in der Szene nötig.
 import * as THREE from 'three';
 
 /** Weltmeter je Bildschirmpixel in 1 m Entfernung (vom Grafikmodul jedes Bild gesetzt). */
 export const uPixel = { value: 0.001 };
+/** R37: Sonnenrichtung im Kamera-Raum, geteilt von allen rauchMaterial() (Flak-Grafik setzt sie je Bild). WARUM geteilt:
+ *  die Raketen-Grafik hat keine Kamera — ihr Rauch soll trotzdem gleich beleuchtet sein wie der Flak-Rauch. */
+export const uSonne = { value: new THREE.Vector3(0, 0, 1) };
 
 const additiv = { side: THREE.DoubleSide, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending };
 
@@ -44,7 +48,35 @@ export function spurMaterial({ breite = 0.35, farbeRand = [1.0, 0.42, 0.10], far
 }
 
 // ---------- Glühen: runder additiver Fleck (Blitz, Kern) ----------
-export function gluehMaterial() {
+/** R37 Optionen (ohne = Shader wie bis R36): minPx = Mindest-Bildschirmradius in px (WARUM: ein Raketen-Antrieb muss auch in
+ *  5 km als Punkt sichtbar bleiben — ohne Mindestgröße fiele er unter 1 px und flimmerte weg). rand = [r, g, b] Randfarbe:
+ *  Kern aFarbe (weiß), Saum in rand (grün = Feind). */
+export function gluehMaterial({ minPx = 0, rand = null } = {}) {
+  const mit = minPx > 0 || rand;
+  if (mit) return new THREE.ShaderMaterial({
+    ...additiv,
+    uniforms: { uPixel, uMinPx: { value: minPx }, uRand: { value: new THREE.Vector3(...(rand ?? [0, 0, 0])) } },
+    vertexShader: /* glsl */`
+      attribute vec3 aPos; attribute float aGroesse; attribute vec3 aFarbe;
+      uniform float uPixel; uniform float uMinPx;
+      varying vec2 vUv; varying vec3 vFarbe;
+      void main() {
+        vec4 mv = viewMatrix * vec4(aPos, 1.0);
+        float d = max(-mv.z, 0.0);
+        float r = max(min(aGroesse, 300.0 * uPixel * d), uMinPx * uPixel * d); // Mindest- und Höchstgröße in px
+        mv.xy += position.xy * r;
+        vUv = position.xy; vFarbe = aFarbe;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uRand;
+      varying vec2 vUv; varying vec3 vFarbe;
+      void main() {
+        float f = max(1.0 - length(vUv), 0.0);
+        vec3 c = vFarbe * f * f * f * 1.6 + uRand * f * (1.0 - f) * 2.5; // weißer Kern, farbiger Saum
+        gl_FragColor = vec4(min(c, vec3(30.0)), 1.0);
+      }`,
+  });
   return new THREE.ShaderMaterial({
     ...additiv,
     uniforms: { uPixel },
@@ -77,7 +109,7 @@ export function rauchMaterial() {
     // vormultipliertes Alpha: Farbe·a + Ziel·(1 − a)
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, premultipliedAlpha: true,
-    uniforms: { uPixel, uSonne: { value: new THREE.Vector3(0, 0, 1) } },
+    uniforms: { uPixel, uSonne },
     vertexShader: /* glsl */`
       attribute vec3 aPos; attribute float aRadius; attribute float aAlpha; attribute float aGlut; attribute float aSaat;
       uniform float uPixel;

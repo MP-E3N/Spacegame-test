@@ -15,6 +15,8 @@
 //             route { folgen: bool } (R24) — true = Kapitäns-Route fliegen, false = Ruder von Hand (Fahrtvorgabe bleibt).
 //             kurs bleibt im Schema (Tests/Kompatibilität); die Oberfläche sendet ihn ab R24 nicht mehr.
 //   waffen    feuer { frei: bool } · modus { modus: 'sperrfeuer'|'zielfeuer' } · munition { munition: 'auto'|'flak'|'panzer' }
+//             gatlingMunition { munition: 'flak'|'normal' } (R37) — Gatling-Munition: Flak (Zeitzünder, Streukugel) oder
+//               Vollgeschoss (Treffer nur bei Kontakt; die Gatlings zielen dann im Zielfeuer). Wechsel 0,5 s ohne Feuer.
 //             zielVorgabe { zielId: ganze Zahl > 0 | null }
 //             zuweisung { tuerme: [Turm-Index 0..TURM_MAX−1] (1..ZUWEISUNG_MAX), zielId: ganze Zahl > 0 | null } (R31, Nutzer:
 //               „der Waffentechniker soll Geschütze auswählen und Ziele auf seinem Radar anklicken“) — diese Türme richten
@@ -138,6 +140,7 @@ export const BEFEHLE = {
     feuer: { frei: (f) => typeof f === 'boolean' },
     modus: { modus: (m) => m === 'sperrfeuer' || m === 'zielfeuer' },
     munition: { munition: (m) => m === 'auto' || m === 'flak' || m === 'panzer' },
+    gatlingMunition: { munition: (m) => m === 'flak' || m === 'normal' }, // R37
     zielVorgabe: { zielId: (z) => z === null || (ganz(z) && z > 0) },
     zuweisung: { tuerme: turmListe, zielId: (z) => z === null || (ganz(z) && z > 0) },
     hand: { turm: (t) => t === null || (ganz(t) && t >= 0 && t < TURM_MAX) },

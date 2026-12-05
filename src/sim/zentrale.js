@@ -20,7 +20,8 @@
 //     1 Batterie beschädigt, 2 keine Energie/Besatzung] · reparatur (HP/s an den Rumpf) · sensorReichweite (m, Bugschaden)
 //   zustand = { takt, alarm, energie {antrieb, waffen, reparatur}, waffen {frei, modus, munition, zielVorgabe, zuweisung,
 //              zugewiesen, hand (R34) { turm (−1 = keiner), rx, ry, rz (Welt-Einheitsvektor; 0,0,0 = noch nicht gerichtet),
-//              feuer, zuender (m), still (Schritte seit dem letzten richten, gedeckelt) }, reichweite (R34, m)},
+//              feuer, zuender (m), still (Schritte seit dem letzten richten, gedeckelt) }, reichweite (R34, m),
+//              gatling (R37: 'flak' | 'normal' — Gatling-Munition, eigenes Feld neben munition der Hauptbatterie)},
 //              navigator {kursAktiv, peilung, hoehe, rolle (R29), fahrtAktiv, stufe}, bereiche [{ id, name, punkte, max, zustand 0..1,
 //              rumpfSchaden, treffer }], trupps [{ nr, bereich, weg, arbeit ('frei'|'unterwegs'|'repariert'|'bereit') }],
 //              route (R24, src/sim/route.js: { anzahl, punkte, ziel, folgt, phase, restWeg, restZeit, drossel, … }),
@@ -136,7 +137,9 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     waffen: { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zuweisung: new Int32Array(TURM_MAX).fill(-1), zugewiesen: 0,
       // R34 (E-R34-1/2): Handsteuerung (fest, Befehle werden hineinkopiert) und Flak-Reichweite
       hand: { turm: -1, rx: 0, ry: 0, rz: 0, feuer: false, zuender: ZUENDER_HAND.standard, still: 0 },
-      reichweite: FLAK_REICHWEITE.standard },
+      reichweite: FLAK_REICHWEITE.standard,
+      // R37: Gatling-Munition. WARUM nicht in munition: MUN_CODE (Prüfsumme) und die Hauptbatterie kennen kein 'normal'
+      gatling: 'flak' },
     navigator: { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 },
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
@@ -178,6 +181,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     Object.assign(zustand.waffen, { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zugewiesen: 0 });
     zustand.waffen.zuweisung.fill(-1);
     handAus(); zustand.waffen.reichweite = FLAK_REICHWEITE.standard; // R34
+    zustand.waffen.gatling = 'flak'; // R37
     Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 });
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
@@ -271,6 +275,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       case 'waffen.feuer': W.frei = b.frei; break;
       case 'waffen.modus': W.modus = b.modus; break;
       case 'waffen.munition': W.munition = b.munition; break;
+      case 'waffen.gatlingMunition': W.gatling = b.munition; break; // R37
       case 'waffen.zielVorgabe': W.zielVorgabe = b.zielId; break;
       case 'waffen.zuweisung': {
         for (const t of b.tuerme) W.zuweisung[t] = b.zielId ?? -1;
@@ -528,6 +533,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     const H = W.hand;
     if (H.turm >= 0) s += (H.turm + 1) * 0.23 + H.rx * 0.29 + H.ry * 0.31 + H.rz * 0.37 + (H.feuer ? 0.41 : 0) + H.zuender * 0.0043 + H.still * 0.047;
     if (W.reichweite !== FLAK_REICHWEITE.standard) s += (W.reichweite - FLAK_REICHWEITE.standard) * 0.0031;
+    if (W.gatling === 'normal') s += 0.71; // R37 — bei 'flak' Glied 0 (bitgleich zu R36)
     s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31 + N.rolle * 37;
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });
