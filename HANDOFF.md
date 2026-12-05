@@ -4,6 +4,8 @@
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 38 gepusht**, 2026-12-05).
+> **Runde 39 (2026-12-05, Team):** Holotisch-Rand, Kapitänspult auf Sockel, Gatling-Spur halb, neuer Träger **TR-20 Hochburg**
+> — lokal committet (main), **nicht gepusht**, Nutzer-Urteil offen. Siehe Abschnitt Runde 39.
 > **R38b (gleicher Tag):** Sperrfeuer bekämpft Raketen ab 1,8 km gezielt (1 Turm, 120 m Streuung), Raketen-hp 40 — gepusht (d231741), siehe Abschnitt R38b.
 > **Runde 38 (2026-12-05, Schnellrunde OHNE Kickoff auf Nutzerwunsch):** PDC + Blase entfernt, Flak schießt auf
 > Raketen (große Explosion), Zielpriorität AUTO/JÄGER/RAKETE, Sperrfeuer ohne Gegner behoben, Flak-Reichweite live auf allen
@@ -11,6 +13,27 @@
 > verstummen nach ~60 s (R36/R37); Raketen auf dem Holotisch; Nutzerfragen am Ende des R38-Abschnitts. Nicht im Repo (bewusst):
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
+
+## Runde 39 (2026-12-05, Team) — Nutzerliste 4 Punkte (lokal committet, nicht gepusht)
+Protokoll `.claude/team/protokolle/2026-12-05-runde39.md` (E-R39-1 … 5, Messungen, Retro). Nutzer-Antworten vorab:
+Holotisch „beides“ (setzen nur auf dem Tisch + abschneiden) · Gatling halb so lang, beide Munitionen · Träger in Werkstatt,
+Freiflug, Gefecht · mit Türmen + Hangars (ohne Jäger).
+- **P1 Holotisch (PL, `lagetisch.js`):** Klick zwischen Rand und Gradring-Außenkante (1,16 · R) → Wegpunkt am Rand
+  (`aufTisch`, `WP_RAND`), weiter außen nichts. Wegpunkte jenseits des Rands (Bereich verkleinert, Schiff weiter) werden nicht
+  gezeichnet, ihr Schenkel endet am Rand. Bahn-Band, Ausrichtungspfeile, Fahrtstrich enden am Rand. Browser: ✔ bei 0,9 km.
+- **P2 Kapitänspult (Setbauer, `bausteine.js`):** Sockel + Steg zum Tischkörper + Fußplatte; Durchblick 0/7044, Boden
+  0 von 11 Augen, Ring-Verdeckung weiter 0, Draw-Calls gleich. **Nur rechnerisch geprüft**, nicht im echten Bild.
+- **P3 Gatling-Spur (Waffentechniker, `flakgrafik.js`, `shader.js`):** Sorte 2/3/6 heller Teil 12,5 m (war 25), plus
+  schwache Brücke (12 %) bis zum Kopf des vorigen Bildes gegen Perlenkette (60 FPS: 18 m, ab ~88 FPS keine).
+  Zu lang → `GATLING_SPUR.bruecke` senken. Hauptbatterie/Panzer/Labor unverändert (Hash).
+- **P4 TR-20 Hochburg (Schiffbauer, `beispiele.js`, `tests/traeger.mjs`):** 600 m Träger (Typ nach Referenz, eigener
+  Entwurf): Hammer-Bugkopf mit Zinnen, zwei Flugdeck-Ausleger mit durchgehendem Tunnel + Warnrahmen, Heckblock 3 × 4 Düsen
+  + 2 Gondeln. 38 Türme (4 HB, 14 Gatling, 20 PDC), alle feuern. Wählbar: Gefecht-Schiffswahl,
+  `freiflug.html?form=beispiel:TR-20 Hochburg`, Werkstatt-Beispiele. Browser: Freiflug + Gefecht ✔ (Werkstatt nicht geöffnet).
+- **Offen / Nutzer fragen:** Seitenansicht flach (47 m hoch)? Gatling-Spur jetzt richtig (Brücke sichtbar)? Konsole von allen
+  Seiten ok? FPS mit Hochburg (332 Draw-Calls)? **Kann:** Kollisionskugeln (`kugeln.js`) decken die Mittellinie der
+  Hochburg nur zu 77 % (Silberlanze ähnlich) — Fix ändert Silberlanze-Werte. Testhilfe `bruecke.test.setzeKamera` fehlt.
+  `route.mjs` Zeitgrenze „Zickzack“ wackelt (3,02–3,12 ms). Push gewünscht?
 
 ## Runde 38b (2026-12-05, Nachtrag ohne Kickoff) — Sperrfeuer gegen Raketen (committet + gepusht)
 - **Befund (Nutzerfrage „Raketen nehmen erst Schaden unter dem Mindestabstand“):** gemessen im Sperrfeuer 95 % des

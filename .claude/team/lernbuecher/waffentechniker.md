@@ -81,3 +81,10 @@
   trifft 30–45 % → Schaden sehr klein (0,25). Viele Geschosse × viele Ziele: Hash-Raster aktiver Ziele (Rand = r + Zielschritt + Geschoss-
   schritt), Schalter „raster aus“ als Gegenprobe. Wahl, die KI/Hand nicht überschreiben dürfen, als eigener Zustand der Waffe, nicht in
   befehle[i]. Wer eine Schnittstelle umdeutet (Kapsel → Rumpfabstand), meldet das den Lesern (actionkamera) früh.
+- 2026-12-05 Runde 39 — Beobachtung: Nutzer will die Gatling-Spur halb so lang (25 → 12,5 m), R8 warnte vor der Perlenkette.
+  Ursache: die Lücke entsteht zwischen zwei Bildern — 1100 m/s relativ = 18,3 m Kopf-Weg je Bild bei 60 FPS; die Spur ist
+  schon interpoliert. Änderung: heller Teil 12,5 m + schwache Brücke (12 % = Helligkeit der alten Spur an derselben Stelle)
+  bis zum Kopf des vorigen Bildes (v · Bild-dt, ≤ 25 m), Shader-Variante mit aAnteil (1 = altes Profil). Messung: hell
+  12,50 m (0,50×), 0 Lücken (Gegenprobe ohne Brücke 3848–13962), Labor/Großgranate/Panzer-Hash gleich. Lehre: „sichtbare
+  Länge“ und „Bild-zu-Bild-Verbindung“ trennen — die Verbindung darf schwach sein, nur lückenlos. Git-Bash-sed -i entfernt
+  CRLF → Ersetzungen per node-Skript.

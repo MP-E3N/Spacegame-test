@@ -75,3 +75,10 @@
   Feder, Führungslinie), Schildlage aus 7 Kandidaten. Messung: ≥ 42 px Abstand bei 19 px Fangradius, 0 Fehltreffer (170/220),
   0,02 ms je Bild. Lehre: bei Bedienflächen zuerst Klickbarkeit (Abstand ≥ 2 × Fangradius), dann Maßstab; Farbtabellen gegen
   belegte Bedeutungen (rot = Schaden, grün = frei) prüfen.
+- 2026-12-05 Runde 39 (TR-20 Hochburg, 600 m) — Beobachtung: verschweißte Hülle mit 2194 offenen Kanten; danach noch 11 im
+  ersten Versuch (die Grafik verschweißt mit pruefen:false, zeigt also NUR Versuch 0). Ursache: 270 m lange, schmale
+  Loft-Dreiecke; Kühlrippe genau auf einer Fasenkante; Tunnel-Ende deckungsgleich mit dem Warnrahmen-Ende. Änderung: LANG()
+  setzt Zwischenspanten (20–30 m, versetzt), Rippen 64/60/56 m, Tunnel endet im Rahmen-Leerraum. Messung: 0 offene Kanten in
+  Versuch 0, 461 ms. normalisiere() schneidet still nach 24 Spanten ab (jetzt im Test gezählt). kugeln.js deckt an
+  Zellgrenzen (x = 0) nur 77 % der Mittellinie. Lehren: Dichtheit des ERSTEN Versuchs messen; lange Körper unterteilen;
+  keine Körperkante auf eine Fasenkante; Spantzahl nach normalisiere() prüfen; Prüfbild per BVH-Strahlen in node (~1 s).

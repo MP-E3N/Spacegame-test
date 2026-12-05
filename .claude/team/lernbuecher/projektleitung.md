@@ -157,3 +157,7 @@
   außerhalb des Bildes; erst mit eigener Kamera (kamera.update stillgelegt, Blick quer auf die Salve) war klar: Glut ok, Rauch als
   Perlenkette. Lehre: Bildaufträge mit „Objekt in Bildmitte bringen“ (Projektion prüfen, Kamera festsetzen) statt „Kamera X, Bild Y“;
   Rauch aus Einzelpuffs braucht Durchmesser ≥ Abstand (weicher Rand!), sonst Perlen.
+- 2026-12-05 Runde 39 — Nutzerliste mit [eckigen Fragen] → vor dem Kickoff per Rückfrage geklärt (4 + 1 Nachfrage zur
+  Gatling-Munition), danach drei Worktrees parallel ohne Rückfrage, 3 Experten-Aufrufe. Holotisch selbst gebaut (eigene
+  Datei). Im verdeckten Pane sind `bruecke.test.pos`/`kopf` nur Kopien — Brücken-Kamera nicht frei setzbar; Testhilfe
+  setzeKamera fehlt. `spiel.bilder(n)` treibt das Gefecht im verdeckten Pane voran.

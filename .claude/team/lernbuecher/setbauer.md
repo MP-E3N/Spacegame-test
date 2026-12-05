@@ -54,3 +54,10 @@
   kapitaenRing.vorbeugen, Pult-Vorderkante 1,87; Test mit Ersatz-Ringscheibe (Canvas fehlt in Node). Messung: Kante 1,870,
   Ring-Treffer 0/0/0 (alt 159/108/156), Zahlen 0/24 verdeckt, DC 40/44. Lehre: bei Abstandsregeln ALLE Testregeln und die Ecken
   eines Rechtecks gegen einen Kreis rechnen; Augpunkte, die an einer verschobenen Größe hängen, entkoppeln.
+- 2026-12-05 Runde 39 (Kapitänspult Sockel + Steg) — Beobachtung: seit R36 schwebte das Pult (y 0,86–1,16) frei vor dem
+  Tisch; seitlich 6770/7044 Strahlen frei durch, Boden unter dem Pult vom Stand 361/760, gebeugt 31/760 sichtbar. Ursache: beim
+  Nach-außen-Rücken nur die Oberseite (Ring-Verdeckung) gemessen, nicht den Unterbau. Änderung: EIN Profilkörper (Sockel mit
+  Fußnische + Steg) im pult-Netz, greift 4 cm in das Pult, Deckel ≤ 0,998 taucht unter die Randschräge, Stirn ≥ 3 cm im
+  Konus, Fußplatte im rahmen-Netz; Hindernis nur tischwärts verlängert. Messung: Durchblick 0/7044, Boden 0 von 11 Augen,
+  Ring-Verdeckung 0/0/0, DC 40/44 gleich. Lehre: wer ein Möbel verschiebt, prüft auch Bodenkontakt und Anschluss (Strahlen
+  von 4 Seiten + Bodenpunkte von allen Augen); Überlappung statt Berührung; Eintauchen in runde Körper an den ECKEN rechnen.
