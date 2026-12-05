@@ -48,3 +48,9 @@
   schwarz auf schwarz; die Rastschilder steckten 1,5 mm hinter der 12-mm-Rückwand (Text unsichtbar). Änderung: Leuchtstreifen,
   heller Griff, Schilder um FACH_T nach vorn, Test per Raycast + UV. Lehre: „im Feld“ ≠ „sichtbar“ — Kontrast und Verdeckung
   prüfen; Holo-Hüllen (additiv, depthWrite aus) zählen als Verdecker; Schilder immer an die echte Vorderkante der Rückwand setzen.
+- 2026-12-03 Runde 36 (Kapitänspult 0,33 m nach außen, Ring 2,65, Ring-Sichttest) — Beobachtung: die Frühwarnung nannte Ring 2,55
+  nach der Körperregel 0,3, übersah aber „Stand ≥ 0,40“ und die Pult-ECKEN (x ±0,42 → r 2,27 statt 2,23); ein größerer Ring hätte über
+  kapAuge Übersicht, Projektion und Außen-Schirm mitgedreht. Änderung: Ring 2,65, Augpunkte fest über KAP_SICHT +
+  kapitaenRing.vorbeugen, Pult-Vorderkante 1,87; Test mit Ersatz-Ringscheibe (Canvas fehlt in Node). Messung: Kante 1,870,
+  Ring-Treffer 0/0/0 (alt 159/108/156), Zahlen 0/24 verdeckt, DC 40/44. Lehre: bei Abstandsregeln ALLE Testregeln und die Ecken
+  eines Rechtecks gegen einen Kreis rechnen; Augpunkte, die an einer verschobenen Größe hängen, entkoppeln.

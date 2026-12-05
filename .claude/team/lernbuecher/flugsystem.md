@@ -38,3 +38,9 @@
   bei Auswahl, im Lauf und beim Reißschwenk, Hülle immer Motiv; nach Ruhe der Regie Zähler neu einlesen (sonst Phantom-Treffer).
   Messung: 10 Seeds, Sonne 0 Bilder, Rumpf mit Schiff 100 %, Einstellung 2,5–3,0 s. Lehre: Regie-Bündel immer über mehrere Seeds
   messen; jede Kamera, die ins All blicken kann, gegen die Sonnenrichtung prüfen; Ereignis-Leser nach Pausen neu synchronisieren.
+- 2026-12-03 Runde 36 (Heranzoomen, Turm-POV, Abfang) — Beobachtung: Ruck-Zoom schwang 2,2× zurück, Abfang-Kamera verfehlte den
+  Ort in 33–40 %, Turm-POV 3 %, A = B war schon in R35 wackelig (Math.random in randomDirection); am echten Stand fehlten alle
+  Abfang-Arten, weil der Test-Stub nur ohne gefecht.raketen griff. Änderung: Zoom-Feder auf ln(fov), Eintrittspunkt nachführen,
+  Zufall nur aus der Saat, Test mit echten Salven, Turmanteil geregelt (10,7 %, inkl. NB-PDC). Lehre: Zoom-Federn im Logarithmus;
+  bewegte Ziele nachführen statt einmal vorhersagen; Stubs nur bis zum Merge — danach gegen den echten Stand messen; Verfügbarkeit
+  einer Einstellungsart vor ihrem Anteil messen.

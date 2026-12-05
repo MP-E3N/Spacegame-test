@@ -146,3 +146,8 @@
   (schwarz, Schilder hinter dem Blech), weil ich nur „im Bild“ statt „lesbar“ geprüft habe; Breite je Meter hätte fast die
   Kapitänstafel verkleinert. Lehre: Sichtprüfung = Screenshot aus der Spielerposition mit Lesbarkeit; globale Formeln auf ALLE
   Tafeln prüfen, bevor sie für eine gedacht sind; schmale Pane-Breite verfälscht Zoom-Werte (Viewport fest setzen).
+- 2026-12-03 Runde 36 (Gradring/Konsole, Kamera, Abwehrblase) — Gut: Rückfrage vor dem Bau (Raketen ja/nein, Knöpfe, Radius) sparte
+  einen Umbau; Frühwarnung fand zwei Grundfehler (Kugel im Rumpf, Ring IM Tischrand). Schlecht: R35-Fix (Ring tiefer) machte die Zahlen
+  unsichtbar — ich hatte nur „Schalter frei“ geprüft, nicht „Zahlen noch lesbar“. Parallel gebaute Kamera gegen einen Stub → nach dem
+  Merge rot. Sitzungsabbruch mitten in der Testrunde. Lehre: bei jedem Verdeckungs-Fix prüfen, was der verschobene Teil selbst zeigen
+  soll; Bauaufträge mit Abhängigkeit sofort nach dem Merge am echten Stand nachmessen lassen; vor Testrunden committen (war der Fall).

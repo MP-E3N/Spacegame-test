@@ -4,10 +4,33 @@
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 34 gepusht**, 2026-12-02).
-> **Neuester Stand: Runde 35 (2026-12-03, Team) — 6 Nutzerpunkte: AUSSEN-Schalter frei, Tafeln nach Alt ruhig, Waffen-Pult
-> breiter mit Geschützkamera, Action-Kamera im BSG-Stil (Feed + Außenansicht „kino“ per C), FPS-Zähler (F7), Navigator-Tafel
-> halbiert + Schubhebel links. Lokal committet, NICHT gepusht; Nutzer-Urteil offen. Gegner/Raketen (alter R35-Plan) noch offen.**
-> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (25 Dateien, ~140 s).
+> **Neuester Stand: Runde 36 (2026-12-03/05, Team) — Gradzahlen wieder sichtbar (Kapitänspult 0,33 m nach außen), Action-Kamera
+> mit Heranzoomen + Scharfziehen, Turm-POV, Abfang-Einstellungen; Abwehrblase mit 12 NB-PDC + Testraketen (Knopf 🛡 ABWEHR, Taste J).
+> R35 + R36 lokal committet, NICHT gepusht (bis R34 gepusht); Nutzer-Urteil zu R36 offen.**
+> Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (26 Dateien, ~160 s).
+
+## Runde 36 (2026-12-03 bis 12-05, Team) — Gradring, Action-Kamera, Abwehrblase (Nutzerliste 3 Punkte)
+Protokoll `.claude/team/protokolle/2026-12-03-runde36.md` (E-R36-1 … 6, Messungen, Retro). Nutzer-Antworten: Jäger + einfache
+Testraketen · Knöpfe Blase an/aus, sichtbar, Testsalve, Effekte · Radius ~100–150 m mit Regler.
+- **P1 Gradzahlen:** Ring zurück auf Holo-Höhe (R35 lag er IM Tischrand-Drehkörper → unsichtbar), Zahlen 000/090/180/270 nicht mehr
+  angeschnitten. Kapitänspult 0,33 m nach außen (ganz außerhalb des Rings), Kapitänsring 2,65, Augpunkte fest
+  (`kapitaenRing.vorbeugen`). Gemessen: Ring verdeckt Pult/Schirm/Schalter 0/0/0 (alt 159/108/156), Zahlen 0/24 verdeckt.
+- **P2 Action-Kamera:** neue Arten **anzoom** (Totale → Tele 45° → ~8°, Unschärfe 0,66 → 0, langsam oder ruckartig), **turm**
+  (Flak-/Batterie-Turm und NB-PDC, Rohr im Bild, Variante OPTIK), **blase** (Totale mit Blasen-Hülle), **abfang** (Hüllenkamera auf
+  den Eintrittspunkt), **verfolger** (hinter der Rakete). Echt gemessen: neue Arten 38 %, Turm 11 %, anzoom 18 %, Sonne 0.
+  Unschärfe: Feed in 3 Stufen, Außenansicht per CSS-Blur (nur Kino, ≤ 5 px). Kino-Regie steht jetzt in der Pause.
+- **P3 Abwehrblase** (`src/sim/waffen/nahabwehr.js`, `raketen.js`): Kapsel um die Rumpfkugeln, Radius = Abstand vom Rumpf
+  (80–250 m, Standard 120). 12 kleine NB-PDC am Bollwerk (6 an der Silberlanze), eigene Lafetten neben den 10 Gatling-Türmen.
+  Testraketen (Salve 1–24, 450 m/s, 75 HP je Treffer). Sim-Grundwert AUS, die Seite schaltet nach gemerktem Zustand (Standard AN).
+  Abfangquote (R 120): Salve 4 → 80 %, 8 → 64 %, 16 → 52 %, 24 → 46 %; nie 100 %. Heck schwach (25 %), Breitseite 94 %.
+  **Knopf 🛡 ABWEHR** (außen unten, Brücke rechte Spalte): Blase an/aus, Hülle sichtbar, Effekte an/aus, Radius-Regler,
+  Testsalve (Größe 4/8/16/24, Richtung zufällig/Bug/Breitseite/Heck/unten) — Taste **J** feuert die Salve. Anzeige „Abwehrblase“.
+- **Offen / Nutzer fragen:**
+  - Jäger fliegen nur bis ~380 m an die Schiffsmitte → die Blase trifft sie erst bei Radius ~250 m. Sollen Jäger näher kommen (KI)?
+  - Heck mit 25 % Abfang gewollt oder 2 Heck-NB-PDC dazu?
+  - Kann-Punkte: OPTIK-Turm bei Sperrfeuer ohne Ziel zeigt nur Glut; UNTEN-Türme: Rohr am oberen Bildrand; NB-PDC laden in Ruhe
+    nicht nach; V-Draufsicht: untere Zahlen unter Hilfetext/Lagetisch-Feld; NB-PDC-Sitz am Rumpf aus der Nähe ungeprüft.
+  - Gehbogen des Kapitäns läuft 7–16 cm durch die Stände Waffen/Technik (nur Optik, kein Hindernis).
 
 ## Runde 35 (2026-12-03, Team) — Brücke + Action-Kamera (Nutzerliste 6 Punkte)
 Protokoll `.claude/team/protokolle/2026-12-03-runde35.md` (Recherche BSG-Kamera, Entscheidungen E-R35-1 … 5, Spieltest, Retro).

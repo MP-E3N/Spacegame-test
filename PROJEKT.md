@@ -57,6 +57,7 @@ npm test           # Messflüge ohne Browser
 | `flak.html`, `src/labor/*` | **Flak-Labor** (Runde 6, Demo ohne Schiff): Seite, Prüfstand, Drohnen-Platzhalter, Kamera, HUD, Bedienfeld (R8), Reglerfeld `regler.js` (R11) |
 | `src/sim/flaklabor.js` | Labor-Sim-Welt: Drohnen → Turm-KI → Waffen (Treffer aus Schritt n wirken in Schritt n+1) |
 | `src/sim/waffen/lafetten.js`, `flak.js` | Turm-Montage (einzige Quelle) · Flak: Richten, Feuern, Geschoss-Pool, Zeit-/Annäherungszünder, Splitterwolke, Nachbar-Sperre |
+| `src/sim/waffen/nahabwehr.js`, `raketen.js`, `src/grafik/waffen/nahabwehrgrafik.js`, `raketengrafik.js`, `tests/nahabwehr.mjs` | **Abwehrblase** (R36): Kapsel um die Rumpfkugeln, 12 NB-PDC, eigener Zufall, Sim-Grundwert AUS · Testraketen-Pool (64), Befehle `{ art: 'salve' }` / `{ art: 'nahabwehr', an, radius }` |
 | `src/sim/ki/turmziel.js`, `zieldrohnen.js` | Turm-KI (Sperrfeuer-Muster, Zielwahl, Vorhalt) · Zieldrohnen (Bahnen, Ausweichen, Neustart) |
 | `src/grafik/waffen/flakgrafik.js`, `shader.js` | Türme, Leuchtspur, Mündungsblitz, Kern, Rauch (Fake-Licht) · `nachSchritt` je Sim-Schritt, `aktualisiere` je Bild |
 | `tests/form.mjs` | Form-Werkstatt: Profil, Drehung, Hülle, Volumen, Meldungen, Andock-Einrasten, formZuModul → Werft, Lofts/CSG dicht, Zeiten, Gegenproben |

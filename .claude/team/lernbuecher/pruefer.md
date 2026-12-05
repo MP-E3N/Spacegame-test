@@ -70,3 +70,7 @@
 - 2026-12-03 Runde 35 (Durchsicht Action-Kamera, Tafel-Ruhe) — Leser, die während einer Pause ruhen, sehen beim Aufwachen alte
   Zähler als neue Ereignisse (Phantom-Treffer) → nach Lücken > N Takte neu einlesen. Statusfelder (t.scharf) erst NACH dem Zweig
   setzen, der sie bestimmt, nicht nach einem Platzhalter-Wert. Hysterese immer mit eigenem Feld, nicht mit dem Anzeige-Wert.
+- 2026-12-03 Runde 36 (Frühwarnung + Durchsicht Abwehrblase) — Neue Sim-Teile mit Zufall: EIGENER Strom und standardmäßig aus, dann
+  bleiben die Anker bitgleich. Wenn die Seite einen Schalter per Befehl über die Warteschlange setzt, die Rückgabe auswerten (in der
+  Pause leert sich die Schlange nicht → Anzeige ≠ Sim). Prüfen, ob die neue Waffe im Standardfall überhaupt feuert (Jäger: 0 Stöße
+  bei 120 m) — grüne Quoten für Raketen sagen nichts über die zweite Zielart.

@@ -70,3 +70,9 @@
   neuer Richtregel: Grenzen, Sperren und Richttempo kommen umsonst mit (0 Verletzungen bei 4032 Schüssen). Erster Stabilisierungstest
   „scheiterte“, weil das Ziel am Rand der Turmgrenze lag. Lehre: Testrichtungen in die Sektormitte; Zünder-Messungen im Zielfeuer
   (Sperrfeuer streicht ohne Ziele eine feste Wand); neue Grenzen als max(alt, neu) → Standard bleibt bitgleich.
+- 2026-12-03 Runde 36 (Abwehrblase, NB-PDC, Testraketen) — Eine Kugel um die Schiffsmitte taugt bei 255 m Länge nicht als Blase →
+  Kapsel aus den Rumpfkugeln, R vom Rumpf. Beobachtung: die Abfangquote änderte sich zwischen p 0,20 und 0,25 gar nicht — jedes
+  neue Gefecht beginnt mit derselben Zufallsfolge, 20 „Läufe“ waren derselbe Lauf. Änderung: startwerte je Messlauf → Salve
+  4/8/16/24 = 80/64/52/46 %. Lehre: Quoten über verschiedene Zufallsfolgen messen; ein Parameter ohne Wirkung ist ein Messfehler.
+  Fremder Schaden über flak.ereignisse.treffer (fremdTreffer) spart Änderungen in der KI-Datei. Draw-Calls im echten WebGL mit
+  einer Wegwerf-Seite messen — und den Wegwerf-Server danach beenden (PL fand ihn noch auf Port 5191).

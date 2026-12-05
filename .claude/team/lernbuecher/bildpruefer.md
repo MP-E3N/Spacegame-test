@@ -27,3 +27,7 @@
   dispatchEvent(KeyboardEvent, bubbles) mit Gegenprobe auf body. Streuung je Regler nur nach labor.zuruecksetzen()
   vergleichen. Testdateien, die man anlegt, im Bericht nennen (oder selbst löschen). Konsolenfehler vor dem Melden im
   Netzprotokoll zuordnen (der 400 war ein absichtlicher Test).
+- 2026-12-03 Runde 36 (Blase, Kino, Kapitänsposten) — Das Spiel lief zwischen den Aufrufen in Echtzeit weiter; kurze Blitze und
+  Kino-Schnitte wurden verpasst (Befund „keine Explosion“, „kein Rohr“ — PL fand beides im pausierten Bild). Lehre: vor Screenshots
+  PAUSE (Knopf #pause-knopf), dann spiel.bilder(n) — seit R36 steht auch die Kino-Regie in der Pause. Verfolgerkamera ist zu weit für
+  Lafetten-Prüfungen. Vollbild-Streifen mit einem zweiten Bild gegenprüfen. Testfelder vor Abdeckungsprüfungen schließen.
