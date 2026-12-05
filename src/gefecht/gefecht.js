@@ -454,7 +454,8 @@ function frame(jetzt) {
     bruecke.zeichne();
     setzeKinoUnschaerfe(0);
   } else {
-    kamera.update(dt, lagePos, lageRot, e, rest / SCHRITT); // R35: alpha für die Kino-Regie (Gegner ruckeln sonst im Tele)
+    // R36: in der Pause steht auch die Kino-Regie (offener R35-Punkt „schneidet in der Pause weiter“); freie Kamera bleibt beweglich
+    kamera.update(kamera.modus() === 'kino' ? simDt : dt, lagePos, lageRot, e, rest / SCHRITT); // R35: alpha für die Kino-Regie (Gegner ruckeln sonst im Tele)
     setzeKinoUnschaerfe(kamera.modus() === 'kino' ? kino.unschaerfe ?? 0 : 0);
     staub.aktualisiere(bild.camera.position, sim.z.vel);
     bild.zeichnen();
