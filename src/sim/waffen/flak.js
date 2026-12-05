@@ -3,7 +3,7 @@
 //        (Annäherungszünder abschaltbar), Flächenschaden + Splitterwolke an ALLEN Zielen im Wirkradius.
 // LIEFERT: FLAK (Zahlen) · erstelleFlak({ startwert, lafetten, schiff? }) → { tuerme, geschosse, splitter, ereignisse, schritt(dt, befehle, ziele),
 //          zuruecksetzen(), pruefsumme(), einstellen(waffe), einstellung, setzeRahmen(r), rahmen (nur lesen), erreichbar(i, g, n),
-//          setzeReichweite(m) (R34), fremdTreffer(ziel, schaden) (R36, Nahabwehr) } · FLAK_REICHWEITE · reichweiteWert(befehl) (R34) — Felder siehe Protokoll Runde 6, Entscheidung 3.
+//          setzeReichweite(m) (R34), fremdTreffer(ziel, schaden) (R36, Nahabwehr), setzeGatlingMunition(m) + gatlingWahl (R37) } · FLAK_REICHWEITE · reichweiteWert(befehl) (R34) — Felder siehe Protokoll Runde 6, Entscheidung 3.
 //          WAFFEN_REGLER (Export, R11): { deckelQuer, deckelTiefe: { min, max, standard, schritt, text } } — die Seite setzt
 //          befehl.waffe, flaklabor.js ruft je Takt flak.einstellen(befehl.waffe) (fehlt/NaN → Standard aus FLAK, geklemmt).
 // REGEL: fester Schritt 1/60 s, kein Math.random (zufall je Turm), keine neuen Objekte im Schritt (Pools, Ereignis-Vorrat).
@@ -156,7 +156,8 @@ export const WAFFEN_REGLER = {
 /**
  * Waffentypen am Schiff (R23, E2). Der Prüfstand (ohne schiff) nutzt nur FLAK (alter Zwilling).
  * Sorten-Nummern je Granate (geschosse.sorte): 0/1 Ziel-/Sperrgranate (Prüfstand), 2/3 dieselben als Gatling-Granate
- * (Schaden × schadenFaktor), 4 Großgranate der Hauptbatterie, 5 Panzergranate (kein Zünder).
+ * (Schaden × schadenFaktor), 4 Großgranate der Hauptbatterie, 5 Panzergranate (kein Zünder), 6 Gatling-Vollgeschoss
+ * „Wucht“ (R37, Munition NORMAL, kein Zünder).
  */
 export const WAFFEN_TYP = {
   flak: {
@@ -176,6 +177,18 @@ export const WAFFEN_TYP = {
     // 0,22: −5,3 / −7,2 · 0,2: 12,0 / 11,3 und −6,5 / −7,7 (gewählt) · 0,16: 9,7 / 11,7. Streuung zwischen Läufen ≈ ±1 %/min.
     // Mit der KI R23 (Panzerboote) bei 0,2: Rumpf −9,8 / −8,0 gegen −10,5 / −12,0 mit den alten Waffen.
     schadenFaktor: 0.2,
+    // R37 Gatling-Munition NORMAL (Sorte 6 „Wucht“): Vollgeschoss ohne Zünder und ohne Streukugel — trifft nur, wenn es
+    // die Trefferkugel r eines Ziels durchfliegt (Strecke in Relativbewegung wie die Panzergranate). v0 = FLAK.v0
+    // (WARUM: die Turm-KI rechnet den Vorhalt mit t.v0 — gleiche Ballistik, kein Umrechnen). Reichweite = eingestellte
+    // Flak-Reichweite (setzeReichweite), danach endet das Geschoss still. schaden je Treffer, Panzerung zieht ab
+    // (× (1 − panzer)) — WARUM: Wuchtgeschosse kleinen Kalibers prallen an Panzerbooten ab; dafür die Hauptbatterie.
+    // wechsel 0,5 s ohne Feuer (Gurt umlegen); zurück zur geladenen Munition bricht den Wechsel ab.
+    // schaden 0,25 je Treffer. WARUM so klein: das Vollgeschoss trifft mit dem Vorhalt der KI sehr oft (gemessen 31–45 %
+    // der Schüsse im Bollwerk-Gefecht) — Bollwerk 120 s, 6 Wellenfolgen gemittelt, Abschüsse/min · Rumpf %/min:
+    // FLAK Sperrfeuer 8,8 · −9,2, FLAK Zielfeuer 9,7 · −8,3; NORMAL 0,25: 9,9 · −7,5 (gewählt, ≈ gleichwertig) ·
+    // 0,4: 11,5 · −4,8 · 1: 15,9 · −2,3 · 6: 22,2 · −0,2 (erdrückend). Gegen Panzerboote (× 0,15) nahezu wirkungslos.
+    // raster: Grobtest über das Ziel-Raster (false = jedes Geschoss gegen alle Ziele — nur Prüfung, Ergebnis gleich)
+    normal: { schaden: 0.25, wechsel: 0.5, raster: true },
   },
   schwer: {
     // Hauptbatterie (s 1,1–1,3). WARUM langsamer richten (35°/25° statt 60°/50° s⁻¹): schwerer Turm, und die
@@ -208,6 +221,7 @@ const faktorVon = (k) => (k === 2 || k === 3 ? WAFFEN_TYP.flak.schadenFaktor : 1
  *  Detonationen dürfen das Rauch-/Glut-Budget der Grafik nicht sprengen (Wolken je Detonation ∝ gewicht). */
 const gewichtVon = (k) => (k === 2 || k === 3 ? 0.35 : k === 4 ? 2.2 : 1);
 const PANZER = 5;
+const WUCHT = 6; // R37: Gatling-Vollgeschoss (Munition NORMAL)
 
 const ZWEI_PI = Math.PI * 2;
 const umbruch = (w) => w - ZWEI_PI * Math.floor((w + Math.PI) / ZWEI_PI); // → [−π, π)
@@ -255,6 +269,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     abstandVerlaengert: 0, // Granaten, deren Zünder der Mindestabstand zur Schiffsmitte verlängert hat (R14, nur Zähler)
     unterSperre: 0, // Granaten, die der Sperr-Schutz auf den Mindest-Nick angehoben hat (R12, nur Zähler)
     einschlaege: 0, // Panzergranaten-Treffer seit dem Start (R23, nur Zähler)
+    wuchtTreffer: 0, wuchtVoll: 0, // R37: Treffer der Vollgeschosse · Schritte mit vollem Raster (Notfall: alle Ziele)
     gedeckelt: 0, // Schüsse, deren Streuung (quer oder längs) der Deckel gekürzt hat (R10: stumme Kürzung sichtbar machen)
     streu: new Float32Array(N), // benutzte Streuung je Granate (m), geht ans Detonations-Ereignis
     // sorte (R23; bis R22 „sperr“ 0/1): 0 Ziel, 1 Sperr, 2/3 Gatling Ziel/Sperr, 4 Großgranate, 5 Panzergranate
@@ -277,7 +292,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     detonationen: ereignisListe(FLAK.vorratEreignisse, () => ({ pos: v3(), radius: FLAK.sorte[1].wirkRadius, art: 'zeit', streu: 0, sorte: 1, gewicht: 1 })),
     treffer: ereignisListe(FLAK.vorratEreignisse, () => ({ zielId: 0, schaden: 0, pos: v3() })),
     // Panzergranaten-Treffer (R23, E2): pos = Einschlagort (Welt), richtung = Flugrichtung (Einheit, Welt)
-    einschlaege: ereignisListe(32, () => ({ zielId: 0, pos: v3(), richtung: v3() })),
+    // R37: sorte 5 Panzergranate | 6 Gatling-Vollgeschoss (die Grafik dünnt die Funken der 6 aus)
+    einschlaege: ereignisListe(32, () => ({ zielId: 0, sorte: PANZER, pos: v3(), richtung: v3() })),
   };
   const gatlingAn = amSchiff; // WARUM eigener Name: Gatling NUR am Schiff (E2) — der Prüfstand bleibt der alte Zwilling
   const tuerme = lafetten.map((l, index) => ({
@@ -289,7 +305,13 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     abklingen: 0, rohr: 0, schuesse: 0, rnd: null, rumpf: null,
     // R23: geladene Munition, Nachladen (Rest in Schritten, Ziel, Anteil 0..1), Gatling-Drehzahl + Schusskonto
     munition: 'flak', nachladeRest: 0, nachladeZiel: 'flak', nachladen: 0, spin: 0, konto: 0,
+    // R37: Gatling-Munition (geladen 'flak' | 'normal'), Wechsel-Rest in Schritten, Anteil 1 → 0 (Grafik/Anzeige)
+    gMunition: 'flak', gWechselRest: 0, gWechsel: 0,
   }));
+  // R37: gewählte Gatling-Munition (setzeGatlingMunition). WARUM eigenes Feld statt befehle[i].munition: das Feld
+  // belegen KI (turmziel: Gatling → 'flak') und Hand-Befehl für die Hauptbatterie — die Wahl würde Schritt für Schritt
+  // überschrieben. So gilt sie für alle Gatlings, egal wer zielt (KI, Zuweisung, Hand).
+  let gatlingWahl = 'flak';
   /** v0/Reichweite/Richttempo zur geladenen Munition (R23). Prüfstand-Zwilling: FLAK-Werte wie bisher. */
   function ladeWerte(t) {
     if (t.typ === 'schwer') {
@@ -385,9 +407,14 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     for (const t of tuerme) ladeWerte(t);
   }
 
+  /** R37: Gatling-Munition wählen ('flak' | 'normal', sonst nichts). Je Schritt aufrufbar; gleiche Wahl = nichts.
+   *  Die Türme legen in gatlingSchritt um (WAFFEN_TYP.flak.normal.wechsel s ohne Feuer). */
+  function setzeGatlingMunition(m) { if (m === 'flak' || m === 'normal') gatlingWahl = m; }
+
   function zuruecksetzen() {
+    gatlingWahl = 'flak'; wuchtAktiv = 0; wuchtVmax = 0; rasterVoll = false; rKopf.fill(-1); // R37
     geschosse.aktiv.fill(0); geschosse.anzahlAktiv = 0; geschosse.verworfen = 0; geschosse.leucht.fill(0); geschosse.anzahlLeucht = 0;
-    geschosse.gedeckelt = 0; geschosse.einschlaege = 0; geschosse.unterSperre = 0; geschosse.abstandVerlaengert = 0; geschosse.streu.fill(0);
+    geschosse.gedeckelt = 0; geschosse.einschlaege = 0; geschosse.wuchtTreffer = 0; geschosse.wuchtVoll = 0; geschosse.unterSperre = 0; geschosse.abstandVerlaengert = 0; geschosse.streu.fill(0);
     // WARUM auch die inaktiven Plätze (Pflege R22): Neustart = frische Instanz bis ins letzte Feld (Koop: Host und Gast
     // starten neu und vergleichen Zustände) — gelesen werden sie nur hinter `aktiv`, aber Prüfungen sehen sie.
     geschosse.turm.fill(0); geschosse.sorte.fill(0); geschosse.alter.fill(0); geschosse.rest.fill(0); geschosse.bruch.fill(0);
@@ -402,6 +429,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     for (const t of tuerme) {
       t.leuchtZaehler = 0; // Umschalter mit zurücksetzen (Befund Prüfer R8)
       t.munition = t.nachladeZiel = 'flak'; t.nachladeRest = 0; t.nachladen = 0; t.spin = 0; t.konto = 0; // R23
+      t.gMunition = 'flak'; t.gWechselRest = 0; t.gWechsel = 0; // R37
       ladeWerte(t); // v0 (Prüfstand: FLAK.v0 wie bisher), Reichweite, Richttempo der Hauptbatterie
       t.gier = t.vorGier = t.sollGier = t.lafette.gier[0];
       t.nick = t.vorNick = t.sollNick = 0.2;
@@ -486,7 +514,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       const dx = vel[j] * dt, dy = vel[j + 1] * dt, dz = vel[j + 2] * dt;
       pos[j] = x0 + dx; pos[j + 1] = y0 + dy; pos[j + 2] = z0 + dz;
       alter[i]++;
-      if (geschosse.sorte[i] === PANZER) { panzerSchritt(i, x0, y0, z0, dx, dy, dz, ziele); continue; }
+      const so = geschosse.sorte[i];
+      if (so === PANZER || so === WUCHT) { (so === WUCHT ? wuchtSchritt : panzerSchritt)(i, x0, y0, z0, dx, dy, dz, ziele); continue; }
       // Annäherungszünder (nur mit FLAK.annaeherung): Strecke in RELATIVBEWEGUNG gegen Kugel r + 12
       // (WARUM: ~17 m/Schritt → Punkttest tunnelt)
       let bestS = 2, bestZiel = -1;
@@ -541,11 +570,85 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     geschosse.aktiv[i] = 0; geschosse.anzahlAktiv--; geschosse.anzahlLeucht -= geschosse.leucht[i];
     const zl = ziele[bestK], e = ereignisse.einschlaege.neu(), j = i * 3;
     treffe(zl, WAFFEN_TYP.schwer.panzer.schaden);
-    e.zielId = zl.id; e.pos.x = x0 + dx * bestS; e.pos.y = y0 + dy * bestS; e.pos.z = z0 + dz * bestS;
+    e.zielId = zl.id; e.sorte = PANZER; e.pos.x = x0 + dx * bestS; e.pos.y = y0 + dy * bestS; e.pos.z = z0 + dz * bestS;
     const v = Math.hypot(geschosse.vel[j], geschosse.vel[j + 1], geschosse.vel[j + 2]) || 1;
     e.richtung.x = geschosse.vel[j] / v; e.richtung.y = geschosse.vel[j + 1] / v; e.richtung.z = geschosse.vel[j + 2] / v;
     geschosse.einschlaege++;
   }
+
+  // ---------- R37: Vollgeschoss „Wucht“ (Sorte 6) ----------
+  // Grobtest über ein Raster aktiver Ziele (Hash-Fächer, feste Vorräte). WARUM: ~1100 Vollgeschosse im Dauerfeuer
+  // (14 Gatlings × 36/s × 2,3 s Flugzeit) gegen alle Ziele einzeln wären ~50 000 Streckentests je Schritt. Jedes aktive
+  // Ziel steht in allen Zellen, die seine Kugel r + eigener Schritt + längster Geschossschritt berührt; ein Geschoss
+  // prüft nur das Fach der Zelle seines Endpunkts. WARUM reicht das: trifft die Relativstrecke a→e die Kugel r, liegt
+  // ihr Endpunkt höchstens r + |e − a| ≤ r + Zielschritt + Geschossschritt vom Zielmittelpunkt entfernt (Dreieck).
+  // Fach voll (Vorrat) → in diesem Schritt alle Ziele prüfen (rasterVoll, zählt geschosse.wuchtVoll).
+  const RZ = 64, RF = 1024, RE = 4096; // Zellkante m, Fächer (Zweierpotenz), Einträge
+  const rKopf = new Int32Array(RF).fill(-1), rZiel = new Int32Array(RE), rNach = new Int32Array(RE);
+  let rasterVoll = false, wuchtVmax = 0;
+  const fach = (ix, iy, iz) => (Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(iz, 83492791)) & (RF - 1);
+  function rasterBauen(dt, ziele) {
+    rKopf.fill(-1); rasterVoll = false;
+    let n = 0;
+    const S = wuchtVmax * dt + 1;
+    for (let k = 0; k < ziele.length && !rasterVoll; k++) {
+      const zl = ziele[k];
+      if (!zl.aktiv) continue;
+      const p = zl.pos, vp = zl.vorPos ?? p;
+      const rand = (zl.r ?? 0) + Math.hypot(p.x - vp.x, p.y - vp.y, p.z - vp.z) + S;
+      const x0 = Math.floor((p.x - rand) / RZ), x1 = Math.floor((p.x + rand) / RZ);
+      const y0 = Math.floor((p.y - rand) / RZ), y1 = Math.floor((p.y + rand) / RZ);
+      const z0 = Math.floor((p.z - rand) / RZ), z1 = Math.floor((p.z + rand) / RZ);
+      for (let ix = x0; ix <= x1; ix++) for (let iy = y0; iy <= y1; iy++) for (let iz = z0; iz <= z1; iz++) {
+        if (n >= RE) { rasterVoll = true; geschosse.wuchtVoll++; break; }
+        const h = fach(ix, iy, iz);
+        rZiel[n] = k; rNach[n] = rKopf[h]; rKopf[h] = n; n++;
+      }
+    }
+  }
+  /** Relativstrecke gegen die Kugel des Ziels: Anteil s (0..1) des nächsten Punkts, 2 = kein Treffer. */
+  function streckeTrifft(zl, x0, y0, z0, dx, dy, dz) {
+    const vp = zl.vorPos ?? zl.pos;
+    const ax = x0 - vp.x, ay = y0 - vp.y, az = z0 - vp.z;
+    const ux = x0 + dx - zl.pos.x - ax, uy = y0 + dy - zl.pos.y - ay, uz = z0 + dz - zl.pos.z - az;
+    const uu = ux * ux + uy * uy + uz * uz;
+    let s = uu > 1e-9 ? -(ax * ux + ay * uy + az * uz) / uu : 0;
+    s = s < 0 ? 0 : s > 1 ? 1 : s;
+    const cx = ax + ux * s, cy = ay + uy * s, cz = az + uz * s, r = zl.r ?? 0;
+    return cx * cx + cy * cy + cz * cz <= r * r ? s : 2;
+  }
+  /** Vollgeschoss: wie die Panzergranate (erster Treffer längs der Strecke), Schaden WAFFEN_TYP.flak.normal.schaden
+   *  abzüglich Panzerung, Einschlag-Ereignis sorte 6. Ohne Treffer endet es nach der Reichweite still. */
+  function wuchtSchritt(i, x0, y0, z0, dx, dy, dz, ziele) {
+    let bestS = 2, bestK = -1;
+    if (rasterVoll) {
+      for (let k = 0; k < ziele.length; k++) {
+        if (!ziele[k].aktiv) continue;
+        const s = streckeTrifft(ziele[k], x0, y0, z0, dx, dy, dz);
+        if (s < bestS) { bestS = s; bestK = k; }
+      }
+    } else {
+      const h = fach(Math.floor((x0 + dx) / RZ), Math.floor((y0 + dy) / RZ), Math.floor((z0 + dz) / RZ));
+      for (let e = rKopf[h]; e >= 0; e = rNach[e]) {
+        const k = rZiel[e];
+        // WARUM bei gleichem s der kleinere Index: dieselbe Wahl wie der volle Durchlauf (Reihenfolge im Fach egal)
+        const s = streckeTrifft(ziele[k], x0, y0, z0, dx, dy, dz);
+        if (s < bestS || (s === bestS && s < 2 && k < bestK)) { bestS = s; bestK = k; }
+      }
+    }
+    if (bestK < 0) {
+      if (--geschosse.rest[i] === 0) { geschosse.aktiv[i] = 0; geschosse.anzahlAktiv--; geschosse.anzahlLeucht -= geschosse.leucht[i]; wuchtAktiv--; }
+      return;
+    }
+    geschosse.aktiv[i] = 0; geschosse.anzahlAktiv--; geschosse.anzahlLeucht -= geschosse.leucht[i]; wuchtAktiv--;
+    const zl = ziele[bestK], e = ereignisse.einschlaege.neu(), j = i * 3;
+    treffe(zl, gepanzert(zl, WAFFEN_TYP.flak.normal.schaden));
+    e.zielId = zl.id; e.sorte = WUCHT; e.pos.x = x0 + dx * bestS; e.pos.y = y0 + dy * bestS; e.pos.z = z0 + dz * bestS;
+    const v = Math.hypot(geschosse.vel[j], geschosse.vel[j + 1], geschosse.vel[j + 2]) || 1;
+    e.richtung.x = geschosse.vel[j] / v; e.richtung.y = geschosse.vel[j + 1] / v; e.richtung.z = geschosse.vel[j + 2] / v;
+    geschosse.wuchtTreffer++;
+  }
+  let wuchtAktiv = 0; // aktive Vollgeschosse (Raster nur bauen, wenn > 0 → FLAK-Betrieb kostet nichts)
 
   function freiesGeschoss() {
     for (let n = 0; n < N; n++) {
@@ -574,7 +677,13 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     const G = WAFFEN_TYP.flak, will = !!(b && b.punkt && b.feuer);
     t.spin = will ? Math.min(1, t.spin + dt / G.anlauf) : Math.max(0, t.spin - dt / G.auslauf);
     if (t.spin >= G.spinMin) { const a = G.kadenzMax * t.spin * dt; t.konto = Math.min(1 + a, t.konto + a); } else t.konto = 0;
-    t.bereit = t.konto >= 1;
+    // R37: Munition umlegen (WAFFEN_TYP.flak.normal.wechsel s, kein Feuer). Zurück zur geladenen bricht ab.
+    if (t.gWechselRest > 0) {
+      if (gatlingWahl === t.gMunition) t.gWechselRest = 0;
+      else if (--t.gWechselRest === 0) t.gMunition = gatlingWahl;
+    } else if (gatlingWahl !== t.gMunition) t.gWechselRest = Math.max(1, Math.round(G.normal.wechsel / dt));
+    t.gWechsel = t.gWechselRest > 0 ? t.gWechselRest / Math.max(1, Math.round(G.normal.wechsel / dt)) : 0;
+    t.bereit = t.konto >= 1 && t.gWechselRest === 0;
   }
   function turmSchritt(t, dt, b) {
     const l = t.lafette;
@@ -642,8 +751,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       return;
     }
     if (gatling) {
-      if (!(b.feuer && t.imBereich && t.ausgerichtet && t.konto >= 1)) return;
-      if (feuere(t, b, t.rohr, b.zielId == null ? 3 : 2, entf, dt)) { t.rohr ^= 1; t.konto -= 1; t.bereit = false; }
+      if (!(b.feuer && t.imBereich && t.ausgerichtet && t.konto >= 1 && t.gWechselRest === 0)) return;
+      if (feuere(t, b, t.rohr, t.gMunition === 'normal' ? WUCHT : b.zielId == null ? 3 : 2, entf, dt)) { t.rohr ^= 1; t.konto -= 1; t.bereit = false; }
       return;
     }
     if (!(b.feuer && t.imBereich && t.ausgerichtet && t.bereit)) return;
@@ -662,7 +771,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     if (i < 0) { geschosse.verworfen++; return false; }
     t.schuesse++;
     muendungLokal(t, rohr, tmp);
-    const v0 = t.v0, panzer = sorte === PANZER;
+    // R37: direkt = ohne Streu-Ellipsoid und Zünder (Panzergranate, Vollgeschoss)
+    const v0 = t.v0, panzer = sorte === PANZER, direkt = panzer || sorte === WUCHT;
     // Leuchtspur VOR der Streuung festlegen: sie bestimmt den Querdeckel (R10). Der Zähler nutzt keinen Zufall.
     let leucht = b.leuchtspur;
     if (leucht == null) { t.leuchtZaehler += FLAK.leuchtAnteil; leucht = t.leuchtZaehler >= 1; if (leucht) t.leuchtZaehler -= 1; }
@@ -672,7 +782,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     // bekommt ihren eigenen Punkt, der Richtfehler des Turms bleibt erhalten. Alles im Turm-Rahmen (unten gespiegelt).
     // R23: die Panzergranate streut nicht (gezielter Einzelschuss; die Streukugel des Befehls gilt der Flak).
     let kG = 0, kN = 0, zuender = 0, zStreu = 0;
-    if (panzer) geschosse.streu[i] = 0;
+    if (direkt) geschosse.streu[i] = 0;
     else {
       let qx0 = p.x - tmp.x, qy0 = p.y - tmp.y;
       const qz0 = p.z - tmp.z, dp = Math.hypot(qx0, qy0, qz0);
@@ -713,7 +823,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     let rx = Math.sin(g) * cn, ry = Math.sin(n);
     const rz = Math.cos(g) * cn;
     if (l.oben === false) { rx = -rx; ry = -ry; } // Turm-Rahmen → Schiff
-    if (!panzer) {
+    if (!direkt) {
       // R34: Zündergrenze am Schiff aus der Reichweite (max(4 s, rw/v0 · 1,05)) — WARUM 1,05: die Granate soll die
       // eingestellte Reichweite sicher erreichen; WARUM max mit 4 s: beim Standard (2500 m) bleibt alles bitgleich
       const zMax = amSchiff ? Math.max(FLAK.zuenderMax, t.reichweite / v0 * 1.05) : FLAK.zuenderMax;
@@ -728,7 +838,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
           zuender = (-bb + Math.sqrt(Math.max(0, bb * bb - c))) / v0; geschosse.abstandVerlaengert++;
         }
       }
-    } else zuender = WAFFEN_TYP.schwer.panzer.reichweite / v0; // Lebensdauer: danach endet sie still (kein Zünder)
+    } else zuender = (panzer ? WAFFEN_TYP.schwer.panzer.reichweite : t.reichweite) / v0; // Lebensdauer: danach endet sie still (kein Zünder)
     const j = i * 3;
     geschosse.aktiv[i] = 1; geschosse.anzahlAktiv++; geschosse.turm[i] = t.id;
     geschosse.sorte[i] = sorte;
@@ -755,6 +865,11 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       s.vel.x = s.vel.y = s.vel.z = 0;
     }
     geschosse.alter[i] = 0;
+    if (sorte === WUCHT) { // R37: Zähler fürs Raster, längster Geschossschritt (Rand der Rasterzellen)
+      wuchtAktiv++;
+      const vg = Math.hypot(geschosse.vel[j], geschosse.vel[j + 1], geschosse.vel[j + 2]);
+      if (vg > wuchtVmax) wuchtVmax = vg;
+    }
     // WARUM ganze Schritte + Bruch: Zähler ohne Zeitrundung (Gleichlauf), Zündort trotzdem auf den Meter genau
     const schritte = zuender / dt, rest = Math.max(1, Math.ceil(schritte - 1e-9));
     geschosse.rest[i] = rest; geschosse.bruch[i] = Math.min(1, Math.max(0, schritte - (rest - 1)));
@@ -767,6 +882,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     schrittNr++;
     ereignisse.schuesse.leeren(); ereignisse.detonationen.leeren(); ereignisse.treffer.leeren(); ereignisse.einschlaege.leeren();
     splitterSchritt(dt, ziele);           // Nachwirkung älterer Detonationen (die neue wirkt in diesem Schritt sofort)
+    if (wuchtAktiv > 0) { if (WAFFEN_TYP.flak.normal.raster) rasterBauen(dt, ziele); else rasterVoll = true; } // R37: nur mit Vollgeschossen im Flug
     geschosseSchritt(dt, ziele);          // erst fliegen (neue Geschosse starten an der Mündung, sichtbar ab diesem Bild)
     for (let i = 0; i < tuerme.length; i++) turmSchritt(tuerme[i], dt, befehle ? befehle[i] : null);
     for (let i = 0; i < tuerme.length; i++) weltMuendung(tuerme[i]); // auch stillstehende Türme fahren mit dem Schiff
@@ -780,6 +896,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     for (const t of tuerme) { mische(t.gier); mische(t.nick); mische(t.schuesse); }
     // R23: Zustand der Gatlings/Hauptbatterie nur am Schiff (WARUM: Prüfstand-Prüfsumme bleibt wie R22)
     if (amSchiff) for (const t of tuerme) { mische(t.spin); mische(t.konto); mische(t.nachladeRest); mische(t.munition === 'panzer' ? 1 : 0); }
+    // R37: Gatling-Munition nur, wenn NORMAL geladen oder ein Wechsel läuft (WARUM: bei FLAK bitgleich zu R36)
+    if (amSchiff) for (const t of tuerme) if (t.gMunition !== 'flak' || t.gWechselRest > 0) { mische(t.gMunition === 'normal' ? 7 : 3); mische(t.gWechselRest); }
     for (let i = 0; i < N; i++) if (geschosse.aktiv[i]) { mische(i); mische(geschosse.pos[i * 3]); mische(geschosse.pos[i * 3 + 1]); mische(geschosse.pos[i * 3 + 2]); }
     mische(ereignisse.detonationen.length); mische(ereignisse.treffer.length); mische(splitter.anzahlAktiv);
     return h.toString(16);
@@ -792,5 +910,5 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   function fremdTreffer(ziel, schaden) { if (schaden > 0) treffe(ziel, schaden); }
 
   return { tuerme, geschosse, splitter, ereignisse, schritt, zuruecksetzen, pruefsumme, einstellen, einstellung, setzeRahmen, rahmen, setzeReichweite,
-    erreichbar, amSchiff, fremdTreffer, get schrittNr() { return schrittNr; } };
+    erreichbar, amSchiff, fremdTreffer, setzeGatlingMunition, get gatlingWahl() { return gatlingWahl; }, get schrittNr() { return schrittNr; } };
 }

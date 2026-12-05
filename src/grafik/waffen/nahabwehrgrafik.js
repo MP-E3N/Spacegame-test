@@ -1,17 +1,19 @@
-// ZWECK: Darstellung der Abwehrblase (Runde 36): NB-PDC-Lafetten am Rumpf (drehen interpoliert), kurze orange Stoß-Leuchtspur
-//        von der Mündung zur Blase, Flak-Puffs auf der Blasen-Oberfläche (flakGrafik.puff), Abfang-Explosion
-//        (flakGrafik.explosion), Blasen-Hülle als kaum sichtbarer Kapsel-Schimmer mit Ringwellen an den Einschlagstellen.
+// ZWECK: Darstellung der Abwehrblase (R36 gebaut, R37 umgestellt — Nutzer: „die Blase soll kein Schild sein … die Flak-Effekte
+//        und Explosionen werden innerhalb dieser Blase erzeugt“). NB-PDC-Lafetten am Rumpf (drehen interpoliert), kurze orange
+//        Stoß-Leuchtspur von der Mündung zum Trefferort, kleine Flak-Puffs AM TREFFERORT (flakGrafik.puff), Abfang-Explosion
+//        (flakGrafik.explosion). R37: KEINE Hülle und keine Ringwellen mehr (kein Shader-Aufwand) — die Blase zeigt sich nur
+//        dort, wo sie wirkt. Zum Prüfen: dünner Debug-Umriss (je Rumpfkugel zwei Kreise mit Radius r + R), Standard AUS.
 // LIEFERT: erstelleNahabwehrGrafik({ szene, gefecht, schiffGruppe, flakGrafik }) → { nachSchritt(gefecht),
-//          aktualisiere(dt, alpha), setzeSichtbar(b), setzeEffekte(b), zaehler { puffs, puffsVerworfen, spuren, wellen },
-//          netze: [sockel, gehaeuse, rohr, spur, huelle] }
+//          aktualisiere(dt, alpha), setzeSichtbar(b), setzeEffekte(b), zaehler { puffs, puffsVerworfen, spuren, explosionen },
+//          netze: [sockel, gehaeuse, rohr, spur, umriss] }
 //          schiffGruppe = Gruppe des Schiffsmodells (lokal = Schiffs-Lokal der Sim; die Seite setzt Lage/Drehung je Bild).
-//          setzeSichtbar(b): Hülle (Schimmer) an/aus. setzeEffekte(b): Puffs, Stoß-Spuren und Ringwellen an/aus — die
+//          setzeSichtbar(b): Debug-Umriss an/aus (Standard aus). setzeEffekte(b): Puffs und Stoß-Spuren an/aus — die
 //          Abfang-Explosion (Rakete zerstört) bleibt immer (WARUM: man soll sehen, dass die Rakete stirbt).
-//          Ringwellen erscheinen auch bei unsichtbarer Hülle — die „unsichtbare Blase“ zeigt sich nur dort, wo sie wirkt.
 // REGEL: liest den Sim-Zustand nur. nachSchritt() nach JEDEM gefecht.schritt (Ereignisse des Schritts abholen, Lehre R6),
-//        aktualisiere() einmal pro Bild. 5 Draw-Calls (3 × InstancedMesh Lafette, 1 Spur-Band, 1 Hülle), keine Lichter,
-//        keine neuen Objekte pro Bild (Hülle wird nur bei Radius-Änderung neu gebaut). Puffs gedeckelt (PUFF.jeSek).
-// EINBAU (src/gefecht/gefecht.js, PL):
+//        aktualisiere() einmal pro Bild. 4 Draw-Calls (3 × InstancedMesh Lafette, 1 Spur-Band; Spur 0, wenn keine fliegt),
+//        Umriss +1 nur wenn sichtbar (sonst visible = false → 0). Keine Lichter, keine neuen Objekte pro Bild (Umriss wird
+//        nur bei Radius-Änderung neu gebaut). Puffs gedeckelt (PUFF.jeSek). Ereignis-Orte sind WELT (Sim R37).
+// EINBAU (src/gefecht/gefecht.js, PL) — unverändert seit R36:
 //        import { erstelleNahabwehrGrafik } from '../grafik/waffen/nahabwehrgrafik.js';
 //        const nbGrafik = erstelleNahabwehrGrafik({ szene: bild.scene, gefecht, schiffGruppe: modell.gruppe, flakGrafik: grafik });
 //        nach jedem gefecht.schritt: nbGrafik.nachSchritt(gefecht);  je Bild (nach dem Setzen der Schiffslage):
@@ -19,17 +21,18 @@
 import * as THREE from 'three';
 import { spurNetz } from './angreifergeschosse.js';
 
-const PUFF = { jeSek: 40, groesse: 1 };                  // Puffs je Sekunde höchstens (Rauch-/Glüh-Vorrat der Flak)
-const STOSS = { max: 48, dauer: 0.12, breite: 0.45, hell: 6, rand: [1.0, 0.42, 0.10], kern: [1.0, 0.85, 0.55] }; // eigene Flak = orange
-const WELLEN = 8;                                       // Ringwellen gleichzeitig (Uniform-Feld fester Größe → keine Neukompilierung)
-const WELLE = { tempo: 90, breite: 7, dauer: 1.1 };      // m/s, m, s
-const ABFANG_GROESSE = 0.35;                             // flakGrafik.explosion
+// R37: Puffs und Abfang-Explosion 0,6 × R36 (Nutzer: Effekte IN der Blase, nah am Rumpf — R36-Größe deckte das Schiff zu)
+const PUFF = { jeSek: 40, groesse: 0.6 };                // Puffs je Sekunde höchstens (Rauch-/Glüh-Vorrat der Flak)
+const ABFANG_GROESSE = 0.21;                             // flakGrafik.explosion (R36: 0,35)
+// Stoß-Spur: der Treffer ist schon fällig, wenn das Ereignis kommt → Kopf fliegt in `dauer` von der Mündung zum Trefferort
+const STOSS = { max: 48, dauer: 0.1, breite: 0.45, hell: 6, rand: [1.0, 0.42, 0.10], kern: [1.0, 0.85, 0.55] }; // eigene Flak = orange
+const UMRISS = { segmente: 48, farbe: 0x4fa8ff, deckkraft: 0.35 };
 const LAF = { rohrL: 3.2, rohrR: 0.13, gehB: 1.5, gehH: 1.0, gehT: 1.7, sockelR: 0.75 };
 
 export function erstelleNahabwehrGrafik({ szene, gefecht, schiffGruppe, flakGrafik }) {
   const nb = gefecht.nahabwehr, L = nb.lafetten, NL = L.length;
-  const zaehler = { puffs: 0, puffsVerworfen: 0, spuren: 0, wellen: 0 };
-  let sichtbar = true, effekte = true, uhr = 0, puffKonto = PUFF.jeSek, gelesen = nb.zaehler.ereignisse;
+  const zaehler = { puffs: 0, puffsVerworfen: 0, spuren: 0, explosionen: 0 };
+  let sichtbar = false, effekte = true, puffKonto = PUFF.jeSek, gelesen = nb.zaehler.ereignisse;
 
   // ---------- Lafetten (3 InstancedMesh, Kinder der Schiffsgruppe) ----------
   const mat = new THREE.MeshStandardMaterial({ color: 0x5b5e57, metalness: 0.6, roughness: 0.6 });
@@ -56,60 +59,32 @@ export function erstelleNahabwehrGrafik({ szene, gefecht, schiffGruppe, flakGraf
   const S = spurNetz(szene, STOSS.max, STOSS.breite, STOSS.rand, STOSS.kern, 'nb-pdc-spur');
   const st = { pdc: new Int16Array(STOSS.max).fill(-1), ziel: new Float32Array(STOSS.max * 3), alter: new Float32Array(STOSS.max).fill(99), zeiger: 0 };
 
-  // ---------- Hülle (Kapsel, Kind der Schiffsgruppe) ----------
-  const uWellen = Array.from({ length: WELLEN }, () => new THREE.Vector4(0, 0, 0, -99));
-  const huelleMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
-    uniforms: { uZeit: { value: 0 }, uRand: { value: 1 }, uWelle: { value: 1 }, uWellen: { value: uWellen },
-      uFarbe: { value: new THREE.Vector3(0.35, 0.65, 1.0) }, uTempo: { value: WELLE.tempo }, uBreite: { value: WELLE.breite }, uDauer: { value: WELLE.dauer } },
-    vertexShader: /* glsl */`
-      varying vec3 vLokal; varying vec3 vN; varying vec3 vZurKam;
-      void main() {
-        vLokal = position;
-        vec4 w = modelMatrix * vec4(position, 1.0);
-        vN = normalize(mat3(modelMatrix) * normal);
-        vZurKam = cameraPosition - w.xyz;
-        gl_Position = projectionMatrix * viewMatrix * w;
-      }`,
-    fragmentShader: /* glsl */`
-      uniform float uZeit; uniform float uRand; uniform float uWelle; uniform vec4 uWellen[${WELLEN}];
-      uniform vec3 uFarbe; uniform float uTempo; uniform float uBreite; uniform float uDauer;
-      varying vec3 vLokal; varying vec3 vN; varying vec3 vZurKam;
-      void main() {
-        float f = 1.0 - abs(dot(normalize(vN), normalize(vZurKam)));
-        float rand = pow(max(f, 0.0), 4.0) * 0.07 * uRand;
-        float w = 0.0;
-        for (int i = 0; i < ${WELLEN}; i++) {
-          float a = uZeit - uWellen[i].w;
-          if (a < 0.0 || a > uDauer) continue;
-          float d = distance(vLokal, uWellen[i].xyz);
-          float x = (d - a * uTempo) / uBreite;
-          w += exp(-x * x) * (1.0 - a / uDauer) * exp(-d / 140.0);
+  // ---------- Debug-Umriss (Kind der Schiffsgruppe): je Rumpfkugel ein Kreis in XZ und einer in YZ, Radius r + R ----------
+  // WARUM Kugeln statt Kapsel: die Blase ist der Raum mit Abstand ≤ R zur nächsten Rumpfkugel (Sim R37) — die Kreise
+  // zeigen genau diese Grenze (Überschneidungen im Inneren sind beim Prüfen gewollt sichtbar).
+  const kugeln = gefecht.daten?.kugeln ?? [];
+  const umriss = new THREE.LineSegments(new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: UMRISS.farbe, transparent: true, opacity: UMRISS.deckkraft, depthWrite: false }));
+  umriss.name = 'nb-blase-umriss'; umriss.frustumCulled = false; umriss.visible = false;
+  schiffGruppe.add(umriss);
+  let umrissRadius = -1;
+  function baueUmriss() {
+    const n = UMRISS.segmente, a = new Float32Array(kugeln.length * 2 * n * 6);
+    let o = 0;
+    for (const k of kugeln) {
+      const r = k.r + nb.radius;
+      for (let ebene = 0; ebene < 2; ebene++) for (let j = 0; j < n; j++) {
+        const w0 = j / n * 2 * Math.PI, w1 = (j + 1) / n * 2 * Math.PI;
+        for (const w of [w0, w1]) {
+          const c = Math.cos(w) * r, sn = Math.sin(w) * r;
+          a[o++] = k.x + (ebene === 0 ? c : 0); a[o++] = k.y + (ebene === 0 ? 0 : c); a[o++] = k.z + sn;
         }
-        float hell = min(rand + w * 0.55 * uWelle, 3.0);
-        gl_FragColor = vec4(uFarbe * hell, 1.0);
-      }`,
-  });
-  let huelleRadius = -1;
-  const huelle = new THREE.Mesh(new THREE.BufferGeometry(), huelleMat);
-  huelle.name = 'nb-blase'; huelle.renderOrder = 9; huelle.frustumCulled = false;
-  schiffGruppe.add(huelle);
-  const huelleInv = new THREE.Matrix4();
-  function baueHuelle() {
-    const K = nb.kapsel, R = K.rKern + nb.radius, len = Math.max(0.01, K.zB - K.zA);
-    huelle.geometry.dispose();
-    huelle.geometry = new THREE.CapsuleGeometry(R, len, 12, 40); // Achse Y → Drehung auf Schiffs-Z
-    huelle.rotation.set(Math.PI / 2, 0, 0); huelle.position.set(0, 0, (K.zA + K.zB) / 2);
-    huelle.updateMatrix(); huelleInv.copy(huelle.matrix).invert();
-    huelleRadius = nb.radius;
-  }
-  baueHuelle();
-  let wZeiger = 0, letzteWelle = -99;
-  const hw = new THREE.Vector3();
-  function neueWelle(ortWelt) {
-    schiffGruppe.updateWorldMatrix(true, false);
-    hw.copy(ortWelt); schiffGruppe.worldToLocal(hw); hw.applyMatrix4(huelleInv);
-    uWellen[wZeiger].set(hw.x, hw.y, hw.z, uhr); wZeiger = (wZeiger + 1) % WELLEN; letzteWelle = uhr; zaehler.wellen++;
+      }
+    }
+    umriss.geometry.dispose();
+    umriss.geometry = new THREE.BufferGeometry();
+    umriss.geometry.setAttribute('position', new THREE.BufferAttribute(a, 3));
+    umrissRadius = nb.radius;
   }
 
   // ---------- Ereignisse je Sim-Schritt ----------
@@ -119,11 +94,10 @@ export function erstelleNahabwehrGrafik({ szene, gefecht, schiffGruppe, flakGraf
     if (Z - gelesen > ring) gelesen = Z - ring;
     for (; gelesen < Z; gelesen++) {
       const ev = n.ereignisse[gelesen % ring];
-      if (ev.art === 'abfang') { flakGrafik.explosion(ev.ort, ABFANG_GROESSE); if (effekte) { neueWelle(ev.ort); stoss(ev); } continue; }
-      if (!effekte) continue;
-      if (ev.art === 'durch') { neueWelle(ev.ort); continue; }
+      if (ev.art === 'abfang') { flakGrafik.explosion(ev.ort, ABFANG_GROESSE); zaehler.explosionen++; if (effekte) stoss(ev); continue; }
+      // 'durch' (Rakete am Rumpf): den Einschlag zeichnet die Raketen-/Schadensgrafik — hier nichts
+      if (!effekte || ev.art === 'durch') continue;
       stoss(ev);
-      if (ev.art === 'jaeger') neueWelle(ev.ort);
       if (puffKonto >= 1) { puffKonto--; flakGrafik.puff(ev.ort, PUFF.groesse); zaehler.puffs++; } else zaehler.puffsVerworfen++;
     }
   }
@@ -136,9 +110,7 @@ export function erstelleNahabwehrGrafik({ szene, gefecht, schiffGruppe, flakGraf
   // ---------- je Bild ----------
   const mund = new THREE.Vector3();
   function aktualisiere(dt, alpha) {
-    uhr += dt;
     puffKonto = Math.min(PUFF.jeSek, puffKonto + PUFF.jeSek * dt);
-    if (nb.radius !== huelleRadius) baueHuelle();
     // Lafetten interpoliert drehen
     for (let i = 0; i < NL; i++) {
       const l = L[i];
@@ -149,7 +121,7 @@ export function erstelleNahabwehrGrafik({ szene, gefecht, schiffGruppe, flakGraf
       e.set(0, gierI[i], 0); q.setFromEuler(e); m4.compose(p, q, s); gehaeuse.setMatrixAt(i, m4);
     }
     rohr.instanceMatrix.needsUpdate = gehaeuse.instanceMatrix.needsUpdate = NL > 0;
-    // Stoß-Spuren: Kopf fliegt in STOSS.dauer von der Mündung zur Blase
+    // Stoß-Spuren: Kopf fliegt in STOSS.dauer von der Mündung zum Trefferort
     schiffGruppe.updateWorldMatrix(true, false);
     const K = S.puffer.aKopf.array, SW = S.puffer.aSchweif.array, H = S.puffer.aHell.array;
     let n = 0;
@@ -169,14 +141,13 @@ export function erstelleNahabwehrGrafik({ szene, gefecht, schiffGruppe, flakGraf
     }
     S.g.instanceCount = zaehler.spuren = n;
     S.puffer.aKopf.needsUpdate = S.puffer.aSchweif.needsUpdate = S.puffer.aHell.needsUpdate = true;
-    // Hülle: nur zeichnen, wenn Schimmer an (und Blase an) oder eine Welle läuft — sonst 0 Draw-Calls
-    const U = huelleMat.uniforms;
-    U.uZeit.value = uhr; U.uRand.value = sichtbar && nb.an ? 1 : 0; U.uWelle.value = effekte ? 1 : 0;
-    huelle.visible = (sichtbar && nb.an) || (effekte && uhr - letzteWelle < WELLE.dauer);
+    // Debug-Umriss: nur sichtbar + Blase an; Neubau nur bei Radius-Änderung (und erst, wenn er gebraucht wird)
+    umriss.visible = sichtbar && nb.an && kugeln.length > 0;
+    if (umriss.visible && nb.radius !== umrissRadius) baueUmriss();
   }
 
   function setzeSichtbar(b) { sichtbar = !!b; }
   function setzeEffekte(b) { effekte = !!b; }
 
-  return { nachSchritt, aktualisiere, setzeSichtbar, setzeEffekte, zaehler, netze: [sockel, gehaeuse, rohr, S.netz, huelle] };
+  return { nachSchritt, aktualisiere, setzeSichtbar, setzeEffekte, zaehler, netze: [sockel, gehaeuse, rohr, S.netz, umriss] };
 }
