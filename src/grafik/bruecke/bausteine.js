@@ -152,6 +152,20 @@ export const AUSSEN = { breite: 3.0, format: 16 / 9, rahmen: 0.07, tiefe: 0.12 }
 /** Kapitänspult am Tischrand: kleiner Keil. */
 const KAP_PROFIL = [[0, 0.86], [0, 1.02], [0.26, 1.16], [0.32, 1.16], [0.32, 0.86]];
 const KAP_C = Math.atan2(0.14, 0.26);
+/** R39 (Nutzer: „Kapitänskonsole schwebt, nicht mit Boden und Tisch verbunden“): Sockel + Steg unter dem Kapitänspult als EIN
+ *  Profilkörper (d = Abstand von der Pult-Hinterkante Richtung Tisch, y). Kapitänsseite: Fußnische (d 0,10 bis y 0,12) und
+ *  5 cm unter die Pultkante zurückgesetzt; oben greift er in den Pultkörper (y 0,90 > Unterkante 0,86 — keine deckungsgleichen
+ *  Flächen); tischwärts verlässt die Oberkante die Pult-Front bei y 0,991 (Steg-Deckel) und taucht bei r ≈ 1,81 unter die Randschräge (Rand außen r 1,83,
+ *  y 0,95–0,99); darunter läuft die Stirn 3 cm innerhalb des Konus (r 1,05 → 1,5) bis in den Rahmenfuß (r 1,25–1,3, y 0–0,1).
+ *  WARUM nie über 0,998: der Gradring liegt auf y 1,121 bis r 1,856, nichts Neues darf dort über 1,02 (E-R39-3); 0,998 hält
+ *  auch die R36-Eckenprüfung (nur y > 1,005) unberührt. Eintauchtiefe am Konus für |x| ≤ KAP_SOCKEL.breite/2 gerechnet:
+ *  nötig d ≥ 2,19 − √(r² − x²) = 0,749 (y 0,84) bzw. 1,207 (y 0,10); die Funktion ist konvex, die Sehne liegt also überall darüber. */
+const KAP_SOCKEL = {
+  breite: 0.74,
+  profil: [[0.10, 0], [0.10, 0.12], [0.05, 0.17], [0.05, 0.90], [0.30, 0.998], [0.42, 0.955], [0.60, 0.90], [0.78, 0.83], [1.24, 0.10], [1.24, 0]],
+  /** Fußplatte (rahmen) unter dem Sockel: so breit wie das Pult, vorn 2 cm vor der Fußnische, tischwärts bis in den Rahmenfuß. */
+  platte: { breite: 0.80, d0: 0.08, d1: 1.0, hoehe: 0.025 },
+};
 
 /** Feste Streufunktion 0..1 (Flackern ohne Math.random, gleich bei gleicher Zeit). */
 export function streu(n) {
@@ -846,6 +860,10 @@ export function baueLagetisch(W, { tz }) {
   const KAP_VORNE = 1.87, KAP_TIEFE = KAP_PROFIL[KAP_PROFIL.length - 1][0];
   const kapB = M(0, 0, TZ - KAP_VORNE - KAP_TIEFE, 0, Math.PI);
   profilKoerper('pult', KAP_PROFIL, 0.8, kapB);
+  // R39 (E-R39-3): Sockel bis zum Boden + Steg in den Tischkörper (KAP_SOCKEL) — gleiche Netze pult/rahmen, kein Draw-Call mehr
+  profilKoerper('pult', KAP_SOCKEL.profil, KAP_SOCKEL.breite, kapB);
+  const FP = KAP_SOCKEL.platte;
+  kasten('rahmen', FP.breite, FP.hoehe, FP.d1 - FP.d0, mal(kapB, M(0, FP.hoehe / 2, -(FP.d0 + FP.d1) / 2)));
   const kapFlM = (vor) => mal(kapB, M(0, 1.09 + Math.cos(KAP_C) * vor, -0.13 + Math.sin(KAP_C) * vor, KAP_C - Math.PI / 2));
   kasten('rahmen', 0.58, 0.27, 0.02, kapFlM(0.004));
   const kapSchirm = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.22), schirmMat('bernstein'));
@@ -862,8 +880,10 @@ export function baueLagetisch(W, { tz }) {
     const a = (7.5 + k * 15) * Math.PI / 180, hx = TISCH.hindernis * Math.cos(a), hz = TISCH.hindernis * Math.sin(a);
     hindernisse.push(rund3({ minX: -hx, maxX: hx, minZ: TZ - hz, maxZ: TZ + hz }));
   }
-  // Pult als Hindernis: Profil + 4 cm hinten, bis an den Tischrand vorn (R36: r 1,83 … 2,23, wandert mit kapB)
-  hindernisse.push(rund3({ minX: -0.42, maxX: 0.42, minZ: TZ - KAP_VORNE - KAP_TIEFE - 0.04, maxZ: TZ - TISCH.rand }));
+  // Pult als Hindernis: Profil + 4 cm hinten, bis an den Tischrand vorn (R36: r 1,83 … 2,23, wandert mit kapB).
+  // R39: vorn bis r 1,70 — Fußplatte/Steg (|x| ≤ 0,40) stehen zwischen r 1,72 und 1,83 auch neben dem schmalsten
+  // Tisch-Rechteck (82,5°: nur |x| ≤ 0,24); Breite unverändert, Sockel (±0,37) und Fußplatte (±0,40) bleiben innerhalb ±0,42.
+  hindernisse.push(rund3({ minX: -0.42, maxX: 0.42, minZ: TZ - KAP_VORNE - KAP_TIEFE - 0.04, maxZ: TZ - 1.70 }));
   return { kapB, kapFlM, kapSchirm, feld, bedien: { feed } };
 }
 

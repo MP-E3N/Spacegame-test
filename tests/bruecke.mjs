@@ -38,6 +38,8 @@
 //   R35 (E-R35-4/5): 17) Waffen-Kamera fest im Feld (Reihe, Ebene, Feld, Pult-Ecken ≥ 0,1 m frei, Haube), Navigator
 //      halbe Tafel + Schubhebel im Fach (5 Stellungen im Feld/Rahmen, Strahlen Stand/Rahmen → Tafel/Lage/Regler 0 am Hebel),
 //      Kapitänsschirm + Schalter über dem Gradring (platte + 3 mm), Q-Ansicht Schild/Griff frei.
+//   R39 (E-R39-3): 18) Kapitänspult auf Sockel + Steg — seitlich kein Durchblick, Boden unter dem Pult von 7 Augen
+//      unsichtbar, tiefste Ecke 0, nichts von pult/rahmen/spanten über y 1,02 innerhalb r 1,856 (Gradring).
 //   Jede Gegenprobe füttert die Prüfung mit absichtlich falschen Daten und MUSS anschlagen.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“ je Variante; Exit-Code 1 bei FEHLER.
 //   `node tests/bruecke.mjs` = Vergleich + beide Varianten (je ein Kindprozess) · `node tests/bruecke.mjs b` = nur B ·
@@ -1549,6 +1551,57 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
     const zuG = pruefe(); ziele.pop();
     zeile('Gegenprobe: Klappen-großes Blech 3 % vor dem Schild', 'verdeckt', zuG.length ? zuG.length + ' verdeckt' : 'NICHT erkannt', zuG.length > 0);
   }
+}
+
+// ---- R39 (E-R39-3): Kapitänspult steht auf dem Boden und geht in den Tischkörper über (Sockel + Steg) ----
+// Vorher (R36–R38): Pult schwebte bei y 0,86–1,16 über r 1,87–2,19; seitlich 6770 von 7044 Strahlen frei durch, Boden unter
+// dem Pult vom Stand-Auge 361/760 und vom gebeugten 31/760 Rasterpunkten sichtbar (Messskript R39, feineres Raster).
+{
+  const TM = L.mitte, heck = new THREE.Vector3(stande.kapitaen.x - TM.x, 0, stande.kapitaen.z - TM.z).normalize();
+  const quer = new THREE.Vector3(-heck.z, 0, heck.x);
+  /** Punkt quer x, Höhe y, Abstand r von der Tischmitte zur Heckseite (Pult-Achse). */
+  const P = (x, y, r) => TM.clone().setY(y).addScaledVector(heck, r).addScaledVector(quer, x);
+  const rTisch = (y) => (y < 0.1 ? 1.3 : y < 0.84 ? 1.05 + (y - 0.1) / 0.76 * 0.45 : 1.83); // Rahmenfuß · Konus · Rand
+  // 1) Seitlich (quer, beide Richtungen) zwischen Tischkörper und Fußnische (r ≤ 2,08), y 0,02–0,97: kein Durchblick
+  const seitlich = (r0, r1, mitTisch) => {
+    let frei = 0, n = 0;
+    for (let y = 0.02; y <= 0.971; y += 0.05) for (let r = r0; r <= r1 + 1e-9; r += 0.03) {
+      if (mitTisch && r < rTisch(y) + 0.01) continue;
+      for (const s of [1, -1]) { n++; if (sichtAuf(P(s * 0.6, y, r), P(-s * 0.6, y, r)) === 'frei') frei++; }
+    }
+    return { frei, n };
+  };
+  const s1 = seitlich(1.0, 2.08, true), s1G = seitlich(2.27, 2.45, false);
+  zeile('R39: Durchblick seitlich unter dem Kapitänspult und zwischen Pult und Tischkörper (y 0,02–0,97, bis r 2,08)', '0', `${s1.frei} von ${s1.n}`, s1.n > 300 && s1.frei === 0);
+  zeile('Gegenprobe: dieselben Strahlen hinter dem Pult (r 2,27–2,45, Kapitänsseite)', '≥ 90 % frei', `${s1G.frei} von ${s1G.n}`, s1G.frei >= 0.9 * s1G.n);
+  // 2) Boden in der Sockel-Grundfläche (|x| ≤ 0,36, r 1,30–2,08) von gebeugt, Stand, vorn, beiden Seiten (tief/hoch): unsichtbar
+  const augen39 = { gebeugt: auge.gebeugt, Stand: stande.kapitaen, vorn: P(0, 1.0, 3.2), 'links tief': P(1.6, 0.5, 1.9),
+    'rechts tief': P(-1.6, 0.5, 1.9), 'links hoch': P(1.6, 1.4, 1.9), 'rechts hoch': P(-1.6, 1.4, 1.9) };
+  const boden = (xs, rs) => Object.entries(augen39).map(([n, a]) => {
+    let k = 0; for (const x of xs) for (const r of rs) if (sichtAuf(a, P(x, 0.0005, r)) === 'frei') k++;
+    return [n, k];
+  });
+  const reihe = (a, b, d) => { const o = []; for (let v = a; v <= b + 1e-9; v += d) o.push(v); return o; };
+  const b1 = boden(reihe(-0.36, 0.36, 0.08), reihe(1.30, 2.08, 0.06));
+  const bG = boden([-0.55, 0.55], reihe(1.90, 2.10, 0.05));
+  zeile('R39: Boden unter Kapitänspult/Steg sichtbar (10 × 14 Punkte je Auge) — ' + b1.map(([n]) => n).join(' / '), '0 je Auge',
+    b1.map(([, k]) => k).join(' / '), b1.every(([, k]) => k === 0));
+  zeile('Gegenprobe: Boden 0,55 m neben der Pult-Achse (2 × 5 Punkte) von denselben Augen', '> 0 bei Stand + Seiten hoch',
+    bG.map(([, k]) => k).join(' / '), bG[1][1] > 0 && bG[5][1] > 0 && bG[6][1] > 0);
+  // 3) Gradring-Regel (E-R39-3): keine Ecke der Netze pult/rahmen/spanten innerhalb r 1,856 zwischen y 1,02 und 1,5
+  let hoch = 0, sockelY = Infinity; const v = new THREE.Vector3();
+  B.szene.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !/^raum:(pult|rahmen|spanten)$/.test(o.name)) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const d = v.clone().sub(TM).setY(0), r = d.dot(heck), x = d.dot(quer);
+      if (Math.hypot(d.x, d.z) < 1.856 && v.y > 1.02 && v.y < 1.5) hoch++;
+      if (Math.abs(x) < 0.39 && r > 1.87 && r < 2.19) sockelY = Math.min(sockelY, v.y);
+    }
+  });
+  zeile('R39: Ecken pult/rahmen/spanten über dem Gradring-Bereich (r < 1,856, y 1,02–1,5)', '0', hoch, hoch === 0);
+  zeile('R39: tiefste Ecke unter dem Kapitänspult (|x| < 0,39, r 1,87–2,19) = Abstand zum Boden', '0,000 m', sockelY.toFixed(3) + ' m', sockelY < 0.001);
 }
 
 // ---------------- Ausgabe ----------------
