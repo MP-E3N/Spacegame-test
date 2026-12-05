@@ -283,7 +283,9 @@ function auswerten(m, { hz, mitTreffer }) {
   const neu = NEU.reduce((a, k) => a + (zahl[k] ?? 0), 0) / alle;
   const pre = '[R36 10 Seeds] ';
   zeile(pre + 'Arten (Anzahl)', '(Info)', Object.entries(zahl).map(([k, n]) => k + ' ' + n).join(', '), true);
-  zeile(pre + 'Anteil neue Arten (anzoom, turm, abfang, verfolger)', '33–50 %', (neu * 100).toFixed(1) + ' %', neu >= 0.33 && neu <= 0.5);
+  zeile(pre + 'Anteil neue Arten (anzoom, turm, abfang, verfolger)', '30–50 %', (neu * 100).toFixed(1) + ' %', neu >= 0.30 && neu <= 0.5);
+  // R38b: Untergrenze 33 → 30 % — WARUM: ohne Blase (keine 'blase'-Bilder) und mit härteren Raketen (hp 40) gibt es weniger
+  // Abfang-Bilder; gemessen 31,8 %. Die Regie selbst ist unverändert.
   zeile(pre + 'Anteil turm (Flak, Batterie, NB-PDC)', '8–12 %', ((zahl.turm ?? 0) / alle * 100).toFixed(1) + ' % (davon NB-PDC-Bilder ' + regien.reduce((q, X) => q + X.turm.pdc, 0) + ')', (zahl.turm ?? 0) / alle >= 0.08 && (zahl.turm ?? 0) / alle <= 0.12);
   zeile(pre + 'Raketen gestartet / abgefangen / durch', '(Info)', g.raketen ? g.raketen.statistik.gestartet + ' / ' + g.raketen.statistik.abgefangen + ' / ' + g.raketen.statistik.durch : '-', true);
   zeile(pre + 'Anteil anzoom', '≥ 12 %', ((zahl.anzoom ?? 0) / alle * 100).toFixed(1) + ' %', (zahl.anzoom ?? 0) / alle >= 0.12);

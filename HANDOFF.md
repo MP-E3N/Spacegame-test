@@ -4,12 +4,26 @@
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 38 gepusht**, 2026-12-05).
-> **Neuester Stand: Runde 38 (2026-12-05, Schnellrunde OHNE Kickoff auf Nutzerwunsch):** PDC + Blase entfernt, Flak schießt auf
+> **R38b (gleicher Tag):** Sperrfeuer bekämpft Raketen ab 1,8 km gezielt (1 Turm, 120 m Streuung), Raketen-hp 40 — gepusht, siehe Abschnitt R38b.
+> **Runde 38 (2026-12-05, Schnellrunde OHNE Kickoff auf Nutzerwunsch):** PDC + Blase entfernt, Flak schießt auf
 > Raketen (große Explosion), Zielpriorität AUTO/JÄGER/RAKETE, Sperrfeuer ohne Gegner behoben, Flak-Reichweite live auf allen
 > Schirmen, A/D schneller. **R38 committet + gepusht** (57fceb6), `npm test` grün. Nutzer testet selbst. Offen: Gatlings
 > verstummen nach ~60 s (R36/R37); Raketen auf dem Holotisch; Nutzerfragen am Ende des R38-Abschnitts. Nicht im Repo (bewusst):
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
+
+## Runde 38b (2026-12-05, Nachtrag ohne Kickoff) — Sperrfeuer gegen Raketen (committet + gepusht)
+- **Befund (Nutzerfrage „Raketen nehmen erst Schaden unter dem Mindestabstand“):** gemessen im Sperrfeuer 95 % des
+  Raketen-Schadens erst unter 900 m (Killzone). Räume sind für Jäger (~130 m/s) gebaut; eine Rakete (450 m/s) ist in
+  ~0,25 s durch eine 60-m-Splitterwolke. Zielfeuer traf schon ab 2,5 km (100 %).
+- **Änderung:** `RAKETE_KZ` in turmziel.js — Raketen treten schon bei **1800 m** (aus 1900) in die Killzone, dort aber nur
+  **1 Turm** je Rakete mit **120 m** Streuung; unter 900 m wie bisher 2–3 Türme eng. Alarm/Leuchtspur aller Türme nur für
+  echte Nähe (< 900 m). Raketen-**hp 30 → 40** (sonst 98–100 % jeder Salve).
+- **Messung** (stehend, 6 Richtungen, % abgeschossen Salve 8/16/24): Sperrfeuer vorher 92/82/62, mit 6 Jägern 67/50/38 →
+  jetzt **88/76/57**, mit Jägern **71/70/59**. Zielfeuer 100/99/94 (mit Jägern 90/84/80). Es geht immer etwas durch.
+  Der Gewinn kommt v. a. daher, dass die Türme bei 900 m schon auf der Rakete liegen; Treffer > 1 km bleiben im Sperrfeuer selten (~7 %).
+- `tests/actionkamera.mjs`: Untergrenze „Anteil neue Arten“ 33 → 30 % (gemessen 31,8 %, weniger Abfang-Bilder). `npm test` grün.
+- **Nutzer fragen:** Quote so richtig? Im Spiel sichtbar, dass die Türme früher auf Raketen schwenken?
 
 ## Runde 38 (2026-12-05, Schnellrunde ohne Kickoff) — Nutzerliste 5 Punkte
 - **PDC + Blase entfernt:** `src/sim/waffen/nahabwehr.js`, `src/grafik/waffen/nahabwehrgrafik.js`, `tests/nahabwehr.mjs` gelöscht

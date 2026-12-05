@@ -31,7 +31,9 @@ export const RAKETE = Object.freeze({
   zaeh: 0.03,       // Anteil der Raketen, deren Abfang sicher misslingt (Zünder/Härtung) — WARUM: nie 100-%-Schutz
   // R38: als Flak-Ziel. WARUM hp 30 (Messung R38, Bollwerk stehend, 7 Salven 8–24 aus verschiedenen Richtungen):
   // hp 20 → 73 % abgefangen, 30 → 60 %, 40 → 30 %, 60 → 9 %. Genau von achtern (Triebwerke) bleibt ein toter Winkel.
-  r: 3, hp: 30, ID0: 1000000, ring: 32,
+  // R38b: hp 40 — WARUM: die Raketen-Killzone (turmziel RAKETE_KZ) richtet Türme ab 1,8 km; mit hp 30 fielen dann 98 %
+  // einer 8er-Salve. Mit 40: Sperrfeuer 88/76/57 % (Salve 8/16/24), Zielfeuer 100/99/94 %.
+  r: 3, hp: 40, ID0: 1000000, ring: 32,
 });
 
 export function erstelleRaketen({ startwert = 505 } = {}) {

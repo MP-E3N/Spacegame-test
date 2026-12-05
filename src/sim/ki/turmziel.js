@@ -90,6 +90,13 @@ export const PRIO = Object.freeze({
 });
 const prioVon = (p) => PRIO[p] ?? PRIO.auto;
 
+/** R38b (Nutzer: „Sperrfeuer wirksamer gegen Raketen, aber es soll immer etwas durchgehen“): Raketen-Eintritt in die
+ *  Killzone (m um die Schiffsmitte, Hysterese). Gilt in Sperr- UND Zielfeuer. Messung siehe HANDOFF R38b. */
+// Messung (Bollwerk stehend, 6 Richtungen, Sperrfeuer, % abgeschossen Salve 8/16/24, mit Raketen-hp 40):
+//   ohne (ein 900, hp 30): 92/82/62, mit 6 Jägern 67/50/38 · 1800 + 2 Türme + eng: 100/99/97 (nichts geht durch)
+//   1800 + 1 Turm + Streu 60: 100/93/80 · Streu 120: 88/76/57, mit Jägern 71/70/59 (gewählt) · Streu 200: weniger.
+// WARUM die Türme vorab auf der Rakete liegen: bei 900 m sind sie schon ausgerichtet — das bringt den größten Teil.
+export const RAKETE_KZ = { ein: 1800, aus: 1900, tuerme: 1, streu: 120 };
 export const TURMKI = {
   // R38: Räume feuern nur, wenn ein Ziel höchstens Reichweite + feuerRand (m) weit weg ist
   feuerRand: 400,
@@ -185,7 +192,7 @@ export const TURMKI = {
     bremse: { gier: 57 * Math.PI / 180, nick: 47 * Math.PI / 180, abstand: 1200 },
   },
   // Killzone (R7, Entscheidung 3): Hysterese ein < 500 m, aus > 600 m um BATTERIE_MITTE, Alarm-Nachlauf 0,5 s
-  killzone: { ein: 500, aus: 600, nachlauf: 0.5, tuermeEiner: 3, tuermeJe: 2 },
+  killzone: { ein: 500, aus: 600, nachlauf: 0.5, tuermeEiner: 3, tuermeJe: 2 }, // Raketen: RAKETE_KZ
   // R23 Hauptbatterie (typ 'schwer') und CIC-Vorgaben
   schwer: {
     grossR: 12, panzerAb: 0.5,           // m, 0..1: ab hier „groß“ bzw. „gepanzert“ (Zielfeuer, Panzergranate)
@@ -495,17 +502,23 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   function killzone(dt, ziele, turmZustand) {
     const E = lage.eindringlinge;
     E.length = 0;
+    let echtNah = 0;
     for (let j = 0; j < ziele.length && j < MAXZ; j++) {
       const z = ziele[j];
       if (!z.aktiv || z.id !== nahId[j]) { nahSlot[j] = 0; nahId[j] = z.id; }
       if (!z.aktiv) continue;
       const d = L(z.pos.x - M.x, z.pos.y - M.y, z.pos.z - M.z);
-      if (nahSlot[j]) { if (d > KZ.aus) nahSlot[j] = 0; } else if (d < KZ.ein) nahSlot[j] = 1;
-      if (nahSlot[j]) E.push(z.id);
+      // R38b: Raketen treten früher ein (raketeEin) — WARUM: Sperrräume sind für Jäger (~130 m/s) gebaut; eine Rakete
+      // (450 m/s) fliegt in ~0,25 s durch eine Splitterwolke, gemessen kamen im Sperrfeuer 95 % des Raketen-Schadens
+      // erst unter 900 m. Jetzt bekommt sie früher gezieltes Feuer (2–3 Türme wie jeder Eindringling).
+      const rak = z.art === 'rakete', ein = rak ? RAKETE_KZ.ein : KZ.ein, aus = rak ? RAKETE_KZ.aus : KZ.aus;
+      if (nahSlot[j]) { if (d > aus) nahSlot[j] = 0; } else if (d < ein) nahSlot[j] = 1;
+      if (nahSlot[j]) { E.push(z.id); if (!rak || d < KZ.ein) echtNah++; }
     }
     const warAn = lage.nahbereich;
-    if (E.length) alarmRest = KZ.nachlauf; else alarmRest -= dt;
-    lage.nahbereich = E.length > 0 || alarmRest > 1e-9;
+    // WARUM echtNah: Alarm + Leuchtspur aller Türme nur für echte Nähe (< KZ.ein), nicht schon für eine Rakete in 1,6 km
+    if (echtNah) alarmRest = KZ.nachlauf; else alarmRest -= dt;
+    lage.nahbereich = echtNah > 0 || alarmRest > 1e-9;
     if (lage.nahbereich && !warAn) statistik.alarmAn++;
     // Türme zuteilen: Eindringlinge nach Entfernung, je 2 (einer allein: 3) nächste freie, nicht gesperrte Türme
     nahTurm.fill(-1);
@@ -525,7 +538,11 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
       }
       if (best < 0) break;
       zaehl[best] = -1; // als „vergeben“ markieren (wird unten zurückgesetzt)
-      for (let k = 0; k < je && frei > 0; k++) {
+      // R38b: Rakete noch außerhalb der echten Killzone → nur RAKETE_KZ.tuerme Türme. WARUM: mit 2–3 Türmen schon ab
+      // 1,8 km fielen 97–100 % jeder Salve (Nutzer: „es soll immer etwas durchgehen“).
+      const zb = ziele[best], weit = zb.art === 'rakete' && L(zb.pos.x - M.x, zb.pos.y - M.y, zb.pos.z - M.z) >= KZ.ein;
+      const jeHier = weit ? Math.min(je, RAKETE_KZ.tuerme) : je;
+      for (let k = 0; k < jeHier && frei > 0; k++) {
         let bt = -1, btD = Infinity;
         for (let i = 0; i < n; i++) {
           if (nahTurm[i] >= 0 || !teil[i]) continue;
@@ -553,6 +570,8 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     } else { b.punkt.x = z.pos.x; b.punkt.y = z.pos.y; b.punkt.z = z.pos.z; b.zuender = K.zuenderStrecke / v0; }
     const px = b.punkt.x - m.x, py = b.punkt.y - m.y, pz = b.punkt.z - m.z, d = L(px, py, pz) || 1;
     b.streuKugel = b.streuTiefe = Math.min(W.nahMax, K.streuKugel.nahAnteil * d);
+    // R38b: Rakete im Außenbereich der Raketen-Killzone → weitere Streuung (Sättigung statt Scharfschuss, es soll etwas durchgehen)
+    if (z.art === 'rakete' && L(z.pos.x - M.x, z.pos.y - M.y, z.pos.z - M.z) >= KZ.ein) b.streuKugel = b.streuTiefe = Math.max(b.streuKugel, RAKETE_KZ.streu);
     b.toleranz = kugelToleranz(b.streuKugel, d, b.leuchtspur, deckelDunkel);
     b.feuer = frei;
     zenitBremse(i, b, m);
