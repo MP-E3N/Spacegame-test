@@ -1,5 +1,5 @@
 // ZWECK: Shader der Flak-Effekte (Leuchtspur, Glühen = Mündungsblitz + Detonationskern, Rauchwolke mit Fake-Licht).
-// LIEFERT: spurMaterial(), gluehMaterial({ minPx?, rand? }), rauchMaterial() → THREE.ShaderMaterial (gemeinsame Uniform uPixel,
+// LIEFERT: spurMaterial({ breite?, farbeRand?, farbeKern?, bruecke? (R39: Gatling-Spur mit aAnteil) }), gluehMaterial({ minPx?, rand? }), rauchMaterial() → THREE.ShaderMaterial (gemeinsame Uniform uPixel,
 //          R37: gemeinsame Uniform uSonne aller Rauch-Materialien — die Flak-Grafik setzt beide je Bild)
 // REGEL: Alle Effekte sind Billboards auf InstancedBufferGeometry (ein Draw-Call je Art), Welt-Koordinaten in den
 //        Attributen, Mesh im Ursprung. HDR gedeckelt (min 30), pow nur mit max(basis, 0). Kein Licht in der Szene nötig.
@@ -14,8 +14,13 @@ export const uSonne = { value: new THREE.Vector3(0, 0, 1) };
 const additiv = { side: THREE.DoubleSide, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending };
 
 // ---------- Leuchtspur: Band zwischen Schweif und Kopf, zur Kamera gedreht ----------
-/** Leuchtspur. farbeRand/farbeKern (R14): Angreifer-Geschosse bekommen eine eigene Farbe; Standard = Flak (orange). */
-export function spurMaterial({ breite = 0.35, farbeRand = [1.0, 0.42, 0.10], farbeKern = [1.0, 0.85, 0.55] } = {}) {
+/** Leuchtspur. farbeRand/farbeKern (R14): Angreifer-Geschosse bekommen eine eigene Farbe; Standard = Flak (orange).
+ *  bruecke (R39, > 0): Spur mit Instanz-Attribut aAnteil — nur die vorderen aAnteil der Spur tragen das bisherige
+ *  Längsprofil (auf diesen Teil gestaucht), der Rest dahinter leuchtet konstant mit bruecke × Kopf-Helligkeit (Verbindung
+ *  zum Kopf des vorigen Bildes, siehe flakgrafik GATLING_SPUR). aAnteil = 1 ergibt genau das alte Profil.
+ *  Ohne bruecke (Angreifer, Raketen, NB-PDC) bleibt der Shader unverändert. */
+export function spurMaterial({ breite = 0.35, farbeRand = [1.0, 0.42, 0.10], farbeKern = [1.0, 0.85, 0.55], bruecke = 0 } = {}) {
+  if (bruecke > 0) return spurMaterialBruecke(breite, farbeRand, farbeKern, bruecke);
   return new THREE.ShaderMaterial({
     ...additiv,
     uniforms: { uPixel, uBreite: { value: breite }, uRand: { value: new THREE.Vector3(...farbeRand) }, uKern: { value: new THREE.Vector3(...farbeKern) } }, // m (R8: 0,7 -> 0,35, Nutzer: "kleiner")
@@ -41,6 +46,45 @@ export function spurMaterial({ breite = 0.35, farbeRand = [1.0, 0.42, 0.10], far
       void main() {
         float quer = max(1.0 - abs(vUv.x), 0.0);
         float laengs = pow(max(vUv.y, 0.0), 1.6);
+        vec3 farbe = mix(uRand, uKern, laengs * quer) * vHell * quer * quer * laengs;
+        gl_FragColor = vec4(min(farbe, vec3(30.0)), 1.0);
+      }`,
+  });
+}
+
+/** R39: Leuchtspur mit Brücke (siehe spurMaterial). Vertex wie spurMaterial + aAnteil; WARUM eigene Variante statt
+ *  Umbau: Angreifer-/Raketen-Spuren haben kein aAnteil-Attribut und sollen ihren Shader unverändert behalten. */
+function spurMaterialBruecke(breite, farbeRand, farbeKern, bruecke) {
+  return new THREE.ShaderMaterial({
+    ...additiv,
+    uniforms: { uPixel, uBreite: { value: breite }, uRand: { value: new THREE.Vector3(...farbeRand) }, uKern: { value: new THREE.Vector3(...farbeKern) },
+      uBruecke: { value: bruecke } },
+    vertexShader: /* glsl */`
+      attribute vec3 aKopf; attribute vec3 aSchweif; attribute float aHell; attribute float aAnteil;
+      uniform float uPixel; uniform float uBreite;
+      varying vec2 vUv; varying float vHell; varying float vAnteil;
+      void main() {
+        vec3 p = mix(aSchweif, aKopf, position.y);
+        vec3 achse = aKopf - aSchweif + vec3(0.0, 1e-4, 0.0);
+        vec3 zurKam = cameraPosition - p;
+        vec3 seite = normalize(cross(achse, zurKam) + vec3(1e-6));
+        float b = max(uBreite, 1.0 * uPixel * length(zurKam)); // mind. 1 px
+        vHell = aHell * uBreite / b;
+        vAnteil = aAnteil;
+        p += seite * position.x * b * 0.5;
+        vUv = position.xy;
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uRand; uniform vec3 uKern; uniform float uBruecke;
+      varying vec2 vUv; varying float vHell; varying float vAnteil;
+      void main() {
+        float quer = max(1.0 - abs(vUv.x), 0.0);
+        // heller Teil = vordere vAnteil der Spur, altes Profil darauf gestaucht (vAnteil = 1: genau wie spurMaterial)
+        float a = max(vAnteil, 1e-4);
+        float laengs = pow(max((vUv.y - (1.0 - a)) / a, 0.0), 1.6);
+        // Bruecke nur, wenn es einen Rest gibt (vAnteil < 1): schwach und konstant bis zum Schweif
+        laengs = max(laengs, uBruecke * step(1e-4, 1.0 - vAnteil));
         vec3 farbe = mix(uRand, uKern, laengs * quer) * vHell * quer * quer * laengs;
         gl_FragColor = vec4(min(farbe, vec3(30.0)), 1.0);
       }`,
