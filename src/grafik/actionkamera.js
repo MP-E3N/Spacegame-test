@@ -56,8 +56,10 @@ export const KINO = Object.freeze({
   anzoom: Object.freeze({ start: [45, 55], ende: [3.5, 10], ruck: 0.35, ruckEreignis: 0.7, u0: [0.65, 0.8] }),
   // R36: Turm-POV — Kamera kb × Mündungsabstand hinter, ku × Turmgröße über dem Zapfen (erste freie Stelle gilt)
   turmKam: Object.freeze([[1.2, 2.6], [0.8, 3.2], [0.4, 3.8], [0.1, 4.6]]),
-  // NB-PDC-POV: Kamera m hinter / m über dem Drehpunkt (kleine Lafette, Sockel 1,6 m)
-  pdcKam: Object.freeze([[4, 1.8], [2.5, 2.6], [1, 3.4]]),
+  // NB-PDC-POV: Kamera m hinter / m über dem Drehpunkt (kleine Lafette, Sockel 1,6 m). R37: höhere Stellen dazu — WARUM:
+  // die Lafetten sitzen in ihren (bewusst zu großen) Rumpfkugeln, die Hülle reicht bis 5,3 m über den Drehpunkt (Messung
+  // Bollwerk); mit 1,8–3,4 m lag die Kamera fast immer im Rumpf (R36: 1 PDC-Einstellung in 10 Seeds)
+  pdcKam: Object.freeze([[4, 1.8], [2.5, 2.6], [1, 3.4], [3, 4.5], [1.5, 5.5], [4, 6.5]]),
   reiss: Object.freeze({ anteil: 0.3, dauer: 0.22, winkel: 110 * G, nach: 25 * G }),
   // Sonne (R35 Nachbesserung): rand beim Auswählen über dem halben waagerechten Bildwinkel, schulter = Zuschlag (Angreifer
   // kurvt), schnitt = ab da zählt sie als „im Bild“ (wie verdeckt), halten = so weit drückt der Kameramann den Blick weg
@@ -112,7 +114,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     rumpfHoch: false, fov: 30, groesse: L, fill: 0.6, zoomSuche: false, crash: false, b: 30, nah: 1, blickZiel: false,
     // R36: Zoomfahrt (kurve = langsam/direkt, ruck = Feder), Turm, Rakete
     kurve: false, ruck: false, fStart: 30, fEnd: 30, tHalt: 0, tFahrt: 0, tZoomEnde: -1, u0: 0, boden: false,
-    turm: -1, pdc: -1, kb: 0, ku: 0, schussVor: 0, letzterSchuss: 0, rak: -1, rakAlter: 0, rakTot: false, rakVel: new THREE.Vector3(),
+    turm: -1, pdc: -1, kb: 0, ku: 0, schussVor: 0, letzterSchuss: 0, still: false, rak: -1, rakAlter: 0, rakTot: false, rakVel: new THREE.Vector3(),
   };
   const einstellung = { nr: 0, art: '', name: '', start: 0, alter: 0, dauer: 0, grund: 'start', schnitte: 0, verdeckt: false,
     zielWeg: false, wackel: 0, fov: 30, prio: 0, ziel: -1, sonne: false, reiss: false,
@@ -195,6 +197,13 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
       }
       if (!geschoben) return;
     }
+  }
+  /** Kamera der laufenden Einstellung aus Rumpf/Asteroiden schieben. R37: Turm/NB-PDC zusätzlich entlang der Turm-Hochachse
+   *  (tHoch, von kamPunkt gesetzt) — WARUM: die NB-PDC sitzen zwischen sich überlappenden Rumpfkugeln; das radiale Hinausschieben
+   *  (3 Durchgänge) schob die Kamera dort von einer Kugel in die nächste (SAAT 1: 14 Bilder im Rumpf, NB-PDC 10 · UNTEN). */
+  function kamRaus() {
+    hinaus(kamPos, E.modus === 'turm' ? 0.3 : marge);
+    if (E.modus === 'turm') for (let n = 0; n < 40 && drin(kamPos, 0.3); n++) kamPos.addScaledVector(tHoch, 0.5);
   }
   /** Sichtlinie a → b frei? mitRumpf: auch die Rumpfkugeln (Ziel außerhalb des Schiffs). */
   function frei(a, b, mitRumpf) {
@@ -279,11 +288,15 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     }
     return true;
   }
-  /** Ziel (Index in ziele), das Turm i gerade bekämpft — nur wenn er feuert (Gatling dreht / Batterie ausgerichtet) → −1 */
-  function turmZiel(i) {
+  /** Ziel (Index in ziele), das Turm i gerade bekämpft — nur wenn er feuert (Gatling dreht / Batterie ausgerichtet) → −1.
+   *  R37 still = true: auch eine Gatling, die ihr Ziel nur verfolgt (ausgerichtet, Rohre stehen) — WARUM: im Bollwerk-
+   *  Gefecht halten die Gatlings nach ~60 s das Feuer, obwohl Angreifer in 300–700 m stehen und die Türme ihnen folgen
+   *  (Messung R36 und R37 gleich); das Turm-Bild hing dann allein an der Hauptbatterie und damit am Gefechtsverlauf
+   *  (R37: Batterie ohne Ziel → Turm-Anteil 4,4 %). Ein Turm, der sein Ziel verfolgt, ist dasselbe Bild ohne Mündungsfeuer. */
+  function turmZiel(i, still = false) {
     const tu = TU[i], b = gefecht.ki?.befehle?.[i];
     if (!b || b.zielId == null || tu.gesperrt) return -1;
-    if (tu.typ !== 'schwer' && !(tu.spin > 0.25)) return -1; // Gatling dreht = feuert; Batterie: Ziel genügt (feuert in Salven)
+    if (!still && tu.typ !== 'schwer' && !(tu.spin > 0.25)) return -1; // Gatling dreht = feuert; Batterie: Ziel genügt (feuert in Salven)
     if (!tu.ausgerichtet) return -1; // WARUM: ein noch schwenkender Turm zeigt am Ziel vorbei (Ziel nicht im Bild)
     for (let k = 0; k < ziele.length; k++) {
       if (ziele[k].id !== b.zielId || !ziele[k].aktiv) continue;
@@ -302,7 +315,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     return d > 300 && d < 4000;
   }
   function turmDa() { // WARUM zielZaehl wie in bauTurm: sonst „da“, aber jeder Kandidat abgelehnt (Befund R36 echt: 25–45 % Fehlwahl)
-    for (let i = 0; i < NT; i++) { const zi = turmZiel(i); if ((zi >= 0 && zielZaehl(ziele[zi].id) < KINO.zielMax) || (zi < 0 && turmSperre(i))) return true; }
+    for (let i = 0; i < NT; i++) { const zi = turmZiel(i, true); if ((zi >= 0 && zielZaehl(ziele[zi].id) < KINO.zielMax) || (zi < 0 && turmSperre(i))) return true; }
     return pdcKandidat() >= 0;
   }
   // R36 Nachauftrag: letztes Ziel je Turm (für „Abschuss → der Turm, der es bekämpft hat“)
@@ -374,6 +387,19 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     const zu = -(dx * r2.x + dy * r2.y + dz * r2.z) / d;
     return zu > 1 ? abst / zu : Infinity;
   }
+  /** R37: Zeit (s) bis Rakete k den Rumpf erreicht (Rumpfabstand / Annäherung; ∞ = fliegt nicht darauf zu, ohne
+   *  nahabwehr.abstandRumpf ∞). Benutzt r1/r2. */
+  function rumpfZeit(k) {
+    const NB = gefecht.nahabwehr, R = gefecht.raketen, o = k * 3;
+    if (!NB?.abstandRumpf) return Infinity;
+    Qi.copy(Q).invert();
+    r1.set(R.pos[o] - S.x, R.pos[o + 1] - S.y, R.pos[o + 2] - S.z).applyQuaternion(Qi);
+    r2.set(R.vel[o] - z.vel.x, R.vel[o + 1] - z.vel.y, R.vel[o + 2] - z.vel.z).applyQuaternion(Qi);
+    const abst = NB.abstandRumpf(r1.x, r1.y, r1.z);
+    if (abst <= 0) return 0;
+    const h = 0.1, zu = (abst - NB.abstandRumpf(r1.x + r2.x * h, r1.y + r2.y * h, r1.z + r2.z * h)) / h;
+    return zu > 1 ? abst / zu : Infinity;
+  }
   /** aktive Rakete mit Eintrittszeit im Fenster (die früheste) → Index oder −1 */
   function raketeWahl(teMin, teMax, bevorzugt = -1) {
     const R = gefecht.raketen; if (!R?.aktiv || !(R.anzahlAktiv > 0)) return -1;
@@ -410,7 +436,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     E.art = art; E.start = t; E.dauer = dauer; E.prio = prio; E.subj = 'schiff'; E.lokal.set(0, 0, 0); E.idx = -1; E.id = -1;
     E.modus = 'welt'; E.off.set(0, 0, 0); E.drift.set(0, 0, 0); E.hoch.copy(OBEN).applyQuaternion(Q); E.rumpfHoch = false;
     E.zoomSuche = false; E.crash = false; E.groesse = L; E.fill = 0.6; E.nah = 1; E.blickZiel = false;
-    E.kurve = false; E.ruck = false; E.tZoomEnde = -1; E.boden = false; E.turm = -1; E.pdc = -1; E.rak = -1; E.rakTot = false; E.rakAlter = 0;
+    E.kurve = false; E.ruck = false; E.tZoomEnde = -1; E.boden = false; E.turm = -1; E.pdc = -1; E.rak = -1; E.rakTot = false; E.rakAlter = 0; E.still = false;
   }
   /** Blick kam → ziel mindestens `rand` (rad) neben der Sonne? */
   function sonneWeg(kam, ziel, rand) {
@@ -675,14 +701,15 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     if (!NT || !gefecht.ki?.befehle) return false;
     let benutzt = 0;
     for (let versuch = 0; versuch < 4; versuch++) {
-      let best = -1, bestW = -1, bestZ = -1;
+      let best = -1, bestW = -1, bestZ = -1, bestStill = false;
       for (let i = 0; i < NT && i < 31; i++) {
         if (benutzt & (1 << i)) continue;
-        const zi = turmZiel(i), sp = zi < 0 && turmSperre(i);
+        const zf = turmZiel(i), zi = zf >= 0 ? zf : turmZiel(i, true), sp = zi < 0 && turmSperre(i);
         if (zi < 0 && !sp) continue;
         if (zi >= 0 && zielZaehl(ziele[zi].id) >= KINO.zielMax) continue;
-        const w = ((TU[i].typ === 'schwer') === schwer ? 3 : 1) * (i === bevorzugt ? 6 : 1) * (zi >= 0 ? 2 : 1) * (0.2 + zufall());
-        if (w > bestW) { bestW = w; best = i; bestZ = zi; }
+        // R37: feuernde Türme vor verfolgenden (Faktor 3)
+        const w = ((TU[i].typ === 'schwer') === schwer ? 3 : 1) * (i === bevorzugt ? 6 : 1) * (zi >= 0 ? 2 : 1) * (zf >= 0 || sp ? 3 : 1) * (0.2 + zufall());
+        if (w > bestW) { bestW = w; best = i; bestZ = zi; bestStill = zi >= 0 && zf < 0; }
       }
       if (best < 0) return false;
       benutzt |= 1 << best;
@@ -699,7 +726,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
       E.kurve = true; E.boden = true; E.fStart = optik ? wahl(8, 12) : wahl(40, 50); E.fov = E.fStart;
       E.fEnd = optik ? E.fStart : wahl(14, 20); E.tHalt = optik ? 0 : wahl(0.2, 0.5); E.tFahrt = optik ? 0.01 : wahl(1.5, 2.5);
       E.tZoomEnde = E.tHalt + E.tFahrt; E.dauer = Math.max(dauer, E.tZoomEnde + 0.8);
-      E.schussVor = tu.schuesse; E.letzterSchuss = t;
+      E.schussVor = tu.schuesse; E.letzterSchuss = t; E.still = bestStill;
       turmLage(best);
       const rand = sonnenRand();
       for (const [kb, ku] of KINO.turmKam) {
@@ -709,7 +736,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
         if (bestZ >= 0) zielPos(bestZ, v4); else v4.copy(E.welt);
         if (!frei(v3, v4, true) || !freiTuerme(v3, v4, best)) continue;
         if (bestZ < 0 && !kegelFrei(v3, v4)) continue;
-        E.name = 'TURM ' + (best + 1) + ' · ' + (tu.typ === 'schwer' ? 'HAUPTBATTERIE' : 'FLAK') + (l.oben === false ? ' · UNTEN' : '') + (optik ? ' · OPTIK' : '') + (bestZ < 0 ? ' · SPERRFEUER' : '');
+        E.name = 'TURM ' + (best + 1) + ' · ' + (tu.typ === 'schwer' ? 'HAUPTBATTERIE' : 'FLAK') + (l.oben === false ? ' · UNTEN' : '') + (optik ? ' · OPTIK' : '') + (bestZ < 0 ? ' · SPERRFEUER' : bestStill ? ' · FOLGT' : '');
         return true;
       }
     }
@@ -734,8 +761,11 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
         if (!sonneWeg(v3, r2.copy(v3).add(tDir), rand)) break;
         raketePos(k, v4);
         if (!frei(v3, v4, true) || !freiTuerme(v3, v4, -1)) continue;
-        // WARUM auch 0,6 s voraus: die Rakete fliegt am Rumpf entlang — sonst verschwand sie hinter dem Rumpf (Befund R36 echt)
-        rakVel(k, r1).sub(z.vel); v4.addScaledVector(r1, 0.6);
+        // WARUM auch 0,6 s voraus: die Rakete fliegt am Rumpf entlang — sonst verschwand sie hinter dem Rumpf (Befund R36 echt).
+        // R37: höchstens bis kurz vor dem Rumpf — die PDC feuern jetzt erst nah am Rumpf; 0,6 s voraus lag die Rakete schon
+        // im Rumpf, die Prüfung verwarf fast jede Lafette (R37-Messung: 30 Ablehnungen, 3 PDC-Einstellungen in 10 Seeds)
+        const tv = Math.min(0.6, 0.8 * rumpfZeit(k));
+        rakVel(k, r1).sub(z.vel); raketePos(k, v4).addScaledVector(r1, tv);
         if (!frei(v3, v4, true)) continue;
         E.name = 'NB-PDC ' + (j + 1) + (l.ny < 0 ? ' · UNTEN' : '');
         return true;
@@ -805,8 +835,12 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   function baue(art, dauer, prio, anlass) {
     switch (art) {
       case 'anzoom': return bauAnzoom(prio, anlass);
-      case 'turm': return (anlass === 'rakete' || anlass === 'stoss' || (!anlass && zufall() < 0.4)) && bauPdc(prio)
-        || bauTurm(dauer, prio, anlass === 'salve', anlass === 'abschuss' ? abschussTurm() : -1);
+      case 'turm': { // R37: schweigen alle Flak-Türme, springt die NB-PDC ein (und umgekehrt) — WARUM: turmDa() zählt beide;
+        // vorher endete eine Turm-Wahl ohne feuernden Flak-Turm in der Ersatzliste (R37-Messung: 31 von 60 Turm-Versuchen)
+        const pdcZuerst = anlass === 'rakete' || anlass === 'stoss' || (!anlass && zufall() < 0.4);
+        return pdcZuerst && bauPdc(prio) || bauTurm(dauer, prio, anlass === 'salve', anlass === 'abschuss' ? abschussTurm() : -1)
+          || !pdcZuerst && bauPdc(prio);
+      }
       case 'blase': return bauBlase(dauer, prio);
       case 'abfang': return bauAbfang(prio);
       case 'verfolger': return bauVerfolger(prio);
@@ -886,7 +920,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     letzteArt = E.art; letzterSchnitt = t; artHist[artHistI] = E.art; artHistI = (artHistI + 1) % artHist.length;
     turmHist[turmHistI] = E.art === 'turm' ? 1 : 0; turmHistI = (turmHistI + 1) % turmHist.length; if (turmHistN < turmHist.length) turmHistN++;
     // Federn neu: Blick startet leicht daneben („sucht“ das Motiv), Zoom springt auf den Startwinkel
-    kamPunkt(kamPos); hinaus(kamPos, E.modus === 'turm' ? 0.3 : marge); subjPunkt(subj); subjVor.copy(subj); kamVor.copy(kamPos);
+    kamPunkt(kamPos); kamRaus(); subjPunkt(subj); subjVor.copy(subj); kamVor.copy(kamPos);
     const halb = Math.tan(Math.max(5, E.fov) * G / 2) * kamPos.distanceTo(subj);
     // WARUM bei der Zoomfahrt kein Suchversatz: sie beginnt ruhig auf dem Motiv (Nutzer: „heranzoomen und fokussieren“)
     if (E.kurve || E.ruck) aimOff.set(0, 0, 0);
@@ -1198,7 +1232,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
       // Vorhersage wird erst nah dran genau; geglättet, damit der Blick nicht springt
       else if (eintrittLokal(E.rak, r3) > 0.05) E.lokal.lerp(r3, 1 - Math.exp(-dt / 0.25));
     }
-    kamPunkt(kamPos); hinaus(kamPos, E.modus === 'turm' ? 0.3 : marge);
+    kamPunkt(kamPos); kamRaus();
     if (E.modus === 'ziel' && E.idx >= 0) E.off.copy(kamPos).sub(zielPos(E.idx, v1));
     subjPunkt(subj);
     if (E.pdc >= 0 && !raketeLebt()) {
@@ -1219,7 +1253,8 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
         // obwohl das Rohr frei ins All zeigt (Befund R36 echt: Sicht frei 92 %)
         if (b?.punkt && b.zielId == null) { const d = Math.max(300, Math.min(4000, zuWelt(r1.set(b.punkt.x, b.punkt.y, b.punkt.z), r1).distanceTo(tPiv))); E.welt.copy(tPiv).addScaledVector(tDir, d); }
         if (!b || t - E.letzterSchuss > 1.5) zielWeg = true;
-      } else if (!b || b.zielId !== E.id || t - E.letzterSchuss > (tu.typ === 'schwer' ? 3 : 1.5)) zielWeg = true; // Batterie: Salven alle ~2 s
+      } else if (!b || b.zielId !== E.id || tu.gesperrt || (E.still ? !tu.ausgerichtet && t - E.letzterSchuss > 1.5
+        : t - E.letzterSchuss > (tu.typ === 'schwer' ? 3 : 1.5))) zielWeg = true; // Batterie: Salven alle ~2 s; R37 still: Turm folgt nicht mehr
     }
     // Nachführen: Blick = Motiv + Feder-Versatz; Ziel des Versatzes = −Relativtempo · Verspätung (relativ geglättet)
     if (dt > 0 && E.modus !== 'turm') {
