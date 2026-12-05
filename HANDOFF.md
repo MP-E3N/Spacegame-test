@@ -4,7 +4,7 @@
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 38 gepusht**, 2026-12-05).
-> **R38b (gleicher Tag):** Sperrfeuer bekämpft Raketen ab 1,8 km gezielt (1 Turm, 120 m Streuung), Raketen-hp 40 — gepusht, siehe Abschnitt R38b.
+> **R38b (gleicher Tag):** Sperrfeuer bekämpft Raketen ab 1,8 km gezielt (1 Turm, 120 m Streuung), Raketen-hp 40 — gepusht (d231741), siehe Abschnitt R38b.
 > **Runde 38 (2026-12-05, Schnellrunde OHNE Kickoff auf Nutzerwunsch):** PDC + Blase entfernt, Flak schießt auf
 > Raketen (große Explosion), Zielpriorität AUTO/JÄGER/RAKETE, Sperrfeuer ohne Gegner behoben, Flak-Reichweite live auf allen
 > Schirmen, A/D schneller. **R38 committet + gepusht** (57fceb6), `npm test` grün. Nutzer testet selbst. Offen: Gatlings
