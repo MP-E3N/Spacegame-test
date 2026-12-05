@@ -1,7 +1,7 @@
 // ZWECK: Drei Beispielformen der Form-Werkstatt (Runde 16) — Startinhalt der Werkstatt und Testvorlage.
 // LIEFERT: BEISPIEL_FORMEN = [Brückenturm, Rumpfstück eckig → rund, Triebwerksgondel] (Formen wie form.js)
-//          · BEISPIEL_SCHIFFE = [SL-01 Silberlanze] (Runde 23: ganzes Schiff mit Bauteilen, für formZuSchiff/Gefecht;
-//            NICHT im Werkstatt-Startinhalt — BEISPIEL_FORMEN bleibt unverändert, tests/silberlanze.mjs)
+//          · BEISPIEL_SCHIFFE = [SL-01 Silberlanze, TR-20 Hochburg] (Runde 23/39: ganze Schiffe mit Bauteilen, für formZuSchiff/Gefecht;
+//            NICHT im Werkstatt-Startinhalt — BEISPIEL_FORMEN bleibt unverändert, tests/silberlanze.mjs + tests/traeger.mjs)
 // REGEL: ohne three. Jede Form zeigt etwas anderes: Spiegel, Plus/Minus, Drehung, mehrere Vorlagen, Rundung ↔ Fase.
 //        Jede Form dockt über formZuModul() in der Werft an (Andockpunkte nach Werft E1/E2/E9). Stil: industriell,
 //        kantig, gepanzert, keine Fenster (Brücke ohne Glas), eigene Entwürfe.
@@ -127,4 +127,87 @@ const SILBERLANZE = {
   ],
 };
 
-export const BEISPIEL_SCHIFFE = [SILBERLANZE];
+// ---------- 5) TR-20 Hochburg (Runde 39, Nutzer: „ein eigenes, großes Trägerschiff im Stil der Referenzen“) ----------
+// TYP übernommen (E-R39-2/E-005), NICHT nachgebaut: langer schwerer Mittelrumpf mit breitem, flachem Bugkopf; zwei lange
+// Flugdeck-Ausleger seitlich, über kurze kastige Stege am Rumpf, vorn und hinten offen; Triebwerksblock am Heck.
+// EIGEN: 600 m (Bug z 300 … Gondeln z −300), alles kantig (Fasen statt Rundungen). Bugkopf kurz und breit (⅕ der Länge)
+// mit Zinnen-Kerben an der Stirn („Hochburg“) und Panzerdeck; Ausleger als Kasten mit durchgehendem Flugdeck-Tunnel
+// (Mäuler mit Warnrahmen vorn und hinten, Mittellinie im Deckboden), Deck-Längsschlitz, Hangar-Galerie außen, zwei
+// Ringbänder; drei Stege statt zwei; Kommandobuckel ohne Fenster auf dem Rückengrat (unten als Sensorkiel gespiegelt);
+// Heck: breiter Block mit 3 × 4 L-Triebwerken im Raster und zwei kantigen Seitengondeln mit je 2 L-Triebwerken
+// übereinander, Kühlrippen quer über den Block, Flankenpanzer, Segmentnähte.
+// WARUM alles oben/unten gespiegelt (y): Schwerpunkt auf der Rumpfachse → Schub ohne Hebel (flugtauglich per Bau).
+// Höhen der Bauteile mit punktInForm gemessen (Oberkante, ±5 cm); Türme leitet turmAusBauteil ohnehin selbst ab.
+nr = 0;
+const F = (z, b, h, fase, mehr = {}) => S(z, b, h, { fase, ...mehr });
+/**
+ * Lange Körper mit Zwischenspanten (linear) alle schritt Meter, versetzt um off. WARUM: 270 m lange, wenige Meter
+ * breite Dreiecke (Tunnel, Schlitze, Kasten) lassen das CSG lecken — Messung R39: 2194 offene Kanten → 0. Versatz off,
+ * damit Plus- und Minus-Spanten nicht auf derselben Ebene liegen.
+ */
+const LANG = (sp, schritt, off = 0) => sp.flatMap((b, i) => {
+  if (!i) return [b];
+  const a = sp[i - 1], aus = [], m = (f, t) => (a[f] ?? 0) + ((b[f] ?? 0) - (a[f] ?? 0)) * t;
+  for (let z = Math.ceil((a.z + off) / schritt) * schritt - off; z < b.z - 0.5; z += schritt) {
+    if (z <= a.z + 0.5) continue;
+    const t = (z - a.z) / (b.z - a.z);
+    aus.push(S(z, m('b', t), m('h', t), { rundung: m('rundung', t), fase: m('fase', t), x: m('x', t), y: m('y', t) }));
+  }
+  return [...aus, b];
+});
+const POD = 72;                                                     // Ausleger-Mitte (x)
+const STEG = (z) => K('quader', [F(z - 9, 40, 13, 0.2, { x: 38 }), F(z + 9, 40, 13, 0.2, { x: 38 })], { spiegel: ['x'] });
+// WARUM b je Rippe verschieden: gleiche Breite legte ihre Stirnflächen in eine Ebene, 70 m genau auf die Fasenkante des Blocks → CSG-Splitter (Messung R39)
+const RIPPE = (z, b) => K('platte', [F(z - 1.5, b, 2.4, 0.4, { y: 20.6 }), F(z + 1.5, b, 2.4, 0.4, { y: 20.6 })], { mat: 'dunkel', spiegel: ['y'] });
+const POD_BAND = (z) => K('platte', [F(z - 2, 35.2, 21.2, 0.2, { x: POD }), F(z + 2, 35.2, 21.2, 0.2, { x: POD })], { mat: 'dunkel', spiegel: ['x'] });
+const NAHT2 = (z, y) => K('quader', [S(z - 0.4, 80, 2.6, { y }), S(z + 0.4, 80, 2.6, { y })], { op: 'minus', mat: 'schacht', spiegel: ['y'] });
+bt = 0;
+const HOCHBURG = {
+  name: 'TR-20 Hochburg', version: 1, art: 'rumpf',
+  koerper: [
+    // Mittelrumpf: Heck im Triebwerksblock → gleichmäßig breit → Hals → im Bugkopf
+    K('rumpf', LANG([F(-262, 48, 34, 0.25), F(-150, 46, 34, 0.25), F(60, 44, 32, 0.25), F(125, 36, 26, 0.3), F(175, 28, 20, 0.3), F(200, 30, 18, 0.3)], 30, 7)),
+    // Bugkopf: kurz, breit und flach, Stirn abgeschrägt
+    K('rumpf', [F(182, 30, 20, 0.3), F(205, 70, 22, 0.35), F(255, 76, 20, 0.35), F(284, 64, 15, 0.4), F(300, 40, 8, 0.45)]),
+    K('platte', [F(208, 44, 1.6, 0.5, { y: 11.3 }), F(262, 50, 1.6, 0.5, { y: 9.8 })], { mat: 'dunkel', spiegel: ['y'] }),          // Bug-Panzerdeck
+    K('quader', [S(284, 8, 30, { x: 15 }), S(302, 8, 30, { x: 15 })], { op: 'minus', mat: 'schacht', spiegel: ['x'] }),               // Zinnen-Kerben
+    K('platte', [F(183, 33, 23, 0.3), F(189, 33, 23, 0.3)], { mat: 'dunkel' }),                                                        // Halsring
+    // Rückengrat + Kommandobuckel (gepanzert, ohne Fenster), unten als Sensorkiel gespiegelt
+    K('platte', LANG([F(-215, 9, 1.6, 0.5, { y: 17.4 }), F(-150, 9, 1.6, 0.5, { y: 17.4 }), F(60, 9, 1.6, 0.5, { y: 16.4 }), F(120, 8, 1.6, 0.5, { y: 13.6 })], 25, 7), { mat: 'dunkel', spiegel: ['y'] }),
+    K('trapez', [F(15, 12, 3, 0.35, { y: 16.6 }), F(28, 20, 9, 0.35, { y: 19 }), F(62, 20, 9, 0.35, { y: 19 }), F(78, 12, 3, 0.35, { y: 16.3 })], { mat: 'dunkel', spiegel: ['y'] }),
+    K('platte', [F(-140, 1.6, 18, 0.4, { x: 23.2 }), F(-30, 1.6, 17, 0.4, { x: 22.6 })], { mat: 'dunkel', spiegel: ['x'] }),          // Flankenpanzer
+    NAHT2(-120, 17.5), NAHT2(145, 12.3),                                                                                                // Segmentnähte
+    // Triebwerksblock + Seitengondeln
+    K('rumpf', [F(-292, 82, 40, 0.3), F(-238, 84, 42, 0.3), F(-224, 84, 42, 0.3), F(-206, 50, 35, 0.3)]),
+    K('rumpf', [F(-300, 18, 28, 0.3, { x: 50 }), F(-290, 20, 30, 0.3, { x: 50 }), F(-240, 20, 30, 0.3, { x: 50 }), F(-226, 14, 22, 0.35, { x: 48 })], { spiegel: ['x'] }),
+    K('platte', [F(-297, 21, 31, 0.3, { x: 50 }), F(-293, 21, 31, 0.3, { x: 50 })], { mat: 'dunkel', spiegel: ['x'] }),               // Gondel-Kragen
+    RIPPE(-280, 64), RIPPE(-265, 60), RIPPE(-250, 56),                                                                                  // Kühlrippen
+    // Flugdeck-Ausleger: Kasten, drei Stege, Ringbänder
+    K('quader', LANG([F(-152, 28, 15, 0.25, { x: POD }), F(-138, 34, 20, 0.2, { x: POD }), F(102, 34, 20, 0.2, { x: POD }), F(116, 28, 15, 0.25, { x: POD })], 25, 7), { spiegel: ['x'] }),
+    STEG(-95), STEG(-15), STEG(65),
+    POD_BAND(-100), POD_BAND(-15),
+    // Hangars: durchgehender Flugdeck-Tunnel, Warnrahmen an beiden Mäulern, Mittellinie im Deckboden
+    K('quader', LANG([S(-151.5, 22, 8, { x: POD }), S(115.5, 22, 8, { x: POD })], 20), { op: 'minus', mat: 'schacht', spiegel: ['x'] }),
+    K('quader', [S(113.5, 25, 11, { x: POD }), S(117, 25, 11, { x: POD })], { op: 'minus', mat: 'warn', spiegel: ['x'] }),
+    K('quader', [S(-153, 25, 11, { x: POD }), S(-149.5, 25, 11, { x: POD })], { op: 'minus', mat: 'warn', spiegel: ['x'] }),
+    K('quader', LANG([S(-151.5, 1.2, 0.8, { x: POD, y: -4.2 }), S(115.5, 1.2, 0.8, { x: POD, y: -4.2 })], 20), { op: 'minus', mat: 'warn', spiegel: ['x'] }),
+    K('quader', LANG([S(-110, 3, 2, { x: POD, y: 10 }), S(80, 3, 2, { x: POD, y: 10 })], 20), { op: 'minus', mat: 'schacht', spiegel: ['x', 'y'] }), // Deck-Längsschlitz
+    K('quader', LANG([S(-90, 5, 7, { x: POD + 17 }), S(60, 5, 7, { x: POD + 17 })], 20), { op: 'minus', mat: 'schacht', spiegel: ['x'] }),          // Hangar-Galerie außen
+  ],
+  andock: [],
+  bauteile: [
+    T('schwer', [16, 11.2, 240], OBEN, XY),                                                    // Hauptbatterie auf dem Bug-Panzerdeck
+    T('flak', [0, 15.1, 105], OBEN, ['y']), T('flak', [0, 17.7, -40], OBEN, ['y']), T('flak', [0, 18.2, -185], OBEN, ['y']), // Rückengrat
+    T('flak', [POD - 10, 10, 50], OBEN, XY), T('flak', [POD - 10, 10, -85], OBEN, XY),          // Ausleger innen
+    T('pdc', [POD + 12, 10, 85], OBEN, XY), T('pdc', [POD + 12, 10, 20], OBEN, XY),             // Ausleger außen
+    T('pdc', [POD + 12, 10, -50], OBEN, XY), T('pdc', [POD + 12, 10, -120], OBEN, XY),
+    T('pdc', [28, 10.6, 225], OBEN, XY),                                                         // Bugkopf außen
+    T('triebwerk_l', [11.5, 13, -292], HECK, XY), T('triebwerk_l', [29, 13, -292], HECK, XY),   // Block 3 × 4
+    // WARUM Mittelreihe nur x-gespiegelt: eine y-Spiegelung bei y = 0 legte eine zweite Düse genau auf die erste
+    T('triebwerk_l', [11.5, 0, -292], HECK, ['x']), T('triebwerk_l', [29, 0, -292], HECK, ['x']),
+    T('triebwerk_l', [50, 8, -300], HECK, XY),                                                 // Gondeln 2 × 2
+    T('steuer', [24, 8.2, 276], OBEN, XY), T('steuer', [30, 20.4, -272], OBEN, XY),
+  ],
+};
+
+export const BEISPIEL_SCHIFFE = [SILBERLANZE, HOCHBURG];
