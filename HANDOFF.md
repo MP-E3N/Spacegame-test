@@ -6,7 +6,7 @@
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 38 gepusht**, 2026-12-05).
 > **Neuester Stand: Runde 38 (2026-12-05, Schnellrunde OHNE Kickoff auf Nutzerwunsch):** PDC + Blase entfernt, Flak schießt auf
 > Raketen (große Explosion), Zielpriorität AUTO/JÄGER/RAKETE, Sperrfeuer ohne Gegner behoben, Flak-Reichweite live auf allen
-> Schirmen, A/D schneller. **R38 committet + gepusht** (Hash: `git log`), `npm test` grün. Nutzer testet selbst. Offen: Gatlings
+> Schirmen, A/D schneller. **R38 committet + gepusht** (57fceb6), `npm test` grün. Nutzer testet selbst. Offen: Gatlings
 > verstummen nach ~60 s (R36/R37); Raketen auf dem Holotisch; Nutzerfragen am Ende des R38-Abschnitts. Nicht im Repo (bewusst):
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
