@@ -10,7 +10,7 @@ import { erstelleAsteroiden } from '../grafik/asteroiden.js';
 import { erstelleBollwerk } from '../grafik/schiff/bollwerk.js';
 import { erstelleKamera } from '../grafik/kamera.js';
 import { erstelleActionKamera } from '../grafik/actionkamera.js';
-import { erstelleFlakGrafik } from '../grafik/waffen/flakgrafik.js';
+import { erstelleFlakGrafik, GRAFIK_REGLER, SPUR_IMMER_STANDARD } from '../grafik/waffen/flakgrafik.js';
 import { erstelleAngreiferGeschossGrafik } from '../grafik/waffen/angreifergeschosse.js';
 import { erstelleRaketenGrafik } from '../grafik/waffen/raketengrafik.js';
 import { erstelleDrohnenGrafik } from '../labor/drohnen.js';
@@ -199,6 +199,9 @@ reglerFeld.innerHTML = '<label>BILDRAUSCHEN <b class="w-r"></b></label><input ty
   // R34 (Nutzer: „Regler hinzufügen, die die Flak-Reichweite umstellen können“) — Stationsbefehl waffen.reichweite, wie der Schieber am Waffen-Pult
   '<label title="Serie: Flakwand unter ~6 km · über ~4 km nur noch Flächensperre">FLAK-REICHWEITE <b class="w-f"></b></label>' +
   '<input type="range" class="r-f" min="' + FLAK_REICHWEITE.min + '" max="' + FLAK_REICHWEITE.max + '" step="100">' +
+  // R39b (Nutzer: „im Gefechtstest ein Menü, wo ich das Flak-Profil auswählen kann — ich hab ja diverse angelegt“)
+  '<label title="Im Flak-Labor gespeicherte Profile (konfig/flak/*.json): Streuung, Waffen-Deckel, Optik">FLAK-PROFIL</label>' +
+  '<select class="r-profil"><option value="">Standard (T1 eingebaut)</option></select>' +
   // R35 (Recherche: „Wackelstärke als Regler“ — Dauerwackeln störte Zuschauer) — Action-Kamera auf dem rechten Schirm + Kino (C)
   '<label>KINO-WACKELN <b class="w-w"></b></label><input type="range" class="r-w" min="0" max="200" step="5">';
 reglerKnopf.addEventListener('click', () => { const an = !reglerFeld.classList.contains('an'); reglerFeld.classList.toggle('an', an); reglerKnopf.classList.toggle('an', an); });
@@ -229,6 +232,39 @@ rF.addEventListener('change', () => {
 });
 // Anzeige folgt dem Sim-Zustand (Schieber am Waffen-Pult, Neustart) — außer während man zieht
 setInterval(() => { if (document.activeElement !== rF) { const m = zentrale.zustand.waffen.reichweite ?? FLAK_REICHWEITE.standard; rF.value = String(m); wF.textContent = kmText(m); } }, 300);
+// ---- R39b: Flak-Profil aus dem Flak-Labor (konfig/flak/<name>.json über den Dev-Server, vite.config.js) ----
+// Übernimmt Streuung (befehl.streu → Turm-KI), Waffen-Deckel (befehl.waffe → KI, flak.einstellen → Geschosse), Optik
+// (grafik.regler) und Leuchtspur dauerhaft. WARUM nicht die Reichweite: die gehört der Zentrale (Waffen-Pult/Regler oben).
+// v0 bleibt: die Türme laden ihre Mündungsgeschwindigkeit je Munition selbst (Gatling/Hauptbatterie).
+const rProfil = reglerFeld.querySelector('.r-profil');
+const GRAFIK_STANDARD = Object.fromEntries(Object.entries(GRAFIK_REGLER).map(([k, v]) => [k, v.standard]));
+function wendeProfilAn(k) {
+  if (k) { flakBefehl.streu = k.streu; flakBefehl.waffe = k.waffe; } else { delete flakBefehl.streu; delete flakBefehl.waffe; }
+  flak.einstellen(k?.waffe);
+  for (const f in GRAFIK_REGLER) {
+    const v = k?.grafik?.[f], R = GRAFIK_REGLER[f];
+    grafik.regler[f] = Number.isFinite(v) ? Math.min(R.max, Math.max(R.min, v)) : GRAFIK_STANDARD[f];
+  }
+  grafik.regler.spurImmer = typeof k?.spurImmer === 'boolean' ? k.spurImmer : SPUR_IMMER_STANDARD;
+}
+async function waehleProfil(name, melden = true) {
+  try {
+    let k = null;
+    if (name) { const r = await fetch('/api/flak-konfig/' + encodeURIComponent(name)); k = await r.json(); if (!r.ok) throw new Error(k.fehler); }
+    wendeProfilAn(k); rProfil.value = name; merke('schwarmfront.flakProfil', name);
+    if (melden) zeigeMeldung('Flak-Profil: ' + (name || 'Standard'));
+  } catch (f) { wendeProfilAn(null); rProfil.value = ''; if (melden) zeigeMeldung('Flak-Profil nicht geladen: ' + f.message); }
+}
+rProfil.addEventListener('change', () => { waehleProfil(rProfil.value); rProfil.blur(); });
+rProfil.addEventListener('keydown', (e) => e.stopPropagation()); // WARUM: Pfeiltasten in der Liste dürfen das Schiff nicht steuern
+(async () => {
+  try {
+    const namen = await (await fetch('/api/flak-konfig')).json();
+    for (const n of namen) rProfil.add(new Option(n, n));
+    const gemerkt = lies('schwarmfront.flakProfil', '');
+    if (gemerkt && namen.includes(gemerkt)) waehleProfil(gemerkt, false);
+  } catch { /* ohne Dev-Server (Build) gibt es keine Ablage — nur Standard */ }
+})();
 document.body.append(glitchKnopf, reglerKnopf, reglerFeld);
 addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
 function naechsteVariante() {
@@ -372,6 +408,8 @@ function simSchritt(befehl) {
   Object.assign(schrittBefehl, befehl);
   schrittBefehl.stopp = offen.stopp; schrittBefehl.daempferUmschalten = offen.daempfer;
   const daempferVorher = sim.z.daempfer;
+  // R39b: Flak-Profil-Deckel je Schritt nachziehen — WARUM: Neustart (flak.zuruecksetzen) stellt sie auf FLAK zurück
+  if (flakBefehl.waffe) flak.einstellen(flakBefehl.waffe);
   const r = gefecht.schritt(SCHRITT, schrittBefehl, flakBefehl);
   if (r.kollision?.schaden > 0) schadenImBild += r.kollision.schaden;
   trefferImBild += r.treffer;

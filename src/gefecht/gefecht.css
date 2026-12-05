@@ -90,6 +90,7 @@ body.in-bruecke #regler-feld { right: 150px; top: 196px; bottom: auto; } /* R36:
 #regler-feld label { display: flex; justify-content: space-between; margin-top: 4px; letter-spacing: 0.06em; }
 #regler-feld label b { color: #ffc870; font-weight: normal; }
 #regler-feld input[type=range] { width: 100%; accent-color: #e0a040; }
+#regler-feld select { width: 100%; margin-top: 2px; font: 10px Consolas, monospace; padding: 3px 4px; color: #c9a46a; background: rgba(0, 0, 0, 0.5); border: 1px solid #3a4144; cursor: pointer; } /* R39b: Flak-Profil */
 
 /* R35 (Nutzer: „einen FPS-Zähler hinzufügen“) — außen unten rechts über „Esc Menü“ (Knopfreihe bei
    1024 px voll, oben liegen Tastenhilfe und Gefechtsfeld), in der Brücke unten rechts (oben liegt die CIC-Kopfleiste); F7 = aus/an */

@@ -14,6 +14,13 @@
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
 
+## Runde 39b (2026-12-05, Schnellanpassung ohne Kickoff auf Nutzerwunsch) — Flak-Profil im Gefechtstest
+- **⚙ REGLER → FLAK-PROFIL** (gefecht.js, gefecht.css): Liste aus `/api/flak-konfig` (konfig/flak/*.json, im Flak-Labor
+  gespeichert) + „Standard (T1 eingebaut)“. Übernimmt `streu` → `flakBefehl.streu` (Turm-KI), `waffe` → `flakBefehl.waffe` +
+  `flak.einstellen` (je Schritt nachgezogen, sonst setzt Neustart die Deckel zurück), `grafik` → `grafik.regler` (geklemmt),
+  `spurImmer`. Reichweite und v0 bleiben (Zentrale bzw. Turm-Munition). Wahl gemerkt (`schwarmfront.flakProfil`).
+  Browser: Liste T1/T2/T3, T3 gewählt → Streuung/Optik übernommen, nach Neuladen wieder T3 ✔. Lokal committet, nicht gepusht.
+
 ## Runde 39 (2026-12-05, Team) — Nutzerliste 4 Punkte (lokal committet, nicht gepusht)
 Protokoll `.claude/team/protokolle/2026-12-05-runde39.md` (E-R39-1 … 5, Messungen, Retro). Nutzer-Antworten vorab:
 Holotisch „beides“ (setzen nur auf dem Tisch + abschneiden) · Gatling halb so lang, beide Munitionen · Träger in Werkstatt,
