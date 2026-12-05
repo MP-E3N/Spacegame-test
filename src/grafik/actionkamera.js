@@ -359,6 +359,15 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     Qi.copy(Q).invert();
     r1.set(R.pos[o] - S.x, R.pos[o + 1] - S.y, R.pos[o + 2] - S.z).applyQuaternion(Qi);
     r2.set(R.vel[o] - z.vel.x, R.vel[o + 1] - z.vel.y, R.vel[o + 2] - z.vel.z).applyQuaternion(Qi);
+    // R37: Blase = Wirkraum „Rumpfabstand ≤ R“ (nahabwehr.abstandBlase, Schiffs-lokal, > 0 = außen) statt R36-Kapsel —
+    // WARUM: die PDC feuern erst ab diesem Abstand; die Kapsel (rKern 31,5 m) lag bei kleinem R bis ~38 m daneben
+    const NB = gefecht.nahabwehr;
+    if (NB?.abstandBlase) {
+      const abst = NB.abstandBlase(r1.x, r1.y, r1.z);
+      if (abst <= 0) return 0;
+      const h = 0.1, zu = (abst - NB.abstandBlase(r1.x + r2.x * h, r1.y + r2.y * h, r1.z + r2.z * h)) / h; // Annäherung m/s
+      return zu > 1 ? abst / zu : Infinity;
+    }
     const zc = Math.max(kp.zA, Math.min(kp.zB, r1.z)), dx = r1.x, dy = r1.y, dz = r1.z - zc, d = Math.hypot(dx, dy, dz) || 1e-6;
     const abst = d - blasenR();
     if (abst <= 0) return 0;
