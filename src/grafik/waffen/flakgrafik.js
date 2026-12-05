@@ -22,6 +22,7 @@
 //        Rückstoß; fehlt buendel → Rohre mit Rückstoß wie bisher (schwer: länger). Blitz/Rauch je Ereignis-`sorte`,
 //        Wolken/Kerne je Detonations-`gewicht`, Panzergranaten (geschosse.sorte 5) als heller kurzer Stab, Funken an
 //        ereignisse.einschlaege. Ohne diese Felder (Prüfstand) läuft alles wie R22.
+// R39: Gatling-Spur (geschosse.sorte 2/3/6) halb so lang (GATLING_SPUR), alle anderen Spuren bitgleich (aAnteil = 1).
 import * as THREE from 'three';
 import { turm, materialien } from '../schiff/bauteile.js';
 import { LAFETTEN } from '../../sim/waffen/lafetten.js';
@@ -36,6 +37,15 @@ import { uPixel, spurMaterial, gluehMaterial, rauchMaterial } from './shader.js'
 // R23 (Gatling ≈ 500 Det./s, Blitze ~36/s je Turm, Einschlag-Funken): Glühen 768 → 1280 (gemessen im Bollwerk-Gefecht).
 const MAX_SPUR = 640, MAX_GLUEH = 1280, MAX_RAUCH = 3072;
 const SPUR_LAENGE = 25;        // m (R8, Nutzer: „kleiner“) — WARUM nicht kürzer: unter ~1 Schrittweg (17 m bei 1000 m/s) wird die Spur zur Perlenkette
+// R39 Gatling-Spur (Nutzer: „Geschosse zu lang, ziehen zu lange Streifen“ → halb so lang, beide Gatling-Munitionen,
+// geschosse.sorte 2/3/6): heller Teil 12,5 m statt 25 m, gleiche Helligkeit und Breite. Großgranate/Labor (25 m) und
+// Panzergranate (9 m) bleiben. WARUM eine Brücke: 1100 m/s relativ zum Schiff = 18,3 m Kopf-Weg je Bild bei 60 FPS
+// (aktualisiere-dt). 12,5 m < 18,3 m → zwischen zwei Bildern bliebe eine Lücke (Perlenkette, R8). Die Spur reicht
+// deshalb bis zum Kopf des vorigen Bildes (höchstens SPUR_LAENGE), der Teil hinter den 12,5 m leuchtet nur schwach
+// (bruecke × Kopf-Helligkeit, Shader). Die alte 25-m-Spur hatte an genau dieser Stelle (18,3 m hinter dem Kopf) auch
+// nur noch 12 % ((1 − 18,3/25)^1,6) — die Bild-zu-Bild-Verbindung bleibt also gleich hell, der helle Strich halbiert sich.
+// Ab ~88 FPS (Schrittweg ≤ 12,5 m) entfällt die Brücke.
+const GATLING_SPUR = { laenge: 12.5, bruecke: 0.12 };
 // Nahe der Kamera (Runde 7, Bildprüfer: weiße Glut vor der Batterie-Kamera): Glühen unter NAH_VOLL m gedämpft,
 // Bildschirmradius gedeckelt (Blitz klein, Kern groß). Kamera steht im Prüfstand-Blick ~30 m vom nächsten Turm.
 const NAH_MIN = 15, NAH_VOLL = 80, BLITZ_PX = 18, KERN_PX = 300;
@@ -157,7 +167,8 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   let zusatzKonto = 0; // R23: Bruchteile der Zusatz-Explosionen kleiner Detonationen (kein Zufall → Prüfstand gleich)
 
   // ---------- Effekt-Vorräte ----------
-  const spur = quadGeometrie({ aKopf: 3, aSchweif: 3, aHell: 1 }, MAX_SPUR, true);
+  // aAnteil (R39): heller Anteil der Spur von vorne (1 = ganze Spur wie bisher; Gatling mit Brücke < 1)
+  const spur = quadGeometrie({ aKopf: 3, aSchweif: 3, aHell: 1, aAnteil: 1 }, MAX_SPUR, true);
   const glueh = quadGeometrie({ aPos: 3, aGroesse: 1, aFarbe: 3 }, MAX_GLUEH);
   const rauch = quadGeometrie({ aPos: 3, aRadius: 1, aAlpha: 1, aGlut: 1, aSaat: 1 }, MAX_RAUCH);
   const gluehListe = Object.values(glueh.puffer), rauchListe = Object.values(rauch.puffer);
@@ -165,7 +176,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   // Reihenfolge: Rauch (sortiert) → Glühen → Spur (additiv darüber)
   effektNetz(scene, rauch.g, rauchMat, 'flak-rauch', 10);
   effektNetz(scene, glueh.g, gluehMaterial(), 'flak-gluehen', 11);
-  effektNetz(scene, spur.g, spurMaterial(), 'flak-spur', 12);
+  effektNetz(scene, spur.g, spurMaterial({ bruecke: GATLING_SPUR.bruecke }), 'flak-spur', 12);
 
   // Glühen: art 0 = Mündungsblitz, 1 = Detonationskern (Granate), 2 = Abschuss-Kern (ohne Budget)
   // vel: Treiben (R14, Mündungsblitz fährt mit dem Schiff; sonst 0)
@@ -419,19 +430,20 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     }
 
     // Leuchtspur aus dem Geschoss-Pool (interpoliert)
-    const gs = flak.geschosse, K = spur.puffer.aKopf.array, S = spur.puffer.aSchweif.array, H = spur.puffer.aHell.array;
+    const gs = flak.geschosse, K = spur.puffer.aKopf.array, S = spur.puffer.aSchweif.array, H = spur.puffer.aHell.array, AN = spur.puffer.aAnteil.array;
+    const bildDt = dt > 0 ? dt : 0; // R39: Kopf-Weg je Bild = v · bildDt (Brücke der Gatling-Spur)
     // Schweif relativ zum Schiff (R14): aus dessen Sicht fliegt die Granate genau in Rohrrichtung (Prüfstand: Tempo 0)
     const fr = flak.rahmen && flak.rahmen.aktiv ? flak.rahmen.vel : null;
     const sx = fr ? fr.x : 0, sy = fr ? fr.y : 0, sz = fr ? fr.z : 0;
     let n = 0;
     for (let i = 0; i < gs.max && n < MAX_SPUR; i++) {
       // Spur nur für Leuchtspur-Granaten (Runde 7) — außer regler.spurImmer (R13, Knopf „Leuchtspur dauerhaft“, nur Optik)
-      const echt = gs.leucht[i] === 1, so = gs.sorte ? gs.sorte[i] : 0, panzer = so === 5;
+      const echt = gs.leucht[i] === 1, so = gs.sorte ? gs.sorte[i] : 0, panzer = so === 5, gatling = so === 2 || so === 3 || so === 6;
       if (!gs.aktiv[i] || (!echt && !panzer && !regler.spurImmer)) continue;
       // R23: Gatling-Granaten ohne Leuchtspur-Befehl nur jede 3. als Dauerspur (Vorrat 640 bei ~1000 Granaten im Flug)
       // Echte Leuchtspur der Gatling (KI im Nahbereich: alle Türme) jede 2. — WARUM: sonst 563 von 640 Spuren belegt
       // (Messung R23 nach KI-Merge); auch echte Gatlings tragen Leuchtspur nur in jeder n-ten Patrone.
-      if (!panzer && (so === 2 || so === 3 || so === 6) && i % (echt ? 2 : GATLING.spurJeder) !== 0) continue;
+      if (gatling && i % (echt ? 2 : GATLING.spurJeder) !== 0) continue;
       const j = i * 3;
       const vx = gs.vel[j] - sx, vy = gs.vel[j + 1] - sy, vz = gs.vel[j + 2] - sz, v = Math.hypot(vx, vy, vz) || 1;
       const strecke = (gs.alter[i] + alpha) * v * SIM_DT;
@@ -443,13 +455,17 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       }
       const x = gs.vorPos[j] + (gs.pos[j] - gs.vorPos[j]) * alpha, y = gs.vorPos[j + 1] + (gs.pos[j + 1] - gs.vorPos[j + 1]) * alpha,
         z = gs.vorPos[j + 2] + (gs.pos[j + 2] - gs.vorPos[j + 2]) * alpha;
-      const l = Math.min(panzer ? PANZER_SPUR.laenge : SPUR_LAENGE, strecke) / v;
+      let l, anteil = 1;
+      if (gatling) { // R39: heller Teil 12,5 m, schwache Brücke bis zum Kopf des vorigen Bildes (≤ SPUR_LAENGE, ≤ Flugstrecke)
+        const kern = Math.min(GATLING_SPUR.laenge, strecke), gesamt = Math.max(kern, Math.min(v * bildDt, SPUR_LAENGE, strecke));
+        l = gesamt / v; anteil = gesamt > 0 ? kern / gesamt : 1;
+      } else l = Math.min(panzer ? PANZER_SPUR.laenge : SPUR_LAENGE, strecke) / v;
       K[n * 3] = x; K[n * 3 + 1] = y; K[n * 3 + 2] = z;
       S[n * 3] = x - vx * l; S[n * 3 + 1] = y - vy * l; S[n * 3 + 2] = z - vz * l;
-      H[n] = hell; n++;
+      H[n] = hell; AN[n] = anteil; n++;
     }
     spur.g.instanceCount = zaehler.spuren = n;
-    spur.puffer.aKopf.needsUpdate = spur.puffer.aSchweif.needsUpdate = spur.puffer.aHell.needsUpdate = true;
+    spur.puffer.aKopf.needsUpdate = spur.puffer.aSchweif.needsUpdate = spur.puffer.aHell.needsUpdate = spur.puffer.aAnteil.needsUpdate = true;
    
 
     // Glühen altern lassen

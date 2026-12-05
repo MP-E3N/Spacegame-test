@@ -12,6 +12,7 @@
 //   Gleichlauf, Rechenzeit · 22) Mindestabstand 150 m, erreichbar() · 23) Feuer halt ohne Füllwolken (Grafik).
 //   Runde 23: 24) alle Türme am Schiff, Gatling (Anlauf/Kadenz/Bündel), Hauptbatterie (Salve, Munitionswechsel,
 //   Panzergranate Treffer + Reichweite), Panzerung × (1 − panzer), Neustart = frisch, Grafik (Bündel, Rückstoß, Einschlag).
+//   Runde 39: 25) Gatling-Spur halb so lang (heller Teil 12,5 m) mit Brücke ohne Lücke, andere Spuren unverändert.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 // REGEL: Der Ersatz-Befehl hier ist NUR für die Messung — die echte Zielwahl macht die Turm-KI (src/sim/ki/turmziel.js).
 import { erstelleFlak, FLAK, WAFFEN_REGLER, WAFFEN_TYP } from '../src/sim/waffen/flak.js';
@@ -911,6 +912,66 @@ function einTurm(startwert, waehle, d = 1000) {
   const dreht = modelle[g].buendel[0].rotation.z !== 0, still = modelle[g].rohre[0].position.z === modelle[g].buendel[0].position.z;
   zeile('R23 Grafik: Gatling-Bündel drehen (ohne Rückstoß) / Hauptbatterie-Rückstoß / Einschläge / überschrieben', 'ja / > 0,7 m / > 0 / 0',
     `${dreht && still ? 'ja' : 'NEIN'} / ${rueckMax.toFixed(2)} m / ${ein} / ${grafik.zaehler.ueberschrieben}`, dreht && still && rueckMax > 0.7 && ein > 0 && spurPanzer > 0 && grafik.zaehler.ueberschrieben === 0);
+}
+
+// ---------- 25) R39: Gatling-Spur halb so lang (Sorte 2/3/6), Brücke bis zum vorigen Kopf, andere Spuren gleich ----------
+{
+  const THREE = await import('three');
+  const { erstelleFlakGrafik } = await import('../src/grafik/waffen/flakgrafik.js');
+  const { spurMaterial } = await import('../src/grafik/waffen/shader.js');
+  /** Spur-Längen je Geschoss-Sorte: { sorte: { kernMax, gesamtMax, luecke (Bilder, in denen die Spur kürzer als der Kopf-Weg je Bild ist) } } */
+  function spurLauf(schiff, normal, bildDt) {
+    const scene = new THREE.Scene();
+    const flak = schiff ? schiffsFlak(91) : erstelleFlak({ startwert: 91 });
+    if (normal) flak.setzeGatlingMunition('normal');
+    const modelle = flak.tuerme.map((u) => ({ drehkranz: new THREE.Object3D(), wiege: new THREE.Object3D(), rohre: [new THREE.Object3D(), new THREE.Object3D()],
+      buendel: u.typ === 'flak' && schiff ? [new THREE.Object3D(), new THREE.Object3D()] : [] }));
+    const grafik = erstelleFlakGrafik(scene, new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5), { turmModelle: modelle });
+    const A = scene.getObjectByName('flak-spur').geometry.attributes, gs = flak.geschosse;
+    const bef = flak.tuerme.map((t, k) => ({ turmId: t.id, zielId: k % 2 ? 3 : null, punkt: { x: 0, y: 0, z: 0 }, feuer: true, toleranz: 0.08, zuender: 1.2,
+      streuKugel: 60, munition: t.typ === 'schwer' ? (k % 2 ? 'panzer' : 'flak') : undefined }));
+    const st = {};
+    let sim = 0, bild = 0, s = 0;
+    for (let b = 0; b < 240; b++) {
+      bild += bildDt;
+      while (sim + DT <= bild) {
+        bef.forEach((x, k) => { const w = s * DT * 0.7 + k; x.punkt.x = 600 * Math.sin(w); x.punkt.y = 400 + 150 * Math.sin(2 * w); x.punkt.z = 900; x.leuchtspur = ((s >> 5) + k) % 3 === 0; });
+        if (schiff) flak.setzeRahmen({ pos: { x: 0, y: 0, z: s * DT * 200 }, rot: { x: 0, y: 0, z: 0, w: 1 }, vel: { x: 0, y: 0, z: 200 } });
+        flak.schritt(DT, bef, []); grafik.nachSchritt(flak); sim += DT; s++;
+      }
+      const alpha = (bild - sim) / DT;
+      grafik.aktualisiere(flak, alpha, bildDt, bild, null);
+      const K = A.aKopf.array, S = A.aSchweif.array, AN = A.aAnteil.array, fr = schiff ? 200 : 0;
+      for (let j = 0; j < A.aKopf.count && j < scene.getObjectByName('flak-spur').geometry.instanceCount; j++) {
+        let i = 0; // Geschoss zur Spur über die Kopf-Position (gleiche Rechnung wie die Grafik)
+        for (; i < gs.max; i++) if (gs.aktiv[i] && Math.fround(gs.vorPos[i * 3] + (gs.pos[i * 3] - gs.vorPos[i * 3]) * alpha) === K[j * 3]
+          && Math.fround(gs.vorPos[i * 3 + 2] + (gs.pos[i * 3 + 2] - gs.vorPos[i * 3 + 2]) * alpha) === K[j * 3 + 2]) break;
+        if (i === gs.max) continue;
+        const so = gs.sorte ? gs.sorte[i] : 0, L = Math.hypot(K[j * 3] - S[j * 3], K[j * 3 + 1] - S[j * 3 + 1], K[j * 3 + 2] - S[j * 3 + 2]);
+        const v = Math.hypot(gs.vel[i * 3], gs.vel[i * 3 + 1], gs.vel[i * 3 + 2] - fr), strecke = (gs.alter[i] + alpha) * v * DT;
+        const e = (st[so] ??= { kernMax: 0, gesamtMax: 0, luecke: 0, n: 0 });
+        e.n++; e.kernMax = Math.max(e.kernMax, L * AN[j]); e.gesamtMax = Math.max(e.gesamtMax, L);
+        // Lücke: Spur endet vor dem Kopf des vorigen Bildes, obwohl die Granate dort schon flog (Deckel 25 m wie bisher)
+        if (L + 1e-3 < Math.min(v * bildDt, 25, strecke)) e.luecke++;
+      }
+    }
+    return st;
+  }
+  const f60 = spurLauf(true, false, 1 / 60), n60 = spurLauf(true, true, 1 / 60), f144 = spurLauf(true, false, 1 / 144), lab = spurLauf(false, false, 1 / 60);
+  const r = (x) => (x ? x.toFixed(2) : '–');
+  const gat = [f60[2], f60[3], n60[6]], gatOk = gat.every((e) => e && Math.abs(e.kernMax - 12.5) < 1e-3 && e.gesamtMax <= 1100 / 60 + 0.05 && e.luecke === 0);
+  zeile('R39 Gatling-Spur 60 FPS: heller Teil / ganze Spur (Brücke) / Bilder mit Lücke — Sorte 2 · 3 · 6', '12,50 / ≤ 18,35 m / 0',
+    gat.map((e) => `${r(e?.kernMax)} / ${r(e?.gesamtMax)} / ${e?.luecke}`).join(' · '), gatOk);
+  const g144 = [f144[2], f144[3]];
+  zeile('R39 Gatling-Spur 144 FPS (Kopf-Weg 7,6 m < 12,5 m): ganze Spur = heller Teil, Lücken — Sorte 2 · 3', '12,50 m, 0',
+    g144.map((e) => `${r(e?.gesamtMax)} m, ${e?.luecke}`).join(' · '), g144.every((e) => e && Math.abs(e.gesamtMax - 12.5) < 1e-3 && e.luecke === 0));
+  const andere = [f60[4], f60[5], lab[0], lab[1]];
+  zeile('R39 unverändert: Großgranate (4) · Panzergranate (5) · Labor (0 · 1) — Länge, alles hell (Anteil 1)', '25 · 9 · 25 · 25 m',
+    andere.map((e) => r(e?.gesamtMax)).join(' · '), andere.every((e) => e && e.kernMax === e.gesamtMax) && [25, 9, 25, 25].every((L, k) => Math.abs(andere[k].gesamtMax - L) < 1e-3));
+  const ohne = spurMaterial(), mit = spurMaterial({ bruecke: 0.12 });
+  zeile('R39 spurMaterial() ohne bruecke (Angreifer/Raketen) ohne aAnteil, mit bruecke mit', 'nein / ja',
+    `${ohne.vertexShader.includes('aAnteil') ? 'ja' : 'nein'} / ${mit.vertexShader.includes('aAnteil') ? 'ja' : 'nein'}`,
+    !ohne.vertexShader.includes('aAnteil') && mit.vertexShader.includes('aAnteil'));
 }
 
 // ---------- Ausgabe ----------
