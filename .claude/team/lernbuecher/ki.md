@@ -60,3 +60,4 @@
   vor/nach gleich belegt, dann Anker erneuert. Gespawnte zählen nicht zur Welle. 34 Schiffe 12 µs/Takt. Lehre: Vorrat vergrößern
   heißt alle Verbraucher mit fester Größe suchen (die Seite baute die Gegner-Grafik mit 16 statt ziele.length).
 - 2026-12-06 Runde 40 — Zerleger braucht eigenen Abfangweg (quadratisch, Zündung vor dem Ziel um den Fächer-Vorlauf), nicht den teil[]-Weg der Gatlings. 1 Zerleger je Ziel, Sperrfeuer-Gitter Abstand ≈ 2·Fächerradius. `gatlingModus` undefined = alter Codepfad → Anker bitgleich.
+- 2026-12-06 Runde 41 — Schrot-Bahn: Abdeckung wächst mit dem Rohrweg, Obergrenze = Richttempo × Kegel (71 % je 3 s). Gegen Salven aus einer Richtung hilft Verweilen im Bedrohungssektor (±40°, ≤ 40 %, τ 5 s): +30 bis +70 % der Salve. Jäger-Wirkung ist eine Frage der Lage (Feuerfenster außerhalb der Blase).

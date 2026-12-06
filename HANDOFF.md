@@ -5,12 +5,15 @@
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 39b gepusht**, 2026-12-05).
 >
-> **Hier stehen geblieben (2026-12-06):** Runde 40 (Team) — **Zerleger-Flak** + Labor-Typschalter + Flak-Look nach den
-> BSG-Referenzbildern des Nutzers. **Lokal committet, NICHT gepusht.** Abschnitt „Runde 40“ unten, Protokoll
-> `.claude/team/protokolle/2026-12-06-runde40.md`.
-> - **Offene Nutzerfragen:** Zerleger am Schiff sehr stark (6 Boote auf 1600 m in ~3 s tot) — so lassen? · Leuchtspur wirkt
->   „wie Laser“ (Länge aus R39) — kürzen/dünner? · Look der Sperre (größere Amber-Ballen, Funken-Striche) getroffen? · FPS?
+> **Hier stehen geblieben (2026-12-06):** Runde 41 (Team) — **schwere Geschosse doppelt + Rauchschweif** und neue
+> **Schrot-Nahverteidigung** (Blase um das Schiff). R40 + R41 **lokal committet, NICHT gepusht.** Abschnitt „Runde 41“
+> unten, Protokoll `.claude/team/protokolle/2026-12-06-runde41.md`. R40-Look vom Nutzer abgenommen („so lassen“).
+> - **Offene Nutzerfragen:** Schrot wirkt kaum auf Jäger (sie schießen aus 380–700 m, nur ~10 % ihrer Zeit in der Blase) —
+>   Jäger-KI näher heranholen oder Blase größer? · Schweif/Größe der schweren Geschosse richtig? · FPS mit Schrot?
+>   · Aus R40 noch offen: Zerleger-Stärke, Leuchtspur „wie Laser“.
 > - Referenzbilder liegen NICHT im Repo (nur im Chat gezeigt).
+>
+> **Runde 40 (2026-12-06):** Zerleger-Flak + Labor-Typschalter + Flak-Look nach BSG-Referenzbildern (Abschnitt „Runde 40“).
 >
 > **Vorher (2026-12-05):** Runde 39 (Team) + 39b (Schnellanpassung) sind committet und gepusht.
 > - R39: Holotisch-Inhalt bleibt auf der Tischfläche · Kapitänspult steht auf Sockel und geht in den Tisch über · Gatling-Spur
@@ -31,6 +34,31 @@
 > verstummen nach ~60 s (R36/R37); Raketen auf dem Holotisch; Nutzerfragen am Ende des R38-Abschnitts. Nicht im Repo (bewusst):
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
+
+## Runde 41 (2026-12-06, Team) — schwere Geschosse + Rauchschweif, Schrot-Nahverteidigung (lokal committet)
+Protokoll `.claude/team/protokolle/2026-12-06-runde41.md` (E-R41-1 … 9, Messungen, Retro). Nutzer-Antworten vorab: Größe
+etwa doppelt · Blase Regler 50–400 m im Cheat-Menü · feuert nur bei Gegner/Rakete in oder kurz vor der Blase, An/Aus-Schalter ·
+Bollwerk + Hochburg je 4 Türme.
+- **Abgrenzung zur alten Blase (R36/R37, in R38 gelöscht):** damals zielten kleine PDC auf einzelne Raketen, Treffer wurden
+  abstrakt ausgewürfelt. Schrot zielt auf nichts, verteilt echte Flak-Geschosse in der Blase; nichts aus nahabwehr.js zurückgeholt.
+- **Geschosse (Lichtsetzer):** Sorten 4/5 (Hauptbatterie) + 7 (Zerleger-Granate) im eigenen Netz `flak-spur-schwer`, 0,7 m
+  breit, mindestens 2 px, immer sichtbar, dünner Rauchschweif als Band (Ring 2048, 1 neues Shader-Programm beim Start).
+  Gatling-Spuren und Zerleger-Teile unverändert. Draw-Calls Effekte 4 → 7.
+- **Schrot-Waffe (Waffentechniker, `flak.js`):** typ 'schrot', Ladung 12 Kugeln (Sorte 9) alle 0,25 s, Kegel 15°, v0 600;
+  jede Kugel zündet zwischen 25 m (`SCHROT_RADIUS.sicher`) und dem Radius ab Rumpf (Rumpfkugeln), nach Volumen verteilt.
+  Sorte 9: Splitter 70 m · 0,4 s · 420 HP/s (Hebel `splitterDps`). Keine 150-m-Regel für Sorte 9. +0,02 ms/Schritt.
+- **Schrot-KI (`turmziel.js`):** eigene Gruppe (nicht Räume/Killzone/Zielwahl/Zuweisung/Hand), stetige Bahn über das ganze
+  Schussfeld (71 % Abdeckung je 3 s), verweilt bei Bedrohung im Sektor (±40°, ≤ 40 % der Zeit). Feuer nur bei Ziel im
+  Rand (max(50 m, Annäherung · 1,5 s)), 1 s Nachlauf, unabhängig von der Priorität, aber Feuer halt gilt.
+- **Türme (Schiffbauer):** „Schrotkasten“ (9 kurze Rohre 3×3, `TURM_SCHROT`). Bollwerk ids 21–24 (oben z 76 / −70, unten
+  z 86 / −74 — Heck nicht −122, sonst Antrieb unverwundbar), Hochburg +4 (Bug z 272, Heck z −236). Abdeckung ≥ 1 Schrot 99 %.
+- **Bedienung (PL):** 🚀-Feld „SCHROT · NAHVERTEIDIGUNG“ (AN/AUS, zeigt Türme + Radius); Cheat-Menü Reihe SCHROT = Regler
+  50–400 m. Zentrale `waffen.schrot`/`schrotRadius` (Befehle `schrot { an }`, `schrotRadius { m }`). Standard je Schiff:
+  250 m, Schiffe > 450 m (Hochburg) 350 m. Handbetrieb auf Schrot wird abgewiesen.
+- **Messung:** Bollwerk, 2 × 16 Raketen: mit Schrot 22/32 abgefangen, Rumpf −810 · ohne 5/32, −2340. Nur Schrot aus einer
+  Richtung 23–27 von 32. Jäger: kaum Wirkung (Nutzerfrage). Browser: Salve 16 aus 1,5 km → 16 abgeschossen, 0 Rumpf.
+- **Tests:** neu `tests/schrot.mjs`, `tests/schrotki.mjs`; Anker-Kaskade (ohne Schrot = R40, ohne Schrot+Zerleger = R39).
+  `npm test` ≈ 250 s (kürzen bei der nächsten Pflege).
 
 ## Runde 40 (2026-12-06, Team) — Zerleger-Flak, Labor-Typschalter, BSG-Sperrfeuer-Look (lokal committet)
 Protokoll `.claude/team/protokolle/2026-12-06-runde40.md` (Bildanalyse, E-R40-1 … 12, Testbericht, Retro). Nutzer-Antworten

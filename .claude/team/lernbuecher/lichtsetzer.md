@@ -23,3 +23,4 @@
   aLicht. Messung: Funken-Spitze 3,92, 2 Draw-Calls, 6 → 6 Szene-Objekte nach 600 Schritten. Lehre: Innenraum-Partikel lesen
   das Licht der Szene statt eigener Lichter; Mindestabstand im Abstandsquadrat; auch Array-Literale in der Bildschleife sind Objekte.
 - 2026-12-06 Runde 40 — BSG-artige Sperre: Blumenkohl-Ballen als Shader-Option, Farbrampe Kern→Glut→Rand→Rauch, Funken als Striche in eigenem Vorrat, Rumpf warm über vorhandenes HemisphereLight. Erste Fassung: Lichthof überstrahlte alles, Funken zu klein → Lichthof 0,028, Ballen 1,9×, Funken 3–12 m. Lehre: Lichthof ist der stärkste Hebel, zuerst klein halten. Testdatei des Prüfers nicht selbst umbauen.
+- 2026-12-06 Runde 41 — Mindestbreite in px frisst „doppelt so groß“ in der Ferne → uMinPx 2. Dünner Rauchschweif als Band aus stehenden Segmenten statt Puff-Kette. Neue Waffen: eigene Vorräte, eigener Zufall, Füll-Flak nicht wecken.

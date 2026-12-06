@@ -83,3 +83,4 @@
   Zellgrenzen (x = 0) nur 77 % der Mittellinie. Lehren: Dichtheit des ERSTEN Versuchs messen; lange Körper unterteilen;
   keine Körperkante auf eine Fasenkante; Spantzahl nach normalisiere() prüfen; Prüfbild per BVH-Strahlen in node (~1 s).
 - 2026-12-06 Runde 40 — Zerleger-Turm (4 Meshes, Einzelrohr) über `muendungenFuer(typ, s)`; neue Türme ans ENDE der Bauteilliste, damit Turm-Indizes und alte Anker stabil bleiben. turmSperren-Radius mit Turmgröße mitführen.
+- 2026-12-06 Runde 41 — Turmplätze auch gegen die Schadens-Zuordnung der Zentrale prüfen (16-m-Turmradius schluckt Bereichstreffer, Antrieb wurde fast unverwundbar). Vor dem Festlegen zentrale.mjs laufen lassen.
