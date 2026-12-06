@@ -3,15 +3,25 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 39b gepusht**, 2026-12-05).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 41 gepusht**, 2026-12-06).
 >
 > **Hier stehen geblieben (2026-12-06):** Runde 41 (Team) — **schwere Geschosse doppelt + Rauchschweif** und neue
-> **Schrot-Nahverteidigung** (Blase um das Schiff). R40 + R41 **lokal committet, NICHT gepusht.** Abschnitt „Runde 41“
-> unten, Protokoll `.claude/team/protokolle/2026-12-06-runde41.md`. R40-Look vom Nutzer abgenommen („so lassen“).
+> **Schrot-Nahverteidigung** (Blase um das Schiff). **R40 + R41 committet und gepusht** (2026-12-06), `npm test` grün
+> (≈ 250 s). Abschnitt „Runde 41“ unten, Protokoll `.claude/team/protokolle/2026-12-06-runde41.md`. R40-Look vom Nutzer
+> abgenommen („so lassen“). **Nutzer testet R41 selbst** — Rückmeldung abwarten, dann nächste Runde mit Team.
+> - **Schnell testen:** Gefecht (Bollwerk/Hochburg) → Taste **J** = Raketensalve · 🚀-Feld „SCHROT · NAHVERTEIDIGUNG“ an/aus ·
+>   Cheat-Menü (^) Reihe SCHROT = Blasenradius 50–400 m (Standard 250, Hochburg 350).
 > - **Offene Nutzerfragen:** Schrot wirkt kaum auf Jäger (sie schießen aus 380–700 m, nur ~10 % ihrer Zeit in der Blase) —
->   Jäger-KI näher heranholen oder Blase größer? · Schweif/Größe der schweren Geschosse richtig? · FPS mit Schrot?
->   · Aus R40 noch offen: Zerleger-Stärke, Leuchtspur „wie Laser“.
-> - Referenzbilder liegen NICHT im Repo (nur im Chat gezeigt).
+>   Jäger-KI näher heranholen oder Blase größer? · Schweif/Größe der schweren Geschosse richtig? · FPS mit Schrot (im
+>   Browser-Pane nicht messbar, dort gedrosselt)? · Aus R40 noch offen: Zerleger-Stärke, Leuchtspur „wie Laser“.
+> - **Nächste Kandidaten:** Jäger-Wirkung Schrot (Angreifer-KI `angreifer.js` Feuerabstand oder Standardradius) · `npm test`
+>   kürzen (gefecht.mjs R39-Satz auf 1 Lauf) · Kann-Punkte R41 (Schrot-Rückstoß eigene Werte flakgrafik.js:730, 3 WARN in der
+>   Testausgabe zuordnen, eigenes Schrot-Symbol in Feuerleitung/CIC) · ältere: Gatlings verstummen nach ~60 s, Raketen auf
+>   dem Holotisch, Kollisionskugeln großer Formschiffe.
+> - **Bildprüfung:** nur mit sichtbarem Browser-Pane (vorher `show_pane`), Gefecht per `spiel.bilder(n)` vorantreiben,
+>   Salven nur über `gefecht.befehl({ art: 'salve', … })` (Mindestabstand 1000 m).
+> - Referenzbilder liegen NICHT im Repo (nur im Chat gezeigt). Nutzer-Speicherstände `konfig/flak/*.json` (T2, T3,
+>   StandardNeu), `konfig/formen/`, `konfig/schiffe/` bewusst NICHT committen.
 >
 > **Runde 40 (2026-12-06):** Zerleger-Flak + Labor-Typschalter + Flak-Look nach BSG-Referenzbildern (Abschnitt „Runde 40“).
 >
@@ -35,7 +45,7 @@
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
 
-## Runde 41 (2026-12-06, Team) — schwere Geschosse + Rauchschweif, Schrot-Nahverteidigung (lokal committet)
+## Runde 41 (2026-12-06, Team) — schwere Geschosse + Rauchschweif, Schrot-Nahverteidigung (gepusht)
 Protokoll `.claude/team/protokolle/2026-12-06-runde41.md` (E-R41-1 … 9, Messungen, Retro). Nutzer-Antworten vorab: Größe
 etwa doppelt · Blase Regler 50–400 m im Cheat-Menü · feuert nur bei Gegner/Rakete in oder kurz vor der Blase, An/Aus-Schalter ·
 Bollwerk + Hochburg je 4 Türme.
@@ -60,7 +70,7 @@ Bollwerk + Hochburg je 4 Türme.
 - **Tests:** neu `tests/schrot.mjs`, `tests/schrotki.mjs`; Anker-Kaskade (ohne Schrot = R40, ohne Schrot+Zerleger = R39).
   `npm test` ≈ 250 s (kürzen bei der nächsten Pflege).
 
-## Runde 40 (2026-12-06, Team) — Zerleger-Flak, Labor-Typschalter, BSG-Sperrfeuer-Look (lokal committet)
+## Runde 40 (2026-12-06, Team) — Zerleger-Flak, Labor-Typschalter, BSG-Sperrfeuer-Look (gepusht, Look abgenommen)
 Protokoll `.claude/team/protokolle/2026-12-06-runde40.md` (Bildanalyse, E-R40-1 … 12, Testbericht, Retro). Nutzer-Antworten
 vorab: Labor + am Schiff · eigener Gatling-Schalter · Labor-Schalter für Zwilling/Gatling/Hauptbatterie (+ Zerleger) ·
 Teile fliegen sichtbar aus.
