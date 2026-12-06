@@ -64,6 +64,19 @@
 //        · erstelleFlak({ vorrat: { geschosse, splitter } }) überschreibt die Pool-Größen (Labor mit allen Typen).
 //        · Zündergrenze max(4 s, rw/v0 · 1,05) gilt ohne Schiff auch für Hauptbatterie, Zerleger und Labor-Gatling
 //          (nicht für den alten Zwilling → Prüfstand bitgleich).
+// R41 (Nutzer: „Schrotflinte = Nahverteidigung per Sperrfeuer … zielt NICHT auf einzelne Ziele, füllt den Raum der Blase
+//        mit Flak“; Protokoll R41 E-R41-1/4): t.typ 'schrot' (t.gatling false). Befehl { punkt, feuer, toleranz?,
+//        schrotRadius? } — `punkt` ist NUR die Richtung (Entfernung egal, keine Reichweitenprüfung), toleranz fehlt →
+//        WAFFEN_TYP.schrot.toleranz, schrotRadius geklemmt mit schrotRadiusWert (fehlt → schiff.schrotRadius ?? 250).
+//        Feuern = schrotLadung(): WAFFEN_TYP.schrot.kugeln Geschosse Sorte 9 im selben Schritt, Kegel um das Rohr (Ist-
+//        Lage), Zündort jeder Kugel IN der Blase: Rumpfabstand h* ∈ [SCHROT_RADIUS.sicher, Radius], verteilt nach dem
+//        Volumen der Blase (Tabelle aus den Rumpfkugeln), Strahlsuche gegen die Rumpfkugeln (Schiffs-Lokal).
+//        erstelleFlak({ schiff: { kugeln, schrotRadius } }) — kugeln = daten.kugeln (Schiffs-Lokal, wie die Lafetten).
+//        OHNE kugeln (Rückfall): Band ab der Schiffsmitte (Abstand zu schiff.mitte, Volumen ∝ h³). Sorte 9 kennt die
+//        150-m-Regel NICHT. Ereignisse: 1 Schuss-Ereignis je Ladung (sorte 9, `kugeln` = Zahl der Geschosse dieser Ladung,
+//        alle anderen Schüsse kugeln 1, `radius` = Blasenradius); jede Kugel zündet eine normale Detonation (sorte 9,
+//        gewicht WAFFEN_TYP.schrot.gewicht, alle Kugeln einer Ladung dieselbe `gruppe`). Zähler geschosse.schrot
+//        (Kugeln seit Start), .schrotLadungen, .schrotOhneBand (Strahl fand kein Band → Kugel nicht verschossen).
 import { zufall } from '../zufall.js';
 import { LAFETTEN } from './lafetten.js';
 import { TURM } from '../schiffe/turm.js';
@@ -258,10 +271,23 @@ export const WAFFEN_TYP = {
   // Waffentechniker stimmt die Zahlen per Messung ab. Ladung = `kugeln` Geschosse (Sorte 9) im selben Schritt, Kegel
   // `kegel` (halbe Öffnung) um die Rohrrichtung, alle `ladungAbstand` Schritte. Zündort jeder Kugel IN der Blase
   // (Rumpfabstand zwischen SCHROT_RADIUS.sicher und dem eingestellten Radius) — die Waffe rechnet ihn selbst.
+  // R41 Messung (tests/schrot.mjs 6, Bollwerk, 4 Schrot-Türme, stetige Bahn über das GANZE Schussfeld, Dauerfeuer):
+  // Startwerte 16 Kugeln, Splitter 25 m · 0,4 s · 200 HP/s → Raketen (hp 40, 450 m/s) R 250: 15 % getroffen, 1 %
+  // abgeschossen, Ø 1,9 HP — die Blase (~10⁸ m³) ist zu groß für 25-m-Wolken. Varianten (getroffen/abgeschossen % R 250 ·
+  // abgeschossen % R 400 · Jäger hp 100, 170 m/s, quer: abgeschossen % / Ø HP):
+  //   16 · 45 m/300: 28/9 · 5 · 30/41 · 16 · 60 m/400: 45/23 · 15 · 43/52 · 16 · 60 m/600/0,6 s: 51/28 · 20 · 48/57 ·
+  //   16 · 80 m/500/0,6 s: 70/43 · 27 · 57/68 · 12 · 60 m/530: 35/19 · 15 · 38/47 · 12 · 70 m/420: 50/21 · 20 · 43/52 (gewählt).
+  // WARUM 12 Kugeln: 4 Türme × ~39 Kugeln/s ≈ 156 Detonationen/s = Grafik-Budget des Lichtsetzers (E-R41-6, ~150/s).
+  // WARUM Splitter 70 m (wie Gatling-Sperr 60 m, aber 420 statt 23 HP/s je Wolke): der Raum wird NICHT nach Zielen
+  // gefüllt — jede Wolke muss für sich wirken. Ziel der Frühwarnung: Raketen nur Schrot 30–50 % (mit der KI-Bahn, die
+  // im Bedrohungssektor verweilen darf). Rest-Hebel splitterDps (Schaden linear). Jäger-Balance misst die KI im Gefecht.
   schrot: {
-    v0: 600, ladungAbstand: 15, kugeln: 16, kegel: 15 * Math.PI / 180, zuenderMinStrecke: 20,
+    v0: 600, ladungAbstand: 15, kugeln: 12, kegel: 15 * Math.PI / 180, zuenderMinStrecke: 20,
     richtGeschw: [60 * Math.PI / 180, 50 * Math.PI / 180],
-    sorte: { wirkRadius: 12, vollRadius: 3, schaden: 4, splitterRadius: 25, splitterDauer: 24, splitterDps: 200 },
+    // toleranz (rad, Befehl ohne toleranz): WARUM so grob: die Ladung streut selbst ±15°, die KI führt das Rohr über das
+    // Schussfeld — ein Feinrichten wie bei der Flak (0,01) ließe den Turm bei jeder Bahn erst „einrasten“.
+    toleranz: 0.25,
+    sorte: { wirkRadius: 12, vollRadius: 3, schaden: 4, splitterRadius: 70, splitterDauer: 24, splitterDps: 420 },
     gewicht: 0.25,
   },
 };
@@ -300,12 +326,14 @@ export const TEILE_ANZAHL = WAFFEN_TYP.zerleger.teil.anzahl;
 
 /** Wirkwerte der Sorte k (0..4, 8). WARUM live aus FLAK/WAFFEN_TYP gelesen: Tests und Labor stellen Werte zur Laufzeit um.
  *  Sorte 7 (Zerleger-Granate) detoniert nie — sie zerlegt sich (eigener Zweig in geschosseSchritt). */
-const sorteVon = (k) => (k < 2 ? FLAK.sorte[k] : k < 4 ? FLAK.sorte[k - 2] : k === SORTE_TEIL ? WAFFEN_TYP.zerleger.sorte : WAFFEN_TYP.schwer.flak.sorte);
-/** Schadensfaktor der Sorte: Gatling-Granaten (2/3) schwächer, sonst 1 (× 1 ist in Gleitkomma exakt → Prüfstand bitgleich). */
+const sorteVon = (k) => (k < 2 ? FLAK.sorte[k] : k < 4 ? FLAK.sorte[k - 2] : k === SORTE_TEIL ? WAFFEN_TYP.zerleger.sorte
+  : k === SORTE_SCHROT ? WAFFEN_TYP.schrot.sorte : WAFFEN_TYP.schwer.flak.sorte); // R41: Sorte 9 eigener Zweig
+/** Schadensfaktor der Sorte (R41: Schrot 9 = 1, Wirkung steckt in WAFFEN_TYP.schrot.sorte): Gatling-Granaten (2/3) schwächer, sonst 1 (× 1 ist in Gleitkomma exakt → Prüfstand bitgleich). */
 const faktorVon = (k) => (k === 2 || k === 3 ? WAFFEN_TYP.flak.schadenFaktor : 1);
 /** Größe der Detonation für die Grafik (Ereignisfeld gewicht): Gatling klein, Großgranate groß. WARUM: ~3× mehr
  *  Detonationen dürfen das Rauch-/Glut-Budget der Grafik nicht sprengen (Wolken je Detonation ∝ gewicht). */
-const gewichtVon = (k) => (k === 2 || k === 3 ? 0.35 : k === 4 ? 2.2 : k === SORTE_TEIL ? WAFFEN_TYP.zerleger.gewicht : 1);
+const gewichtVon = (k) => (k === 2 || k === 3 ? 0.35 : k === 4 ? 2.2 : k === SORTE_TEIL ? WAFFEN_TYP.zerleger.gewicht
+  : k === SORTE_SCHROT ? WAFFEN_TYP.schrot.gewicht : 1);
 const PANZER = 5;
 const WUCHT = 6; // R37: Gatling-Vollgeschoss (Munition NORMAL)
 
@@ -338,6 +366,34 @@ function drehe(q, x, y, z, aus) {
 function turmZuSchiff(l, x, y, z, aus) {
   if (l.oben === false) { aus.x = -x; aus.y = -y; } else { aus.x = x; aus.y = y; }
   aus.z = z; return aus;
+}
+
+/** R41: Volumen der Blase um die Rumpfkugeln k (Float64Array [x, y, z, r]*) als Tabelle V[j] = Volumen mit
+ *  0 ≤ Rumpfabstand ≤ j · schritt (m³), j = 0 … H / schritt. Gitter mit Zellweite c (Zellmitten, kein Zufall).
+ *  WARUM Tabelle: die Zündabstände der Schrot-Kugeln sollen die Blase gleichmäßig füllen — der Anteil einer Schale
+ *  [h, h + dh] ist ihr Volumen, und das wächst je nach Rumpfform (lang: ~linear, weit draußen: ~h²). Einmal beim Erzeugen
+ *  (Bollwerk ~15 ms), nur wenn ein Schrot-Turm und Rumpfkugeln da sind. */
+export function schrotVolumen(k, H = SCHROT_RADIUS.max, schritt = 2, c = 10) {
+  const nk = k.length / 4, nb = Math.ceil(H / schritt), V = new Float64Array(nb + 1);
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let q = 0; q < nk; q++) {
+    const r = k[q * 4 + 3] + H;
+    x0 = Math.min(x0, k[q * 4] - r); x1 = Math.max(x1, k[q * 4] + r);
+    y0 = Math.min(y0, k[q * 4 + 1] - r); y1 = Math.max(y1, k[q * 4 + 1] + r);
+    z0 = Math.min(z0, k[q * 4 + 2] - r); z1 = Math.max(z1, k[q * 4 + 2] + r);
+  }
+  const zelle = c * c * c;
+  for (let x = x0 + c / 2; x < x1; x += c) for (let y = y0 + c / 2; y < y1; y += c) for (let z = z0 + c / 2; z < z1; z += c) {
+    let h = Infinity;
+    for (let q = 0; q < nk; q++) {
+      const a = Math.hypot(x - k[q * 4], y - k[q * 4 + 1], z - k[q * 4 + 2]) - k[q * 4 + 3];
+      if (a < h) h = a;
+    }
+    if (h < 0 || h > H) continue;
+    V[Math.min(nb, Math.ceil(h / schritt))] += zelle;
+  }
+  for (let j = 1; j <= nb; j++) V[j] += V[j - 1];
+  return V;
 }
 
 export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = null, vorrat = null } = {}) {
@@ -373,6 +429,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     // Fächer-Drehwinkel der Zerleger-Granate (1 Zufallswert je Granate, beim Abschuss gezogen)
     gruppe: new Uint32Array(N), zuender: new Float32Array(N), phase: new Float64Array(N),
     zerlegungen: 0, teile: 0, teileVerworfen: 0, teilAbstand: 0, // R40 Zähler (nur Anzeige/Prüfung)
+    // R41: Schrot-Kugeln seit Start · Ladungen · Kugeln ohne Zündort im Band (Strahlsuche erfolglos, nicht verschossen)
+    schrot: 0, schrotLadungen: 0, schrotOhneBand: 0,
   };
   let gruppeZaehler = 0; // R40: fortlaufende Granaten-Kennung (nicht in der Prüfsumme)
   geschosse.sperr = geschosse.sorte; // alter Name (R22), gleiche Werte 0/1 auf dem Prüfstand
@@ -380,7 +438,9 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     // turmIndex = Platz in tuerme[] (Grafik-Felder), turmId = Schiffs-Turm-id. vorPos = Mündung im vorigen Rahmen
     // (= pos ohne Rahmen), richtung = Rohrrichtung in Welt (ohne Schiffstempo), vel = Schiffstempo (Blitz/Rauch treiben mit).
     // sorte (R23) = Granatsorte (siehe WAFFEN_TYP) — die Grafik wählt danach Blitz und Wolke
-    schuesse: ereignisListe(FLAK.vorratEreignisse, () => ({ turmId: 0, turmIndex: 0, rohr: 0, sorte: 0, pos: v3(), vorPos: v3(), richtung: v3(), vel: v3() })),
+    // R41: kugeln = Geschosse dieses Schusses (Schrot-Ladung 1…WAFFEN_TYP.schrot.kugeln, sonst 1), radius = Blasenradius
+    // (m, nur Schrot, sonst 0)
+    schuesse: ereignisListe(FLAK.vorratEreignisse, () => ({ turmId: 0, turmIndex: 0, rohr: 0, sorte: 0, pos: v3(), vorPos: v3(), richtung: v3(), vel: v3(), kugeln: 1, radius: 0 })),
     // R40: vel = Geschosstempo beim Zünden (Welt), gruppe = Granaten-Kennung (Teile einer Zerleger-Granate gleich)
     detonationen: ereignisListe(FLAK.vorratEreignisse, () => ({ pos: v3(), radius: FLAK.sorte[1].wirkRadius, art: 'zeit', streu: 0, sorte: 1, gewicht: 1, vel: v3(), gruppe: 0 })),
     // R40: Zerlegung einer Zerleger-Granate: pos = Zerlegepunkt, richtung = Flugrichtung (Einheit), vel = Granatentempo
@@ -393,7 +453,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   };
   // R40 (E-R40-2): Gatling am Schiff = jeder typ 'flak' (E2, R23); ohne Schiff nur Lafetten mit `gatling: true`
   // (Labor-Gatling) — WARUM: LAFETTEN (Prüfstand) bleibt der alte Zwilling, bitgleich.
-  const typVon = (l) => (l.typ === 'schwer' ? 'schwer' : l.typ === 'zerleger' ? 'zerleger' : 'flak');
+  // R41: 'schrot' eigener Typ (WARUM ausdrücklich: alles Unbekannte wird 'flak' und am Schiff damit Gatling)
+  const typVon = (l) => (l.typ === 'schwer' ? 'schwer' : l.typ === 'zerleger' ? 'zerleger' : l.typ === 'schrot' ? 'schrot' : 'flak');
   const tuerme = lafetten.map((l, index) => ({
     id: l.id, index, lafette: l, typ: typVon(l), gatling: typVon(l) === 'flak' && (amSchiff || !!l.gatling),
     gier: 0, nick: 0, vorGier: 0, vorNick: 0, sollGier: 0, sollNick: 0,
@@ -423,11 +484,22 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       const Z = WAFFEN_TYP.zerleger;
       t.v0 = Z.v0; t.reichweite = einstellung.reichweite;
       t.richtGeschw[0] = Z.richtGeschw[0]; t.richtGeschw[1] = Z.richtGeschw[1];
+    } else if (t.typ === 'schrot') {
+      // R41: Schrot — eigenes v0/Richttempo; reichweite nur Anzeige (= größter Blasenradius): der Befehls-punkt ist
+      // eine Richtung, die Waffe prüft keine Entfernung
+      const S = WAFFEN_TYP.schrot;
+      t.v0 = S.v0; t.reichweite = SCHROT_RADIUS.max;
+      t.richtGeschw[0] = S.richtGeschw[0]; t.richtGeschw[1] = S.richtGeschw[1];
     } else { t.v0 = t.gatling ? WAFFEN_TYP.flak.v0 : FLAK.v0; t.reichweite = einstellung.reichweite; }
   }
   let zeiger = 0, schrittNr = 0;
   const NS = vorrat?.splitter ?? (amSchiff ? (schiff.poolSplitter ?? FLAK.poolSplitterSchiff) : FLAK.poolSplitter);
   // ueberschrieben (R40): lebende Wolken, die der volle Ring ersetzt hat (stiller Schadensverlust → Vorrat zu klein)
+  // R41: Rumpfkugeln (Schiffs-Lokal) für die Schrot-Blase, Volumen-Tabelle, Standard-Radius des Schiffs
+  const schrotDa = tuerme.some((t) => t.typ === 'schrot');
+  const rk = amSchiff && schiff.kugeln?.length ? Float64Array.from(schiff.kugeln.flatMap((k) => [k.x, k.y, k.z, k.r])) : null;
+  const VOL_SCHRITT = 2, volTab = schrotDa && rk ? schrotVolumen(rk, SCHROT_RADIUS.max, VOL_SCHRITT) : null;
+  const schrotStandard = schrotRadiusWert(schiff?.schrotRadius);
   const splitter = { max: NS, anzahlAktiv: 0, pos: new Float64Array(NS * 3), rest: new Uint16Array(NS), sorte: new Uint8Array(NS), zeiger: 0, ueberschrieben: 0 };
   // Montage-Rahmen (R14): Lage des Schiffs nach dem Schiffsschritt + die des vorigen Schritts (Interpolation der Granaten)
   const rahmen = { aktiv: false, pos: v3(), rot: { x: 0, y: 0, z: 0, w: 1 }, vel: v3(), vorPos: v3(), vorRot: { x: 0, y: 0, z: 0, w: 1 } };
@@ -525,6 +597,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     geschosse.pos.fill(0); geschosse.vorPos.fill(0); geschosse.vel.fill(0);
     geschosse.gruppe.fill(0); geschosse.zuender.fill(0); geschosse.phase.fill(0); gruppeZaehler = 0; // R40
     geschosse.zerlegungen = geschosse.teile = geschosse.teileVerworfen = geschosse.teilAbstand = 0;
+    geschosse.schrot = geschosse.schrotLadungen = geschosse.schrotOhneBand = 0; // R41
     rahmen.aktiv = false; // die Gefecht-Welt setzt ihn im nächsten Schritt neu
     for (const v of [rahmen.pos, rahmen.vel, rahmen.vorPos]) v.x = v.y = v.z = 0;
     for (const q of [rahmen.rot, rahmen.vorRot]) { q.x = q.y = q.z = 0; q.w = 1; }
@@ -900,7 +973,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     const nSperr = sperrNick(t, gMitte + relSoll);
     if (sollN < nSperr) { sollN = nSperr; gesperrt = true; }
     t.sollGier = gMitte + relSoll; t.sollNick = sollN; t.gesperrt = gesperrt;
-    t.imBereich = !gesperrt && entf <= t.reichweite; // R23: Reichweite der geladenen Munition (Prüfstand = FLAK.reichweite)
+    t.imBereich = !gesperrt && (t.typ === 'schrot' || entf <= t.reichweite); // R41: Schrot ohne Entfernung · R23: Reichweite der geladenen Munition (Prüfstand = FLAK.reichweite)
 
     // Richten mit begrenzter Geschwindigkeit. WARUM ohne Umbruch bei Grenzen: der Turm darf nicht durch die Sperrzone drehen.
     const dG = volleDrehung ? umbruch(t.sollGier - t.gier) : relSoll - umbruch(t.gier - gMitte);
@@ -920,7 +993,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
 
     const fehlG = umbruch(sollG - t.gier) * Math.cos(t.nick), fehlN = Math.atan2(dy, h) - t.nick;
     const fehl = Math.hypot(fehlG, fehlN);
-    t.ausgerichtet = fehl <= (b.toleranz ?? 0.01);
+    t.ausgerichtet = fehl <= (b.toleranz ?? (t.typ === 'schrot' ? WAFFEN_TYP.schrot.toleranz : 0.01)); // R41
     muendungLokal(t, -1, t.muendung);
 
     // WARUM auch die IST-Lage prüfen: beim Schwenken streicht das Rohr evtl. flach über den Nachbarn
@@ -935,6 +1008,12 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       const sorte = pz ? PANZER : 4;
       const a = feuere(t, b, 0, sorte, entf, dt), c = feuere(t, b, 1, sorte, entf, dt);
       if (a || c) { t.abklingen = Math.max(1, Math.round(WAFFEN_TYP.schwer[t.munition].salve / dt)); t.bereit = false; }
+      return;
+    }
+    if (t.typ === 'schrot') {
+      // R41: eine Ladung je ladungAbstand Schritte, nur ausgerichtet und nicht gesperrt (Ist-Lage geprüft, s. o.)
+      if (!(b.feuer && t.imBereich && t.ausgerichtet && t.bereit)) return;
+      if (schrotLadung(t, b, dt)) { t.abklingen = WAFFEN_TYP.schrot.ladungAbstand; t.bereit = false; }
       return;
     }
     if (gatling) {
@@ -1070,7 +1149,114 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     geschosse.rest[i] = rest; geschosse.bruch[i] = Math.min(1, Math.max(0, schritte - (rest - 1)));
     geschosse.zuender[i] = (rest - 1 + geschosse.bruch[i]) * dt; // R40: Restzeit (Anzeige)
     gruppeZaehler = (gruppeZaehler + 1) >>> 0; geschosse.gruppe[i] = gruppeZaehler; // R40: Granaten-Kennung
-    s.turmId = t.id; s.turmIndex = t.index; s.rohr = rohr; s.sorte = sorte;
+    s.turmId = t.id; s.turmIndex = t.index; s.rohr = rohr; s.sorte = sorte; s.kugeln = 1; s.radius = 0;
+    return true;
+  }
+
+  // ---------- R41: Schrot ----------
+  /** Rumpfabstand des Schiffs-Lokalpunkts (m): kleinster Abstand zur Oberfläche einer Rumpfkugel (innen negativ);
+   *  ohne Kugeln (Rückfall) der Abstand zur Schiffsmitte. 1-Lipschitz → Strahlsuche überspringt nie den ersten Eintritt. */
+  function rumpfAbstand(x, y, z) {
+    if (!rk) return Math.hypot(x - schiffMitte.x, y - schiffMitte.y, z - schiffMitte.z);
+    let h = Infinity;
+    for (let q = 0; q < rk.length; q += 4) { const a = Math.hypot(x - rk[q], y - rk[q + 1], z - rk[q + 2]) - rk[q + 3]; if (a < h) h = a; }
+    return h;
+  }
+  /** Soll-Rumpfabstand aus u ∈ [0, 1) für Radius R: Volumen der Blase gleich aufgeteilt (Tabelle), ohne Kugeln
+   *  Kugelschalen um die Mitte (Volumen ∝ h³). */
+  function schrotZiel(u, R) {
+    const s0 = SCHROT_RADIUS.sicher;
+    if (!volTab) return Math.cbrt(s0 * s0 * s0 + u * (R * R * R - s0 * s0 * s0));
+    const V = (h) => { const x = h / VOL_SCHRITT, j = Math.min(volTab.length - 2, Math.floor(x)); return volTab[j] + (volTab[j + 1] - volTab[j]) * (x - j); };
+    const v0 = V(s0), soll = v0 + u * (V(R) - v0);
+    let lo = s0, hi = R; // V wächst monoton → Halbierung (Tabellenauflösung 2 m, 12 Schritte ≈ 0,1 m)
+    for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (V(m) < soll) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+  /** Strecke längs des Strahls m + s · r (Schiffs-Lokal, |r| = 1) bis zum ersten Punkt mit Rumpfabstand ≥ hs, ab der
+   *  Mindestzündstrecke. Kugel-Schritte (Schritt = hs − h, nie über den ersten Eintritt). −1 = kein Zündort im Band. */
+  function schrotStrecke(m, rx, ry, rz, hs, R) {
+    let s = WAFFEN_TYP.schrot.zuenderMinStrecke;
+    for (let k = 0; k < 64; k++) {
+      const h = rumpfAbstand(m.x + rx * s, m.y + ry * s, m.z + rz * s);
+      if (h >= hs) return h <= R ? s : -1;
+      s += Math.max(hs - h, 0.05);
+    }
+    return -1;
+  }
+  /** Eine Schrot-Ladung (R41): WAFFEN_TYP.schrot.kugeln Geschosse Sorte 9 aus der Mündung, Richtung gleichverteilt im
+   *  Kegel (halbe Öffnung kegel) um die IST-Lage des Rohrs, Grenzen/Sperr-Schutz wie feuere(). Zünder je Kugel auf den
+   *  ersten Punkt mit Rumpfabstand h* (schrotZiel). 3 Zufallszahlen je Kugel, IMMER gezogen (auch bei vollem Vorrat →
+   *  Folge unabhängig vom Pool). Im Schiffsrahmen fliegt die Kugel geradlinig mit v0 (Schiffstempo geerbt), deshalb gilt
+   *  die Strecke im Schiffs-Lokal; Drehung des Schiffs während der Flugzeit (≤ 0,8 s) bleibt unberücksichtigt.
+   *  false = keine Kugel verschossen. */
+  function schrotLadung(t, b, dt) {
+    const S = WAFFEN_TYP.schrot, l = t.lafette, v0 = t.v0;
+    const gMitte = l.gier[0], gHalb = l.gier[1], nMin = l.nick[0], nMax = l.nick[1];
+    const volleDrehung = gHalb >= Math.PI - 1e-6;
+    const R = schrotRadiusWert(b.schrotRadius, schrotStandard);
+    muendungLokal(t, 0, tmp);
+    const cg = Math.cos(t.gier), sg = Math.sin(t.gier), cn = Math.cos(t.nick), sn = Math.sin(t.nick);
+    const d0x = sg * cn, d0y = sn, d0z = cg * cn;                 // Rohr (Turm-Rahmen)
+    const e1x = cg, e1z = -sg;                                    // quer waagrecht (e1y = 0)
+    const e2x = -sg * sn, e2y = cn, e2z = -cg * sn;               // quer senkrecht
+    const cK = Math.cos(S.kegel);
+    gruppeZaehler = (gruppeZaehler + 1) >>> 0;
+    let n = 0;
+    for (let k = 0; k < S.kugeln; k++) {
+      const ct = 1 - t.rnd() * (1 - cK), phi = ZWEI_PI * t.rnd(), u = t.rnd();
+      const st = Math.sqrt(Math.max(0, 1 - ct * ct)), a = st * Math.cos(phi), c = st * Math.sin(phi);
+      const dx = d0x * ct + e1x * a + e2x * c, dy = d0y * ct + e2y * c, dz = d0z * ct + e1z * a + e2z * c;
+      let g = Math.atan2(dx, dz), nn = Math.asin(Math.max(-1, Math.min(1, dy)));
+      if (amSchiff) {
+        if (!volleDrehung) { const rel = umbruch(g - gMitte); if (rel > gHalb) g = gMitte + gHalb; else if (rel < -gHalb) g = gMitte - gHalb; }
+        if (nn < nMin) nn = nMin; else if (nn > nMax) nn = nMax;
+      }
+      const sperrMin = sperrNick(t, g);
+      if (nn < sperrMin) { nn = sperrMin; geschosse.unterSperre++; }
+      const cnn = Math.cos(nn);
+      let rx = Math.sin(g) * cnn, ry = Math.sin(nn);
+      const rz = Math.cos(g) * cnn;
+      if (l.oben === false) { rx = -rx; ry = -ry; } // Turm-Rahmen → Schiff
+      const strecke = schrotStrecke(tmp, rx, ry, rz, schrotZiel(u, R), R);
+      if (strecke < 0) { geschosse.schrotOhneBand++; continue; }
+      const i = freiesGeschoss();
+      if (i < 0) { geschosse.verworfen++; continue; }
+      const j = i * 3;
+      geschosse.aktiv[i] = 1; geschosse.anzahlAktiv++; geschosse.turm[i] = t.id; geschosse.sorte[i] = SORTE_SCHROT;
+      geschosse.leucht[i] = 0; geschosse.streu[i] = 0; geschosse.alter[i] = 0; geschosse.phase[i] = 0; geschosse.gruppe[i] = gruppeZaehler;
+      if (rahmen.aktiv) {
+        drehe(rahmen.rot, tmp.x, tmp.y, tmp.z, tv2);
+        geschosse.pos[j] = tv2.x + rahmen.pos.x; geschosse.pos[j + 1] = tv2.y + rahmen.pos.y; geschosse.pos[j + 2] = tv2.z + rahmen.pos.z;
+        drehe(rahmen.vorRot, tmp.x, tmp.y, tmp.z, tv2);
+        geschosse.vorPos[j] = tv2.x + rahmen.vorPos.x; geschosse.vorPos[j + 1] = tv2.y + rahmen.vorPos.y; geschosse.vorPos[j + 2] = tv2.z + rahmen.vorPos.z;
+        drehe(rahmen.rot, rx, ry, rz, tv2);
+        geschosse.vel[j] = tv2.x * v0 + rahmen.vel.x; geschosse.vel[j + 1] = tv2.y * v0 + rahmen.vel.y; geschosse.vel[j + 2] = tv2.z * v0 + rahmen.vel.z;
+      } else {
+        geschosse.pos[j] = geschosse.vorPos[j] = tmp.x; geschosse.pos[j + 1] = geschosse.vorPos[j + 1] = tmp.y; geschosse.pos[j + 2] = geschosse.vorPos[j + 2] = tmp.z;
+        geschosse.vel[j] = rx * v0; geschosse.vel[j + 1] = ry * v0; geschosse.vel[j + 2] = rz * v0;
+      }
+      const schritte = strecke / v0 / dt, rest = Math.max(1, Math.ceil(schritte - 1e-9));
+      geschosse.rest[i] = rest; geschosse.bruch[i] = Math.min(1, Math.max(0, schritte - (rest - 1)));
+      geschosse.zuender[i] = (rest - 1 + geschosse.bruch[i]) * dt;
+      n++;
+    }
+    if (!n) return false;
+    t.schuesse++; geschosse.schrot += n; geschosse.schrotLadungen++;
+    // EIN Schuss-Ereignis je Ladung (Mündungsblitz, Rückstoß): Richtung = Rohr, kugeln = verschossene Geschosse
+    let qx = d0x, qy = d0y;
+    if (l.oben === false) { qx = -qx; qy = -qy; }
+    const e = ereignisse.schuesse.neu();
+    if (rahmen.aktiv) {
+      drehe(rahmen.rot, tmp.x, tmp.y, tmp.z, e.pos); e.pos.x += rahmen.pos.x; e.pos.y += rahmen.pos.y; e.pos.z += rahmen.pos.z;
+      drehe(rahmen.vorRot, tmp.x, tmp.y, tmp.z, e.vorPos); e.vorPos.x += rahmen.vorPos.x; e.vorPos.y += rahmen.vorPos.y; e.vorPos.z += rahmen.vorPos.z;
+      drehe(rahmen.rot, qx, qy, d0z, e.richtung);
+      e.vel.x = rahmen.vel.x; e.vel.y = rahmen.vel.y; e.vel.z = rahmen.vel.z;
+    } else {
+      e.pos.x = e.vorPos.x = tmp.x; e.pos.y = e.vorPos.y = tmp.y; e.pos.z = e.vorPos.z = tmp.z;
+      e.richtung.x = qx; e.richtung.y = qy; e.richtung.z = d0z; e.vel.x = e.vel.y = e.vel.z = 0;
+    }
+    e.turmId = t.id; e.turmIndex = t.index; e.rohr = 0; e.sorte = SORTE_SCHROT; e.kugeln = n; e.radius = R;
     return true;
   }
 
@@ -1092,14 +1278,19 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     let h = 2166136261 >>> 0;
     const mische = (v) => { h ^= (Math.round(v * 1000) | 0); h = Math.imul(h, 16777619) >>> 0; };
     mische(schrittNr);
-    for (const t of tuerme) { mische(t.gier); mische(t.nick); mische(t.schuesse); }
+    // R41: Schrot-Türme erst, sobald eine Ladung fiel (WARUM: mit Schrot-Turm, aber feuer = false bitgleich zu R40)
+    for (const t of tuerme) { if (t.typ === 'schrot') continue; mische(t.gier); mische(t.nick); mische(t.schuesse); }
     // R23: Zustand der Gatlings/Hauptbatterie nur am Schiff (WARUM: Prüfstand-Prüfsumme bleibt wie R22)
-    if (amSchiff) for (const t of tuerme) { mische(t.spin); mische(t.konto); mische(t.nachladeRest); mische(t.munition === 'panzer' ? 1 : 0); }
+    if (amSchiff) for (const t of tuerme) { if (t.typ === 'schrot') continue; mische(t.spin); mische(t.konto); mische(t.nachladeRest); mische(t.munition === 'panzer' ? 1 : 0); }
     // R37: Gatling-Munition nur, wenn NORMAL geladen oder ein Wechsel läuft (WARUM: bei FLAK bitgleich zu R36)
     if (amSchiff) for (const t of tuerme) if (t.gMunition !== 'flak' || t.gWechselRest > 0) { mische(t.gMunition === 'normal' ? 7 : 3); mische(t.gWechselRest); }
     // R40: Labor-Gatling (ohne Schiff) wie am Schiff; Zerlegungen nur, wenn es welche gab (WARUM: Prüfstand bitgleich)
     if (!amSchiff) for (const t of tuerme) if (t.gatling) { mische(t.spin); mische(t.konto); }
     if (geschosse.zerlegungen > 0) { mische(geschosse.zerlegungen); mische(geschosse.teile); }
+    if (geschosse.schrotLadungen > 0) {
+      mische(geschosse.schrot); mische(geschosse.schrotLadungen); mische(geschosse.schrotOhneBand);
+      for (const t of tuerme) if (t.typ === 'schrot') { mische(t.gier); mische(t.nick); mische(t.schuesse); mische(t.abklingen); }
+    }
     for (let i = 0; i < N; i++) if (geschosse.aktiv[i]) { mische(i); mische(geschosse.pos[i * 3]); mische(geschosse.pos[i * 3 + 1]); mische(geschosse.pos[i * 3 + 2]); }
     mische(ereignisse.detonationen.length); mische(ereignisse.treffer.length); mische(splitter.anzahlAktiv);
     return h.toString(16);
