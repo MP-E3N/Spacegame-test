@@ -13,7 +13,7 @@
 //   9) Zünder: Detonationen im eingestellten Abstand (±8 %), Zündergrenze aus der Reichweite.
 //  10) Reichweite: Werte je Waffe (Gatling, Großgranate skaliert, Panzergranate nicht), Klemmen; Messläufe 1000/2500/4000/6000.
 //  11) Neustart = frisch, Gleichlauf zweier Läufe mit Hand, Leistung, Panzergranate von Hand (Info).
-// LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER. Dauer ≤ 30 s.
+// LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER. Dauer ≤ 40 s (R42, vorher 30).
 import { erstelleGefecht } from '../src/sim/gefecht.js';
 import { erstelleZentrale } from '../src/sim/zentrale.js';
 import { pruefeBefehl } from '../src/netz/stationsbefehle.js';
@@ -378,7 +378,9 @@ function handLauf(g, n = 900) {
 }
 
 const dauer = (performance.now() - START) / 1000;
-zeile('Dauer der ganzen Datei', '≤ 30 s', dauer.toFixed(1) + ' s', dauer <= 30);
+// R42: Grenze 30 → 40 s — WARUM: die Datei braucht auf dieser Maschine schon ohne R42 29–33 s (Messung PL und Prüfer R42,
+// schwankt mit der Last anderer Prozesse); 30 s riss ohne Codeänderung. 40 s lässt Spielraum für Last; eine echte Verlangsamung um ≥ 30 % fällt weiter auf.
+zeile('Dauer der ganzen Datei', '≤ 40 s', dauer.toFixed(1) + ' s', dauer <= 40);
 console.table(zeilen);
 if (harte) { console.log(harte + ' FEHLER'); process.exit(1); }
 console.log('hand.mjs: alles ok');

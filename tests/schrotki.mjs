@@ -3,9 +3,9 @@
 //        Blase mit Flak … letzte Nahverteidigung“; feuert nur, wenn ein Gegner/eine Rakete in oder kurz vor der Blase ist.
 //   A) Bitgleich: Bollwerk-Türme 0–20 geben mit 4 angehängten Schrot-Türmen exakt dieselben Befehle wie ohne
 //      (Sperr-/Zielfeuer, gatlingModus, Schrot an/aus, Radius, Hand und Zuweisung auf einen Schrot-Turm)
-//   B) Bahn: Befehlstempo je Achse ≤ Richttempo, nie ein Ziel, Abdeckung der erreichbaren Richtungs-Zellen je 3 s
-//      (Ladungen im Kegel nachgebildet, Kugelzahl aus WAFFEN_TYP.schrot), Zeit bis 90 %; Verweilen im Sektor
-//      (Nachauftrag R41): Anteil ≤ anteilMax, Richtung zur Bedrohung, Abdeckung rundum je 10 s, sofort bei neuer Bedrohung
+//   B) R42 Zielen (ersetzt die R41-Bahn und das Verweilen): Wellen aus Raketen + Jägern — Feuer nur mit eigenem aktivem
+//      Ziel, zielId = eigenes Ziel, Winkel Befehl ↔ Vorhaltpunkt und ↔ nächste Bedrohung, Befehlstempo ≤ Richttempo,
+//      mehrere Ziele → mehrere Rohr-Ziele; Fächer-Ausschlag, Zielwechsel nach Abschuss, Vorab-Schwenk vor dem Rand
 //   C) Feuer: ohne Bedrohung 0, Beginn am Rand (Jäger, Rakete, Radius 50/400, Klemmung, ohne kugeln), Nachlauf,
 //      Feuer halt / Schrot aus / Typ aus, unabhängig von der Priorität
 //   D) Rechenzeit (Schrot-Anteil je Takt) · E) Gleichlauf und zuruecksetzen()
@@ -98,135 +98,122 @@ const ziel = (id, art, p, v) => ({ id, aktiv: true, angriff: false, r: 6, hp: 10
     zeigen.join(' · '), alleGleich);
 }
 
-// ---------- B) Bahn, Befehlstempo, Abdeckung, Verweilen ----------
+// ---------- B) R42 Zielen: Vorhalt + Fächer, Verteilung, Zielwechsel, Vorab-Schwenk ----------
+// WARUM neu (R42): die R41-Bahn über das ganze Schussfeld ist ersetzt — jedes Rohr folgt jetzt dem Vorhaltpunkt SEINES
+// Ziels ± Fächer (TURMKI.schrot.faecher). Gemessen wird der BEFEHL vom Zapfen aus (wie die KI rechnet, ersatzM).
 const BEF0 = { modus: 'sperrfeuer', feuerFrei: true, folgen: true };
-// Richtungs-Zellen flächengleich: 12 Gier-Sektoren × 6 Bänder in y (je 1/3) = 72 Zellen à 0,175 sr (≈ 24° × 24°)
-const NG = 12, NB = 6;
-const zelle = (dx, dy, dz) => {
-  const d = L(dx, dy, dz), a = Math.floor((Math.atan2(dx, dz) + Math.PI) / (2 * Math.PI) * NG) % NG;
-  const b = Math.min(NB - 1, Math.floor((dy / d + 1) / 2 * NB));
-  return b * NG + a;
-};
-/** Richtung (Schiff) → Turm-Rahmen (Gier, Nick) für Turm l. */
 const turmWinkel = (l, dx, dy, dz) => { const s = l.oben === false ? -1 : 1, d = L(dx, dy, dz); return [Math.atan2(s * dx, dz), Math.asin(s * dy / d)]; };
-// Erreichbare Zellen: ≥ 25 % ihrer Proben von mindestens einem Schrot-Turm erreichbar
-const erreichbarZ = new Uint8Array(NG * NB);
+const winkel = (ax, ay, az, bx, by, bz) => Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by + az * bz) / ((L(ax, ay, az) * L(bx, by, bz)) || 1))));
+/** Winkel Befehlsrichtung (Rohr i) ↔ Punkt p, vom Zapfen aus. */
+const befehlWinkel = (i, b, p) => { const m = zapfen(LAF[i]); return winkel(b.punkt.x - m.x, b.punkt.y - m.y, b.punkt.z - m.z, p.x - m.x, p.y - m.y, p.z - m.z); };
+const vorhaltPunkt = (ki, i) => ({ x: ki.schrot.vorhalt[3 * i], y: ki.schrot.vorhalt[3 * i + 1], z: ki.schrot.vorhalt[3 * i + 2] });
+const quantil = (a, q) => { const s = Float64Array.from(a).sort(); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : NaN; };
+const mittelW = (a) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
 {
-  const treffer = new Int32Array(NG * NB), alle = new Int32Array(NG * NB), PG = 96, PB = 48;
-  for (let a = 0; a < PG; a++) for (let b = 0; b < PB; b++) {
-    const g = -Math.PI + (a + 0.5) * 2 * Math.PI / PG, y = -1 + (b + 0.5) * 2 / PB, c = Math.sqrt(1 - y * y);
-    const dx = Math.sin(g) * c, dz = Math.cos(g) * c, z = zelle(dx, y, dz);
-    alle[z]++;
-    if (IS.some((i) => { const [tg, tn] = turmWinkel(LAF[i], dx, y, dz); return flakNeu.erreichbar(i, tg, tn); })) treffer[z]++;
-  }
-  for (let z = 0; z < NG * NB; z++) erreichbarZ[z] = treffer[z] >= 0.25 * alle[z] ? 1 : 0;
-}
-const nErreichbar = erreichbarZ.reduce((a, b) => a + b, 0);
-// Bedrohung für B: steht 220 m vor dem Rumpf an Backbord auf Rumpfhöhe — WARUM dort: die oberen Rohre erreichen sie,
-// die unteren nicht (Rumpfschatten) → B prüft beides (Verweilen nur, wo der Sektor erreichbar ist)
-const PB = { x: 250, y: 2, z: 0 };
-const sektorErreichbar = (i) => { const l = LAF[i], m = zapfen(l), [g, n] = turmWinkel(l, PB.x - m.x, PB.y - m.y, PB.z - m.z); return flakNeu.erreichbar(i, g, n); };
-const nSektor = IS.filter(sektorErreichbar).length;
-/** Lauf mit dauernder Bedrohung (Ziel PB): Abdeckung je 3 s und je 10 s,
- *  Befehlstempo, Feueranteil, Anteil im Sektor. */
-function bahnLauf(ki, T, befehl = { modus: 'sperrfeuer', feuerFrei: true, folgen: true }) {
-  const ziele = [ziel(1, 'boot', PB, { x: 0, y: 0, z: 0 })];
-  const rnd = zufall(77), FEN = 180, FEN10 = 600, fensterHit = new Uint8Array(NG * NB), f10 = new Uint8Array(NG * NB), gesamt = new Uint8Array(NG * NB);
-  const vor = IS.map(() => null), deckung = [], deckung10 = [];
-  let maxG = 0, maxN = 0, mitZiel = 0, feuer = 0, takte = 0, bis90 = -1, ladungen = 0;
-  const u = { x: 0, y: 0, z: 0 }, w = { x: 0, y: 0, z: 0 };
+  // B1 Wellen: alle 1,5 s zwei Ziele aus zufälliger Richtung in 1500 m (abwechselnd Rakete 450 m/s / Jäger 170 m/s),
+  // Kurs auf eine zufällige Rumpfkugel; am Rumpf (Abstand < 5 m) verschwinden sie. 40 s, Radius 250.
+  const ki = neuKi(), rnd = zufall(4242), ziele = [], T = 2400;
+  for (let j = 0; j < 16; j++) { const z = ziel(100 + j, 'boot', { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }); z.aktiv = false; ziele.push(z); }
+  const wV = [], wPos = [], wNah = [], vor = IS.map(() => null);
+  let feuer = 0, ohneZiel = 0, idFalsch = 0, maxG = 0, maxN = 0, mehrfach = 0, verteilt = 0, nr = 0;
   for (let k = 0; k < T; k++) {
-    const bb = ki.schritt(DT, befehl, ziele, null);
+    if (k % 90 === 0) for (let e = 0; e < 2; e++) {
+      const z = ziele[nr++ % ziele.length], rak = (nr & 1) === 1, y = 2 * rnd() - 1, g = 2 * Math.PI * rnd(), c = Math.sqrt(1 - y * y);
+      const kz = KUG[Math.floor(rnd() * KUG.length)], sp = rak ? 450 : 170;
+      z.art = rak ? 'rakete' : 'boot'; z.r = rak ? 3 : 6; z.aktiv = true;
+      z.pos.x = kz.x + 1500 * Math.sin(g) * c; z.pos.y = kz.y + 1500 * y; z.pos.z = kz.z + 1500 * Math.cos(g) * c;
+      const dx = kz.x - z.pos.x, dy = kz.y - z.pos.y, dz = kz.z - z.pos.z, d = L(dx, dy, dz);
+      z.vel.x = dx / d * sp; z.vel.y = dy / d * sp; z.vel.z = dz / d * sp;
+    }
+    for (const z of ziele) if (z.aktiv) {
+      z.pos.x += z.vel.x * DT; z.pos.y += z.vel.y * DT; z.pos.z += z.vel.z * DT;
+      if (rumpfAbstand(z.pos, z.vel).d < 5) z.aktiv = false;
+    }
+    const bb = ki.schritt(DT, { ...BEF0, schrotRadius: 250 }, ziele, null);
+    const ids = new Set(); let mitZ = 0;
     IS.forEach((i, q) => {
-      const b = bb[i], l = LAF[i], m = zapfen(l), dx = b.punkt.x - m.x, dy = b.punkt.y - m.y, dz = b.punkt.z - m.z;
-      if (b.zielId !== null) mitZiel++;
-      const [g, n] = turmWinkel(l, dx, dy, dz);
+      const b = bb[i], l = LAF[i], m = zapfen(l), zid = ki.schrot.ziel[i];
+      const [g, n] = turmWinkel(l, b.punkt.x - m.x, b.punkt.y - m.y, b.punkt.z - m.z);
       if (vor[q]) { maxG = Math.max(maxG, Math.abs(umbruch(g - vor[q][0])) / DT); maxN = Math.max(maxN, Math.abs(n - vor[q][1]) / DT); }
-      vor[q] = [g, n]; takte++;
-      if (b.feuer) feuer++;
-      // Ladung alle ladungAbstand Takte (je Turm versetzt): 16 Kugeln gleichmäßig im Kegel um die Befehlsrichtung
-      if (b.feuer && (k + 4 * q) % ST.ladungAbstand === 0) {
-        ladungen++;
-        const d = L(dx, dy, dz); u.x = dx / d; u.y = dy / d; u.z = dz / d;
-        // Basis senkrecht zu u
-        let ax = Math.abs(u.y) < 0.9 ? 0 : 1, ay = Math.abs(u.y) < 0.9 ? 1 : 0, az = 0;
-        let px = u.y * az - u.z * ay, py = u.z * ax - u.x * az, pz = u.x * ay - u.y * ax; const pl = L(px, py, pz); px /= pl; py /= pl; pz /= pl;
-        const qx = u.y * pz - u.z * py, qy = u.z * px - u.x * pz, qz = u.x * py - u.y * px;
-        for (let p = 0; p < ST.kugeln; p++) {
-          const ct = 1 - rnd() * (1 - Math.cos(ST.kegel)), st = Math.sqrt(1 - ct * ct), ph = rnd() * 2 * Math.PI;
-          w.x = u.x * ct + (px * Math.cos(ph) + qx * Math.sin(ph)) * st;
-          w.y = u.y * ct + (py * Math.cos(ph) + qy * Math.sin(ph)) * st;
-          w.z = u.z * ct + (pz * Math.cos(ph) + qz * Math.sin(ph)) * st;
-          const z = zelle(w.x, w.y, w.z); fensterHit[z] = 1; f10[z] = 1; gesamt[z] = 1;
-        }
-      }
+      vor[q] = [g, n];
+      if (zid >= 0) { mitZ++; ids.add(zid); }
+      if (!b.feuer) return;
+      feuer++;
+      const z = ziele.find((x) => x.id === zid);
+      if (zid < 0 || !z || !z.aktiv) { ohneZiel++; return; }
+      if (b.zielId !== zid) idFalsch++;
+      wV.push(befehlWinkel(i, b, vorhaltPunkt(ki, i)));
+      wPos.push(befehlWinkel(i, b, z.pos));
+      let best = Math.PI;
+      for (const x of ziele) if (x.aktiv && L(x.pos.x - m.x, x.pos.y - m.y, x.pos.z - m.z) <= 1200) best = Math.min(best, befehlWinkel(i, b, x.pos));
+      wNah.push(best);
     });
-    if (bis90 < 0) { let c = 0; for (let z = 0; z < NG * NB; z++) c += gesamt[z] & erreichbarZ[z]; if (c >= 0.9 * nErreichbar) bis90 = (k + 1) * DT; }
-    if (k % FEN === FEN - 1) {
-      let c = 0; for (let z = 0; z < NG * NB; z++) c += fensterHit[z] & erreichbarZ[z];
-      deckung.push(c / nErreichbar); fensterHit.fill(0);
-    }
-    if (k % FEN10 === FEN10 - 1) {
-      let c = 0; for (let z = 0; z < NG * NB; z++) c += f10[z] & erreichbarZ[z];
-      deckung10.push(c / nErreichbar); f10.fill(0);
-    }
+    if (mitZ >= 2 && ki.schrot.erreichbar >= 2) { mehrfach++; if (ids.size >= 2) verteilt++; }
   }
-  const mittel = deckung.reduce((a, b) => a + b, 0) / deckung.length, min = Math.min(...deckung);
-  const mittel10 = deckung10.reduce((a, b) => a + b, 0) / deckung10.length, min10 = Math.min(...deckung10);
-  const st = ki.statistik;
-  return { maxG, maxN, mitZiel, feuerAnteil: feuer / takte, mittel, min, mittel10, min10, bis90, ladungen,
-    sektor: st.schrotTakte ? st.schrotSektor / st.schrotTakte : 0 };
+  const g12 = wV.filter((w) => w <= 12 * GRAD).length / (wV.length || 1), n20 = wNah.filter((w) => w < 20 * GRAD).length / (wNah.length || 1);
+  zeile(`B1 Wellen 40 s (${nr} Ziele, R 250): Feuer-Takte · davon ohne eigenes aktives Ziel · zielId ≠ eigenes Ziel`, '> 0 · 0 · 0',
+    `${feuer} · ${ohneZiel} · ${idFalsch}`, feuer > 0 && ohneZiel === 0 && idFalsch === 0);
+  zeile('B1 Winkel Befehl ↔ Vorhaltpunkt beim Feuern: Mittel · Anteil ≤ 12°', '≤ 10° · ≥ 95 %', `${f1(mittelW(wV) / GRAD)}° · ${f1(100 * g12)} %`,
+    mittelW(wV) <= 10 * GRAD && g12 >= 0.95);
+  zeile('B1 Winkel Befehl ↔ nächste Bedrohung ≤ 1200 m beim Feuern (wie Messung PL, vorher 102°): Mittel · Anteil < 20°', '< 15° · ≥ 90 %',
+    `${f1(mittelW(wNah) / GRAD)}° · ${f1(100 * n20)} %`, mittelW(wNah) < 15 * GRAD && n20 >= 0.9);
+  zeile('B1 Winkel Befehl ↔ eigenes Ziel (heutige Lage, ohne Vorhalt) beim Feuern: Mittel · 95 %', 'Info',
+    `${f1(mittelW(wPos) / GRAD)}° · ${f1(quantil(wPos, 0.95) / GRAD)}°`, true);
+  const rg = ST.richtGeschw[0] / GRAD, rn = ST.richtGeschw[1] / GRAD;
+  zeile('B1 Befehlstempo Gier · Nick (max, 4 Rohre, 40 s)', `≤ ${f1(rg)} · ≤ ${f1(rn)} °/s`, `${f1(maxG / GRAD)} · ${f1(maxN / GRAD)} °/s`,
+    maxG <= ST.richtGeschw[0] + 1e-9 && maxN <= ST.richtGeschw[1] + 1e-9);
+  // WARUM ≤ feuerWinkel: weiter als der Feuerwinkel darf der Fächer nicht ausschlagen, sonst schweigt das Rohr am Rand
+  zeile('B1 ≥ 2 Rohre mit Ziel und ≥ 2 erreichbare Ziele → ≥ 2 verschiedene Ziele (Anteil der Takte)', '≥ 95 %',
+    `${f1(100 * verteilt / (mehrfach || 1))} % von ${mehrfach}`, mehrfach > 60 && verteilt >= 0.95 * mehrfach);
 }
 {
-  // B1: Bahn allein (Verweilen abgeschaltet) — WARUM eigener Lauf: die Grundbahn muss die Blase für sich rundum füllen
-  const SKv = { ...SK };
-  SK.anteilMax = 0; SK.anteilWieder = -1;
-  const r1 = bahnLauf(neuKi(), 3600);
-  Object.assign(SK, SKv);
-  zeile(`B1 Bahn allein: Abdeckung erreichbarer Richtungs-Zellen je 3 s (${nErreichbar} von ${NG * NB} Zellen à 24°, Ladung nachgebildet)`, '≥ 65 % (Mittel) · ≥ 50 % (Min)',
-    `${f1(100 * r1.mittel)} % · ${f1(100 * r1.min)} %`, r1.mittel >= 0.65 && r1.min >= 0.5);
-  zeile('B1 Bahn allein: Zeit bis 90 % der erreichbaren Zellen getroffen · Anteil im Sektor', '≤ 10 s · 0', `${f1(r1.bis90)} s · ${f1(100 * r1.sektor)} %`, r1.bis90 > 0 && r1.bis90 <= 10 && r1.sektor === 0);
-  // B2: mit Verweilen (Standard)
-  const r = bahnLauf(neuKi(), 3600);
-  // Anteil über alle 4 Rohre; die Rohre ohne Sicht auf den Sektor verweilen nie
-  zeile(`B2 Verweilen: Anteil der Rohr-Takte im Sektor (Bedrohung dauernd, 60 s, ${nSektor} von 4 Rohren erreichen ihn)`, `≤ ${f1(100 * SK.anteilMax + 2)} % · > 10 %`, `${f1(100 * r.sektor)} %`, r.sektor <= SK.anteilMax + 0.02 && r.sektor > 0.1);
-  zeile('B2 Verweilen: Abdeckung rundum je 10 s (Mittel · Min)', '≥ 80 % · ≥ 70 %', `${f1(100 * r.mittel10)} % · ${f1(100 * r.min10)} %`, r.mittel10 >= 0.8 && r.min10 >= 0.7);
-  zeile('B2 Verweilen: Abdeckung je 3 s (Info)', 'Info', `${f1(100 * r.mittel)} % · ${f1(100 * r.min)} %`, true);
-  const rg = ST.richtGeschw[0] / GRAD, rn = ST.richtGeschw[1] / GRAD;
-  zeile('B Befehlstempo Gier · Nick (max, 4 Rohre, 60 s)', `≤ ${f1(rg)} · ≤ ${f1(rn)} °/s`, `${f1(r.maxG / GRAD)} · ${f1(r.maxN / GRAD)} °/s`,
-    r.maxG <= ST.richtGeschw[0] + 1e-9 && r.maxN <= ST.richtGeschw[1] + 1e-9);
-  zeile('B nie ein Einzelziel (zielId ≠ null)', '0 Takte', r.mitZiel, r.mitZiel === 0);
-  zeile('B Feueranteil bei dauernder Bedrohung (Rest: Richtung im Rumpfschatten)', '≥ 80 %', `${f1(100 * r.feuerAnteil)} %`, r.feuerAnteil >= 0.8);
-  // B3: neue Bedrohung nach Ruhe → alle Rohre, die den Sektor erreichen, verweilen sofort (Anteil 0 nach Ruhe)
-  { const ki = neuKi(), zi = [ziel(1, 'boot', PB, { x: 0, y: 0, z: 0 })]; zi[0].aktiv = false;
-    for (let k = 0; k < 1200; k++) ki.schritt(DT, BEF0, zi, null);
-    zi[0].aktiv = true;
-    let sofort = -1, ankunft = 0; const nach = [];
-    const an = IS.map(() => -1);
-    for (let k = 0; k < 300; k++) {
-      const bb = ki.schritt(DT, BEF0, zi, null);
-      if (k === 0) sofort = IS.filter((i) => ki.schrot.verweilt[i]).length;
-      IS.forEach((i, q) => {
-        if (!ki.schrot.verweilt[i]) return;
-        const m = zapfen(LAF[i]), b = bb[i], dx = b.punkt.x - m.x, dy = b.punkt.y - m.y, dz = b.punkt.z - m.z;
-        const zx = PB.x - m.x, zy = PB.y - m.y, zz = PB.z - m.z;
-        const w = Math.acos(Math.max(-1, Math.min(1, (dx * zx + dy * zy + dz * zz) / (L(dx, dy, dz) * L(zx, zy, zz)))));
-        if (an[q] < 0 && w <= 1.2 * SK.sektorHalb) an[q] = k;
-        if (an[q] >= 0) nach.push(w);
-      });
+  // B2 Fächer: ein Ziel steht 250 m an Backbord (obere Rohre erreichen es), 10 s — Ausschlag um den Vorhaltpunkt
+  const ki = neuKi(), zi = [ziel(1, 'boot', { x: 250, y: 2, z: 0 }, { x: 0, y: 0, z: 0 })];
+  const w = [];
+  for (let k = 0; k < 600; k++) {
+    const bb = ki.schritt(DT, BEF0, zi, null);
+    if (k >= 180) for (const i of IS) if (ki.schrot.ziel[i] === 1) w.push(befehlWinkel(i, bb[i], vorhaltPunkt(ki, i)));
+  }
+  const mx = w.length ? Math.max(...w) : NaN, fw = SK.feuerWinkel / GRAD;
+  zeile(`B2 Fächer um stehendes Ziel (${SK.faecher / GRAD}° Soll): größter · mittlerer Ausschlag`, `${f1(0.75 * SK.faecher / GRAD)}–${f1(fw)}° · > 2°`,
+    `${f1(mx / GRAD)}° · ${f1(mittelW(w) / GRAD)}°`, w.length > 0 && mx >= 0.75 * SK.faecher && mx <= SK.feuerWinkel + 1e-9 && mittelW(w) > 2 * GRAD);
+}
+{
+  // B3 Zielwechsel nach Abschuss: zwei Ziele stehen 250 m an Backbord, 60 m auseinander; nach 5 s verschwindet das Ziel
+  // des ersten Rohrs mit Ziel → dieses Rohr nimmt das andere (neues Ziel, wieder Feuer)
+  const ki = neuKi(), zi = [ziel(1, 'boot', { x: 250, y: 2, z: -30 }, { x: 0, y: 0, z: 0 }), ziel(2, 'boot', { x: 250, y: 2, z: 30 }, { x: 0, y: 0, z: 0 })];
+  let rohr = -1, alt = -1, neuNach = -1, feuerNach = -1;
+  for (let k = 0; k < 600; k++) {
+    if (k === 300) { rohr = IS.find((i) => ki.schrot.ziel[i] >= 0) ?? -1; alt = rohr >= 0 ? ki.schrot.ziel[rohr] : -1; const z = zi.find((x) => x.id === alt); if (z) z.aktiv = false; }
+    const bb = ki.schritt(DT, BEF0, zi, null);
+    if (k >= 300 && rohr >= 0) {
+      const zid = ki.schrot.ziel[rohr];
+      if (neuNach < 0 && zid >= 0 && zid !== alt) neuNach = (k - 300 + 1) * DT;
+      if (feuerNach < 0 && neuNach >= 0 && bb[rohr].feuer) feuerNach = (k - 300 + 1) * DT;
     }
-    for (const a of an) if (a >= 0) ankunft = Math.max(ankunft, a * DT);
-    const ankAlle = an.filter((a) => a >= 0).length;
-    nach.sort((x, y) => x - y);
-    const med = nach.length ? nach[nach.length >> 1] : NaN;
-    zeile('B3 neue Bedrohung nach 20 s Ruhe: Rohre im Sektor im ersten Takt (alle, die ihn erreichen)', `${nSektor} von 4`, `${sofort} von 4`, sofort === nSektor && nSektor >= 2);
-    // WARUM ≤ 3,5 s: Wendung höchstens 180° bei 0,9 · 60°/s; danach bestreicht das Rohr ± sektorHalb um die Bedrohung
-    zeile('B3 Rohre am Sektor (Winkel ≤ 1,2 · sektorHalb): Anzahl · spätestens nach · Median-Winkel danach', `${nSektor} · ≤ 3,5 s · ≤ ${f1(1.2 * SK.sektorHalb / GRAD)}°`,
-      `${ankAlle} · ${f1(ankunft)} s · ${f1(med / GRAD)}°`, ankAlle === nSektor && ankunft <= 3.5 && med <= 1.2 * SK.sektorHalb); }
-  // WARUM nicht 80 % je 3 s (Ziel der PL): je Fenster schafft ein Rohr bei Richttempo 60/50°/s ≈ 3 rad Weg × 0,5 rad
-  // Kegelbreite ≈ 1,5 sr, 4 Rohre ≈ 6 sr von 4π — aufeinanderfolgende Ladungen überdecken sich zwangsläufig (≤ 13° Weg
-  // je 0,25 s bei 15° Kegel). Gemessen (16 Kugeln) 0,7 → 65 %, 0,95 → 73 %; mit 12 Kugeln (Waffe R41) 0,9 → 67 %.
-  // Mehr ginge nur über schnellere Türme oder mehr Rohre; rundum je 10 s sind es > 90 %.
+  }
+  zeile('B3 Zielwechsel nach Abschuss: neues Ziel nach · wieder Feuer nach', '≤ 0,5 s · ≤ 0,5 s',
+    `${neuNach.toFixed(2)} s · ${feuerNach < 0 ? '–' : feuerNach.toFixed(2) + ' s'}`, rohr >= 0 && neuNach >= 0 && neuNach <= 0.5 && feuerNach >= 0 && feuerNach <= 0.5);
+}
+{
+  // B4 Vorab-Schwenk: Jäger 170 m/s von Backbord aus 1500 m, R 250 — das Rohr hat das Ziel lange vor dem Rand und ist
+  // am Rand schon ausgerichtet (Feuerbeginn am Rand prüft auch C)
+  const ki = neuKi(), v = { x: -170, y: 0, z: 0 }, zi = [ziel(5, 'boot', { x: 1500, y: 0, z: 0 }, v)];
+  let ersterZiel = -1, rand = -1, amRand = -1;
+  for (let k = 0; k < 900 && rand < 0; k++) {
+    const z = zi[0]; z.pos.x += v.x * DT;
+    const { d, an } = rumpfAbstand(z.pos, v);
+    const bb = ki.schritt(DT, BEF0, zi, null);
+    if (ersterZiel < 0 && IS.some((i) => ki.schrot.ziel[i] === 5)) ersterZiel = k;
+    if (d <= 250 + Math.max(SK.randMin, an * SK.randZeit)) {
+      rand = k;
+      const r = IS.filter((i) => ki.schrot.ziel[i] === 5);
+      amRand = r.length ? Math.max(...r.map((i) => befehlWinkel(i, bb[i], vorhaltPunkt(ki, i)))) : NaN;
+    }
+  }
+  const vorab = ersterZiel >= 0 && rand >= 0 ? (rand - ersterZiel) * DT : -1;
+  zeile('B4 Vorab-Schwenk: Ziel zugeteilt vor dem Rand · größter Winkel Befehl ↔ Vorhalt am Rand', `≥ 1,5 s · ≤ ${f1(SK.feuerWinkel / GRAD)}°`,
+    `${f1(vorab)} s · ${f1(amRand / GRAD)}°`, vorab >= 1.5 && amRand <= SK.feuerWinkel + 1e-9);
 }
 
 // ---------- C) Feuerbedingung ----------
@@ -289,7 +276,7 @@ function anflug({ art = 'boot', p0, v, R, befehl = {}, ohneKugeln = false, T = 1
     return `${name}: ${r.feu < 0 ? 0 : 'FEUER'}`;
   });
   zeile('C kein Feuer trotz Bedrohung bei', '0 / 0 / 0', still.join(' · '), still.every((s) => s.endsWith(': 0')));
-  // Schrot aus: Bahn steht, beim Einschalten kein Sprung
+  // Schrot aus: Rohr steht, beim Einschalten kein Sprung
   const ki2 = neuKi(), zi = [ziel(1, 'boot', { x: 60, y: 0, z: 0 }, { x: 0, y: 0, z: 0 })];
   let sprung = 0, steht = true; const alt = IS.map(() => ({ x: 0, y: 0, z: 0 }));
   for (let k = 0; k < 900; k++) {
@@ -306,7 +293,7 @@ function anflug({ art = 'boot', p0, v, R, befehl = {}, ohneKugeln = false, T = 1
       a.x = p.x; a.y = p.y; a.z = p.z;
     });
   }
-  zeile('C Schrot aus: Bahn steht · Ein/Aus ohne Sprung (Tempo / Richttempo)', 'steht · ≤ 1', `${steht ? 'steht' : 'läuft'} · ${sprung.toFixed(2)}`, steht && sprung <= 1);
+  zeile('C Schrot aus: Rohr steht · Ein/Aus ohne Sprung (Tempo / Richttempo)', 'steht · ≤ 1', `${steht ? 'steht' : 'läuft'} · ${sprung.toFixed(2)}`, steht && sprung <= 1);
 }
 
 // ---------- D) Rechenzeit ----------
