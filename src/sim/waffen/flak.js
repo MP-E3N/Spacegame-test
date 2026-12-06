@@ -237,13 +237,20 @@ export const WAFFEN_TYP = {
   zerleger: {
     v0: 950, schussAbstand: 20, richtGeschw: [45 * Math.PI / 180, 40 * Math.PI / 180], zuenderMinStrecke: 200,
     teil: { anzahl: 6, k: 0.45, kegelInnen: 12 * Math.PI / 180, kegelAussen: 25 * Math.PI / 180, schritte: [15, 18, 21] },
-    // Teil (Sorte 8): Wirkradius 40 m (voll bis 8 m), Splitterwolke 60 m · 0,6 s. WARUM schaden 10 / 65 HP/s (Grundlage
-    // 8 / 45): Ziel „1 Zerleger-Turm ≈ 1 Gatling-Turm im Sperrfeuer“ — gemessen als Wirkvolumen ∫ Schaden dV je Granate
-    // (tests/zerleger.mjs 8, Gitter 15 m): Gatling-Sperrgranate 8,2 Mio. HP·m³ × 36/s = 296; Zerleger 8/45: 67,9 × 3/s =
-    // 204 (0,69) · 10/65: 97,3 × 3 = 292 (0,99, gewählt) · 11/70: 1,06. So trägt der Zerleger dieselbe Sperrwirkung mit
-    // 18 statt 36 Detonationen/s je Turm (Nutzer: „weniger Explosionen“). Eine Granate mit dem Ziel in der Fächermitte:
-    // 89 HP (Rand 54, 100 m daneben 13). Die Abschuss-Balance im Labor/Gefecht misst die KI (R40 Teil B).
-    sorte: { wirkRadius: 40, vollRadius: 8, schaden: 10, splitterRadius: 60, splitterDauer: 36, splitterDps: 65 },
+    // Teil (Sorte 8). R40 Bau: 10 / 65 HP/s, Splitter 60 m (Ziel: Wirkvolumen je Turm = Gatling-Sperrfeuer, 0,99).
+    // R40 Balance (E-R40-12, Messung KI auf d835fa3): damit fielen im Labor mit 2 Zerlegern allein 164–173 (Ziel) bzw.
+    // 40–44 (Sperr) Drohnen in 5 min — Ziel der PL 35–55 / 15–25, Bollwerk Sperr + Gatling-Ziel −6,5 … −7,5 %/min.
+    // WARUM größerer Splitterradius bei kleinem Dps: im Zielfeuer steht das Ziel IMMER im Fächer (Schaden ∝ Dps), im
+    // Sperrfeuer zählt das abgedeckte Volumen (∝ Dps · R³) — so sinkt das Zielfeuer stärker als das Sperrfeuer.
+    // Labor 5 min, Startwerte 101/77/55 (Abschüsse Ziel | Sperr), Schaden/Dps/Splitterradius:
+    //   10/65/60: 169 | 42 · 3/30/60: 108 | 18 · 5/20/60: 91 | 11 · 1/6/60: 47 | ~5 · 2/15/85: 104 | 23 ·
+    //   2/12/95: 103 | 24 · 1/6/95: 67 | 7 · 1/5/110: 65 | 13 · 1,5/10/100: 97 | 22 · 1,5/10/110: 102 | 29 (gewählt).
+    // Bollwerk 120 s Sperr + gatlingModus 'zielfeuer' (Startwerte 101/7/33): 1,5/10/110: −7,3 %/min, 10,0 Abschüsse/min
+    // (2/12/95: −8,0 · 1,5/10/100: −9,9 — Streuung zwischen den Läufen ±2 %/min, 3 Startwerte reichen nicht).
+    // ZIELKONFLIKT: Ziel 35–55 UND Sperr 15–25 geht über Sorte 8 allein nicht (Verhältnis Ziel/Sperr bleibt ≥ 3,5);
+    // gewählt nach dem Bollwerk (dort schießen die Zerleger Sperrfeuer). Zielfeuer im Labor bleibt ~100 — Hebel dafür
+    // wäre die Streuung der KI im Zerleger-Zielfeuer (Bericht R40).
+    sorte: { wirkRadius: 40, vollRadius: 8, schaden: 1.5, splitterRadius: 110, splitterDauer: 36, splitterDps: 10 },
     gewicht: 0.8,
   },
 };
