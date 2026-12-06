@@ -5,10 +5,15 @@
 //          · STIMMUNGEN[name] = { himmel, sonne, streu, umgebung, bloom, belichtung, raster } (zum Auslesen, z. B.
 //            STIMMUNGEN.studio.raster für die Bodenraster der Editoren) · name: 'weltall' (Standard) | 'studio'
 //          · wendeStimmungAn(ziele, werte) (reine Wertzuweisung, für node-Tests ohne WebGL)
+//          · R40: setzeFlakLicht(x, y, z, staerke) — auch als scene.userData.setzeFlakLicht (die Flak-Grafik kennt nur die
+//            Szene) · flakLichtWerte(basis, x, y, z, staerke, aus) (reine Rechnung, für node-Tests) · FLAK_LICHT
 // REGEL: Lichtanzahl UND Lichttypen bleiben fest (Shader-Neukompilierung = Ruckler) — eine Stimmung ändert nur
 //        Farben, Stärken, Uniforms, visible und die (gleich große) PMREM-Umgebung. Keine neuen Objekte je Bild.
 //        Hintergrund folgt der Kamera (weltraum.js). 'weltall' ist exakt der Zustand vor R21 (bitgleiches Bild).
 // WARUM harte Sonne + wenig Fülllicht: im All gibt es keine Luft, die Licht streut → starke Kontraste wie im Film.
+// R40 Rumpf warm (Nutzer: Referenz „Explosionen färben den dunklen Rumpf orange“): KEIN neues Licht (Regel 5) — die
+//        vorhandene Halbkugel-Leuchte (streu) wird zur Glut hin gedreht und warm eingefärbt; nur Farbe, Stärke und
+//        Richtung (Uniforms) ändern sich, kein Shader wird neu übersetzt. Stärke 0 → exakt die Stimmungswerte.
 // WARUM Studio heller und weicher: in den Editoren soll man Form, Kanten und Fasen prüfen — dafür braucht auch die
 //        Schattenseite Zeichnung (Fülllicht ~1:3 statt Schwarz), wie bei Produktfotos in der Hohlkehle.
 import * as THREE from 'three';
@@ -54,6 +59,27 @@ export const STIMMUNGEN = {
   },
 };
 
+/** R40: warmes Flak-Licht über die Halbkugel-Leuchte. farbe sRGB, staerke = Zusatz-Stärke bei Flak-Licht 1 (dezent:
+ *  Sonne 4,2). WARUM dezent: die Referenz zeigt warme Lichtkanten nahe den Ballen, keinen orange getünchten Rumpf. */
+export const FLAK_LICHT = { farbe: 0xff8a3c, staerke: 0.6, max: 2 }; // 0,6: im Headless-Bild R40 geprüft (0,8 färbte die Schattenseite zu braun)
+const OBEN = new THREE.Vector3(0, 1, 0), WARM = new THREE.Color(FLAK_LICHT.farbe), TMP = new THREE.Color(); // TMP: keine Objekte je Bild
+/**
+ * Werte der Halbkugel-Leuchte bei Flak-Licht (reine Rechnung). basis = Stimmung.streu, (x, y, z) = Richtung zur Glut
+ * (Welt, normiert), staerke 0..FLAK_LICHT.max. aus = { color, groundColor, position } (THREE-Objekte) + Rückgabe intensity.
+ * Mischung: Himmel = (Basisfarbe · Basis + Warm · Zusatz) / Gesamt, Boden · Basis / Gesamt (Boden bleibt gleich hell),
+ * Himmelsrichtung = oben → Glut im Verhältnis Zusatz / Gesamt.
+ */
+export function flakLichtWerte(basis, x, y, z, staerke, aus) {
+  const s = Math.min(Math.max(Number.isFinite(staerke) ? staerke : 0, 0), FLAK_LICHT.max);
+  const plus = FLAK_LICHT.staerke * s, gesamt = basis.staerke + plus, f = gesamt > 0 ? plus / gesamt : 0;
+  aus.color.setHex(basis.oben).multiplyScalar(1 - f).add(TMP.copy(WARM).multiplyScalar(f));
+  aus.groundColor.setHex(basis.unten).multiplyScalar(gesamt > 0 ? basis.staerke / gesamt : 1);
+  aus.position.set(OBEN.x * (1 - f) + x * f, OBEN.y * (1 - f) + y * f, OBEN.z * (1 - f) + z * f);
+  if (aus.position.lengthSq() < 1e-8) aus.position.copy(OBEN);
+  aus.position.normalize();
+  return gesamt;
+}
+
 /** Zahlenwerte einer Stimmung setzen (ohne Himmel/Umgebungstextur). Eigene Funktion, damit node-Tests ohne WebGL
  *  prüfen können, dass Hin- und Zurückschalten exakt die Ausgangswerte ergibt. */
 export function wendeStimmungAn({ scene, sonne, streu, bloom, renderer }, s) {
@@ -64,6 +90,7 @@ export function wendeStimmungAn({ scene, sonne, streu, bloom, renderer }, s) {
   streu.color.setHex(s.streu.oben);
   streu.groundColor.setHex(s.streu.unten);
   streu.intensity = s.streu.staerke;
+  streu.position.set(0, 1, 0); // R40: Flak-Licht dreht die Leuchte — die Stimmung stellt sie zurück
   bloom.strength = s.bloom.staerke;
   bloom.radius = s.bloom.radius;
   bloom.threshold = s.bloom.schwelle;
@@ -145,8 +172,21 @@ export function erstelleRenderer(leinwand) {
       scene.environment = umgebung.texture;
     }
     wendeStimmungAn({ scene, sonne, streu, bloom, renderer }, s);
-    stimmung = name;
+    stimmung = name; flakLicht = 0;
   }
+
+  // R40 Flak-Licht (siehe flakLichtWerte). Nur in der Stimmung 'weltall'. Stärke ≤ 0,001 → Stimmungswerte (einmal).
+  let flakLicht = 0;
+  function setzeFlakLicht(x, y, z, staerke) {
+    const s = stimmung === 'weltall' && staerke > 1e-3 ? staerke : 0;
+    if (s === 0) {
+      if (flakLicht > 0) { wendeStimmungAn({ scene, sonne, streu, bloom, renderer }, STIMMUNGEN[stimmung]); flakLicht = 0; }
+      return;
+    }
+    flakLicht = s;
+    streu.intensity = flakLichtWerte(STIMMUNGEN.weltall.streu, x, y, z, s, streu);
+  }
+  scene.userData.setzeFlakLicht = setzeFlakLicht;
 
   let breite = 0, hoehe = 0;
   function groesse() {
@@ -195,7 +235,7 @@ export function erstelleRenderer(leinwand) {
   }
 
   return {
-    renderer, scene, camera, sonne, streu, himmel, bloom, folgeSchatten, setzeSchattenRadius, zeichnen, groesse, setzeStimmung,
+    renderer, scene, camera, sonne, streu, himmel, bloom, folgeSchatten, setzeSchattenRadius, zeichnen, groesse, setzeStimmung, setzeFlakLicht,
     get stimmung() { return stimmung; },
     messwerte: () => ({ drawCalls: renderer.info.render.calls, dreiecke: renderer.info.render.triangles, breite: breite * renderer.getPixelRatio(), hoehe: hoehe * renderer.getPixelRatio() }),
   };
