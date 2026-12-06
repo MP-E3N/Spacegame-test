@@ -158,6 +158,13 @@ const R_NAMEN = {
   lebenFaktor: ['Rauch: Lebensdauer', 0.05, '×', 'Wie lange die Rauchwolken stehen'],
   rauchGroesse: ['Rauch: Größe', 0.05, '×', 'Größe der Rauchwolken'],
   rauchDeckkraft: ['Rauch: Deckkraft', 0.05, '', 'Wie dicht der Rauch ist'],
+  // R40 (Lichtsetzer, Look nach den Referenzbildern des Nutzers)
+  ballenDeckkraft: ['Glutballen: Deckkraft', 0.05, '', 'Wie deckend der junge, glühende Ballen ist'],
+  glutDauer: ['Glutballen: Abkühlzeit', 0.05, 's', 'Wie lange der Ballen glüht, bevor er zu braunem Rauch wird'],
+  klumpen: ['Wolkenform (Kugel ↔ Blumenkohl)', 0.05, '', '0 = runde Kugel wie bisher, 1 = klumpiger Ballen'],
+  funken: ['Funkenstaub', 0.05, '×', 'Funken und Splitterstriche zwischen den Explosionen'],
+  lichthof: ['Lichthof fern', 0.05, '×', 'Weicher Schein um ferne Explosionen'],
+  rumpfLicht: ['Rumpf warm', 0.05, '×', 'Wie stark die Explosionen den Schiffsrumpf orange färben'],
 };
 // Gesamtregler (Runde 12) zuerst, dann die Einzelregler in Tabellen-Reihenfolge
 const eintraegeAus = (tabelle) => Object.entries(tabelle).sort(([a], [b]) => (b === 'faktor') - (a === 'faktor')).map(([feld, r]) => {
