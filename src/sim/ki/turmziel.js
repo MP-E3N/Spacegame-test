@@ -70,12 +70,25 @@
 //          art 'rakete' kommen in derselben Liste (gefecht.zieleAlle). befehl.prioritaet 'auto' | 'jaeger' | 'rakete'
 //          (fehlt = 'auto') wirkt über PRIO: Zuschlag in der Zielwahl, Gewicht in den Räumen, Abstands-Bonus in der
 //          Killzone-Reihenfolge. Ohne Raketen und mit 'auto' bitgleich zu R37 (bis auf den Feuer-Stopp ohne Gegner).
+//        · R40 (Nutzer: „neue Flak … Granate zerlegt sich vor dem Ziel in ~6 Explosionen … die Gatlings können dann auf
+//          Zielfeuer“; Protokoll R40 E-R40-3/4): lafetten enthalten auch `typ: 'zerleger'`. Zerleger haben einen EIGENEN
+//          Weg (nicht in teil[], keine Killzone, folgen befehl.modus): Zielfeuer → Zerlegepunkt aus abfangenZerleger()
+//          (die Fächermitte trifft das Ziel; Werte NUR aus zerlegerFaecher(v0), flak.js), höchstens 1 Zerleger je Ziel,
+//          PRIO, CIC-Vorgabe und Zuweisung (R31) gelten; Sperrfeuer → Zerlegepunkte auf einem Zellenraster im Kern der
+//          Sperrräume, Zellenabstand = Fächerdurchmesser (TURMKI.zerleger.zelle), ein Zellenschritt je Schussabstand.
+//          Zu nah (Zerlegung < zuenderMinStrecke oder Fächermitte < mindestAbstandSchiff + vorlauf um die Mitte) →
+//          der Zerleger schweigt (statistik.zerlegerStill). befehle[i].punkt = Zerlegepunkt, zuender = Zeit bis dahin.
+//          befehl.gatlingModus 'zielfeuer' | 'sperrfeuer' gilt nur für typ 'flak' (Zwilling/Gatling); fehlt → wie
+//          befehl.modus (alter Codepfad, bitgleich). Räume entstehen, sobald Gatlings ODER Zerleger Sperrfeuer schießen.
+//          befehl.typen = { zwilling, gatling, schwer, zerleger } (Labor, fehlt = an; Typ aus lafette.art): abgeschaltete
+//          Türme verlassen alle Gruppen (Räume, Killzone, Zielwahl) und feuern nicht. Ohne Zerleger/typen/gatlingModus
+//          bitgleich R39. erstelleTurmKi(...).zerleger = { mitte (Float64Array 3n, Fächermitte), gueltig (Uint8Array n) }.
 // REGEL: Die KI ENTSCHEIDET, die Waffen (flak.js) FÜHREN AUS (Richten mit Grenzen, Feuern bei `ausgerichtet`).
 //        Simulation: kein DOM, kein Math.random, fester Schritt; keine neuen Objekte im Schritt.
 //        Abschuss-Zeitpunkt = aktuelle Drohnen-Lage (Schrittfolge Drohnen → Turm-KI → Waffen).
 import { zufall } from '../zufall.js';
 import { LAFETTEN, BATTERIE_MITTE, STANDARD_SEKTOR } from '../waffen/lafetten.js';
-import { FLAK, WAFFEN_REGLER } from '../waffen/flak.js';
+import { FLAK, WAFFEN_REGLER, WAFFEN_TYP, zerlegerFaecher } from '../waffen/flak.js';
 
 // Deckel der Waffe (R10, Entscheidung 1): die KI liest sie aus FLAK, statt sie doppelt zu führen (· Entfernung ab Mündung).
 export const DECKEL = { querHell: FLAK.deckelQuerLeucht, querDunkel: FLAK.deckelQuer, laengs: FLAK.deckelTiefe };
@@ -209,6 +222,26 @@ export const TURMKI = {
     gatlingPanzer: 0.6,                  // Gatling-Bewertung × (1 − 0,6 · panzer): Flak wirkt dort nur × 0,15
     kzPanzer: 2000,                      // m Strafabstand je panzer in der Killzone-Reihenfolge (gepanzerte zuletzt)
   },
+  // R40 Zerleger (E-R40-4). Maße als Vielfache des Fächers aus zerlegerFaecher(v0) (radius quer, tiefe längs) —
+  // WARUM relativ: der Waffentechniker stimmt den Fächer per Messung ab, die KI zieht ohne Doppelführung mit.
+  zerleger: {
+    // Zielfeuer: Streuung um den Zerlegepunkt quer / längs (× radius / × tiefe). WARUM klein: der Fächer selbst deckt
+    // ±radius ab; etwas Streuung verhindert, dass Folgegranaten exakt denselben Fächer legen.
+    zielQuer: 0.25, zielTiefe: 0.5,
+    // Feuer-Spielraum quer = toleranz · radius (Zielfeuer); im Raum halbe Zelle = radius. WARUM: liegt das Rohr bis
+    // zum halben Fächerradius daneben, deckt der Fächer das Ziel noch ab.
+    toleranz: 0.5,
+    // Schwarm-Zuschlag: + nachbar je weiterem Ziel im Umkreis nachbarRadius · radius (höchstens nachbarMax).
+    // WARUM: ein Fächer trifft mehrere dicht fliegende Jäger — der Zerleger soll Rotten bevorzugen, Einzelne den Gatlings lassen.
+    nachbar: 0.25, nachbarMax: 3, nachbarRadius: 2,
+    // Sperrfeuer: Zellenabstand = zelle · radius (2 = Fächerdurchmesser, Nutzer: „weniger Explosionen, größere Fläche“),
+    // Kernraum = Streuung der Gruppe + rand · radius (statt Streuung + raumZuschlag der Gatlings), je Achse höchstens
+    // zellenMax Zellen. Streuung in der Zelle quer / längs (× radius / × tiefe).
+    zelle: 2, rand: 2, zellenMax: 10, sperrQuer: 0.5, sperrTiefe: 1,
+    // Schrittweite durch die Zellen ≈ goldener Schnitt · Zellenzahl (teilerfremd) — WARUM: aufeinanderfolgende Fächer
+    // liegen weit auseinander, nach N Schritten war jede Zelle genau einmal dran.
+    gold: 0.618034,
+  },
 };
 
 /** Regler der Streuung (R11): m bzw. Faktor; Standard = TURMKI (R10). Die Seite baut ihre Schieberegler hieraus. */
@@ -279,6 +312,34 @@ export function abfangen(m, pos, vel, v0, aus) {
   return true;
 }
 
+/**
+ * R40 Abfang-Gleichung des Zerlegers: die Granate fliegt gerade mit v0 bis zum Zerlegepunkt (Zeit tG), die Teile
+ * erreichen die Fächermitte `vorlauf` m weiter längs nach `zeit` s (zerlegerFaecher). Gesucht T = tG + zeit mit
+ * |r + v·T| = v0·tG + vorlauf = v0·T − c, c = v0·zeit − vorlauf → (v² − v0²)T² + 2(r·v + v0·c)T + r² − c² = 0,
+ * kleinste Lösung mit T > zeit (tG > 0; schließt die Scheinlösungen des Quadrierens mit v0·T − c < 0 aus).
+ * Schreibt aus = { t: tG (Zünder), x, y, z: Zerlegepunkt, fx, fy, fz: Fächermitte = Ziel zur Zeit T } → true; false = unlösbar.
+ */
+export function abfangenZerleger(m, pos, vel, v0, zeit, vorlauf, aus) {
+  const rx = pos.x - m.x, ry = pos.y - m.y, rz = pos.z - m.z, c = v0 * zeit - vorlauf;
+  const a = vel.x * vel.x + vel.y * vel.y + vel.z * vel.z - v0 * v0;
+  const b = 2 * (rx * vel.x + ry * vel.y + rz * vel.z + v0 * c);
+  const cc = rx * rx + ry * ry + rz * rz - c * c;
+  let T;
+  if (Math.abs(a) < 1e-9) { if (b === 0) return false; T = -cc / b; if (!(T > zeit)) return false; }
+  else {
+    const disk = b * b - 4 * a * cc;
+    if (disk < 0) return false;
+    const w = Math.sqrt(disk), t1 = (-b - w) / (2 * a), t2 = (-b + w) / (2 * a), lo = Math.min(t1, t2), hi = Math.max(t1, t2);
+    T = lo > zeit ? lo : hi;
+    if (!(T > zeit)) return false;
+  }
+  const fx = pos.x + vel.x * T, fy = pos.y + vel.y * T, fz = pos.z + vel.z * T;
+  const dx = fx - m.x, dy = fy - m.y, dz = fz - m.z, d = L(dx, dy, dz) || 1, k = vorlauf / d;
+  aus.t = T - zeit; aus.fx = fx; aus.fy = fy; aus.fz = fz;
+  aus.x = fx - dx * k; aus.y = fy - dy * k; aus.z = fz - dz * k;
+  return true;
+}
+
 /** Vorzeichen des Turm-Rahmens (turm.js): oben 1 (Turm = Schiff, verschoben), unten −1 (Turm (x,y,z) → Schiff (−x,−y,z),
  *  Drehung um Z um π). Die Umkehrung ist dieselbe Abbildung. */
 export const turmVorzeichen = (l) => (l.oben === false ? -1 : 1);
@@ -314,13 +375,31 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   let nTeil = n, manuellVor = -1, teilNeu = false, vorgabeVor = null, vorgabe = null;
   const zwSlot = new Int32Array(n).fill(-1); // R31: Ziel-Slot der Zuweisung je Turm (−1 = automatisch)
   const vorgabeOffen = new Uint8Array(n); // Gatling darf beim nächsten Bewertungstakt sofort aufs neue Vorgabeziel
-  const ersteFlak = Math.max(0, istSchwer.indexOf(0)); // Bezugs-v0 der Räume: erster Gatling-Turm (Prüfstand: 0)
+  // R40: Zerleger (eigener Weg) und Labor-Typschalter. istFlak = Zwilling/Gatling (typ 'flak').
+  const istZerleger = Uint8Array.from(LAF, (l) => (l.typ === 'zerleger' ? 1 : 0));
+  const istFlak = Uint8Array.from(LAF, (l, i) => (istSchwer[i] || istZerleger[i] ? 0 : 1));
+  const hatZerleger = istZerleger.indexOf(1) >= 0;
+  // Schlüssel von befehl.typen je Turm: lafette.art (Labor), sonst aus dem Typ (am Schiff gibt es keine typen)
+  const artVon = LAF.map((l) => l.art ?? (l.typ === 'schwer' ? 'schwer' : l.typ === 'zerleger' ? 'zerleger' : l.gatling ? 'gatling' : 'zwilling'));
+  const aus = new Uint8Array(n); // 1 = Typ im Labor abgeschaltet
+  // Bezugs-v0 der Räume: erster Turm typ 'flak' (Prüfstand: 0). WARUM nicht „erster nicht schwerer“: ein Zerleger vorn
+  // in der Liste ließe die Gatling-Räume mit 950 statt 1100 m/s vorhalten (Frühwarnung R40). Ohne Zerleger gleich R39.
+  const ersteFlakFest = Math.max(0, istFlak.indexOf(1));
+  let ersteFlak = ersteFlakFest;
   const schwerSlot = new Int32Array(n).fill(-1), schwerId = new Float64Array(n).fill(-1), schwerHalt = new Float64Array(n);
   /** teil/nTeil aus manuell neu bilden. */
   function setzeTeil(manuell) {
     nTeil = 0;
-    for (let i = 0; i < n; i++) { teil[i] = !istSchwer[i] && i !== manuell && zwSlot[i] < 0 ? 1 : 0; nTeil += teil[i]; }
+    for (let i = 0; i < n; i++) { teil[i] = !istSchwer[i] && !istZerleger[i] && !aus[i] && i !== manuell && zwSlot[i] < 0 ? 1 : 0; nTeil += teil[i]; }
   }
+  // R40 Zerleger-Zustand: Ziel-Slot/-id/Haltezeit (Zielfeuer), Zellen-Zeiger + Takt (Sperrfeuer), Fächer je v0 (Zwischenspeicher)
+  const zSlot = new Int32Array(n).fill(-1), zId = new Float64Array(n).fill(-1), zHalt = new Float64Array(n);
+  const zCur = new Int32Array(n), zTakt = new Int32Array(n), zOrd = new Int32Array(n).fill(-1);
+  const fV0 = new Float64Array(n).fill(NaN), fZeit = new Float64Array(n), fVor = new Float64Array(n), fRad = new Float64Array(n), fTiefe = new Float64Array(n);
+  const zerleger = { mitte: new Float64Array(3 * n), gueltig: new Uint8Array(n) }; // Fächermitte je Turm (Tests, Messung)
+  const zab = { t: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0 }, zabB = { t: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0 };
+  let zLetzter = null, raumModus = false, v0Raum = K.v0, nZerAuto = 0;
+  const ZK = K.zerleger, ZT = WAFFEN_TYP.zerleger;
   // Ersatz-Mündung (Drehpunkt der Wiege), falls turmZustand noch keine liefert; unten montiert: Zapfen unter dem Fuß
   const ersatzM = LAF.map((l, i) => ({ x: l.x, y: l.y + sgn[i] * l.zapfen.y, z: l.z }));
   const halt = new Float64Array(n);           // Haltezeit des aktuellen Ziels je Turm
@@ -328,9 +407,10 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   const zielSlot = new Int32Array(n).fill(-1); // Index in ziele[] (−1 = keins)
   const MAXZ = 160; // R38: Angreifer-Plätze + 64 Raketen
   const zaehl = new Int32Array(MAXZ);          // Türme je Ziel-Slot
+  const zZaehl = new Int32Array(MAXZ);         // R40: Zerleger je Ziel-Slot (höchstens 1)
   const nahSlot = new Uint8Array(MAXZ), nahId = new Float64Array(MAXZ).fill(-1); // Killzone-Hysterese je Ziel-Slot
   const nahTurm = new Int32Array(n);           // −1 = frei, sonst Ziel-Slot des Eindringlings
-  const statistik = { wechsel: new Int32Array(n), zwang: new Int32Array(n), flackern: 0, maxJeZiel: 0, unloesbar: 0, alarmAn: 0, gruppenWechsel: 0 };
+  const statistik = { wechsel: new Int32Array(n), zwang: new Int32Array(n), flackern: 0, maxJeZiel: 0, unloesbar: 0, alarmAn: 0, gruppenWechsel: 0, zerlegerStill: 0 };
   const vorZiel = new Float64Array(n).fill(-1), wechselZeit = new Float64Array(n).fill(-1e9); // Flackern: A → B → A in < 5 s
   const ab = { t: 0, x: 0, y: 0, z: 0 }, abBest = { t: 0, x: 0, y: 0, z: 0 };
 
@@ -388,7 +468,11 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     kastenVor.fill(-2); ueb.fill(0); uOk.fill(0); lageVor.fill(-1);
     halt.fill(0); zielSlot.fill(-1); gesperrtZeit.fill(0); nahSlot.fill(0); nahId.fill(-1); nahTurm.fill(-1); gruppeTurm.fill(0);
     statistik.wechsel.fill(0); statistik.zwang.fill(0); statistik.flackern = 0; vorZiel.fill(-1); wechselZeit.fill(-1e9);
-    statistik.maxJeZiel = 0; statistik.unloesbar = 0; statistik.alarmAn = 0; statistik.gruppenWechsel = 0;
+    statistik.maxJeZiel = 0; statistik.unloesbar = 0; statistik.alarmAn = 0; statistik.gruppenWechsel = 0; statistik.zerlegerStill = 0;
+    // R40: Zerleger und Typschalter (vor setzeTeil: aus fließt in teil ein)
+    aus.fill(0); ersteFlak = ersteFlakFest; zSlot.fill(-1); zId.fill(-1); zHalt.fill(0); zCur.fill(0); zTakt.fill(0); zOrd.fill(-1);
+    fV0.fill(NaN); zZaehl.fill(0); zerleger.mitte.fill(0); zerleger.gueltig.fill(0); zLetzter = null; raumModus = false; v0Raum = K.v0; nZerAuto = 0;
+    for (const o of [zab, zabB]) { o.t = o.x = o.y = o.z = o.fx = o.fy = o.fz = 0; }
     zwSlot.fill(-1); setzeTeil(-1); manuellVor = -1; teilNeu = false; vorgabeVor = null; vorgabe = null; vorgabeOffen.fill(0);
     schwerSlot.fill(-1); schwerId.fill(-1); schwerHalt.fill(0);
     for (const b of befehle) {
@@ -686,7 +770,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     return L(x - gmX[g], y - gmY[g], z - gmZ[g]);
   }
 
-  function folgeSchirme(dt, ziele, v0) {
+  function folgeSchirme(dt, ziele, v0, gIn = true, nBasis = nTeil) {
     // 1) Bedrohung: vorausgesagte Lage (pos + vel · Flugzeit), Gewicht 1 + Angriff + 0,5·Annäherung
     let nb = 0;
     for (let j = 0; j < ziele.length && j < MAXZ; j++) {
@@ -714,7 +798,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     seitUmgruppiert += dt;
     if (nb > 0) {
       // 2) Anzahl der Kästen mit Hysterese: mehr erst über den hohen, weniger erst unter den tiefen Lücken; ≤ alle 2 s
-      const LG = F.luecke, maxK = Math.min(F.maxKaesten, MAXK, Math.floor(nTeil / F.minTuerme));
+      const LG = F.luecke, maxK = Math.min(F.maxKaesten, MAXK, Math.floor(nBasis / F.minTuerme));
       const nHoch = teile(nb, LG[0], maxK), nTief = teile(nb, LG[1], maxK);
       const wunsch = nHoch > anzahlGruppen ? nHoch : nTief < anzahlGruppen ? Math.max(1, nTief) : anzahlGruppen;
       if (wunsch !== anzahlGruppen && seitUmgruppiert >= F.umgruppieren) {
@@ -788,7 +872,8 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
       s.tuerme.length = 0;
       lage.schirme.push(s);
     }
-    for (let i = 0; i < n; i++) {
+    // R40: gIn false = Gatlings auf eigenem Zielfeuer (befehl.gatlingModus), die Räume dienen nur den Zerlegern
+    if (gIn) for (let i = 0; i < n; i++) {
       if (!teil[i]) continue; // R23: schwere und manuelle Türme stehen in keinem Raum
       // WARUM < 0 → 0: ein Turm, der ohne Bedrohung (nb 0) aus der Handsteuerung kommt, hat noch keinen Raum
       if (gruppeTurm[i] >= anzahlGruppen) gruppeTurm[i] = anzahlGruppen - 1; else if (gruppeTurm[i] < 0) gruppeTurm[i] = 0;
@@ -915,7 +1000,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     }
   }
 
-  function festerSchirm(dt, R, Sbefehl) {
+  function festerSchirm(dt, R, Sbefehl, gIn = true) {
     const s = schirmVorrat[0];
     if (!warFest) {
       // Umschalten auf fest: die Wand bleibt, wo sie ist → größten aktuellen Kasten (meiste Türme) als Sektor merken
@@ -939,7 +1024,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     s.mitte.x = M.x + Math.sin(s.gier) * c * A; s.mitte.y = M.y + Math.sin(s.nick) * A; s.mitte.z = M.z + Math.cos(s.gier) * c * A;
     // feste Wand = eine Lage (die mittlere) auf der Schale; beim Zurückschalten führt lagenNachfuehren weiter
     s.lagen[1].x = s.mitte.x; s.lagen[1].y = s.mitte.y; s.lagen[1].z = s.mitte.z;
-    s.tuerme.length = 0; for (let i = 0; i < n; i++) if (teil[i]) s.tuerme.push(i);
+    s.tuerme.length = 0; if (gIn) for (let i = 0; i < n; i++) if (teil[i]) s.tuerme.push(i); // R40: gIn wie folgeSchirme
     lage.schirme.length = 0; lage.schirme.push(s);
     // Kasten 0 bleibt gültig → beim Zurückschalten auf Folgen gleitet er von hier aus weiter (kein Rücksprung)
     schirmeBereit = true; anzahlGruppen = 1; gruppeTurm.fill(0);
@@ -953,6 +1038,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     b.feuer = false; b.zielId = null;
     if (kastenVor[i] !== -2) kastenVor[i] = -1;
     zielSlot[i] = -1; halt[i] = 0; schwerSlot[i] = -1; schwerId[i] = -1; schwerHalt[i] = 0;
+    zSlot[i] = -1; zId[i] = -1; zHalt[i] = 0; zerleger.gueltig[i] = 0; // R40 (auch für abgeschaltete Typen)
   }
 
   /** Munition für ein Ziel nach hauptMunition (R23, E3): 'flak' | 'panzer' fest, sonst panzer ≥ 0,5 → 'panzer'. */
@@ -961,6 +1047,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
 
   /** R31: Turm i auf das zugewiesene Ziel z richten (Vorhalt), Feuer nur in Reichweite und erreichbar. */
   function zugewiesenSchritt(i, z, turmZustand, frei, leucht, haupt) {
+    if (istZerleger[i]) { zerlegerZugewiesen(i, z, turmZustand, frei, leucht); return; } // R40
     const b = befehle[i], tz = turmZustand?.[i], m = tz?.muendung ?? ersatzM[i];
     const v0 = tz?.v0 ?? K.v0, rw = tz?.reichweite ?? K.reichweite;
     b.leuchtspur = leucht; b.zielId = z.id;
@@ -988,7 +1075,9 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     const v0 = tz?.v0 ?? K.v0, rw = tz?.reichweite ?? K.reichweite;
     b.leuchtspur = leucht;
     // Zielfeuer auf jedes Ziel, wenn kein Raum da ist (Zielfeuer-Betrieb) oder nur Panzergranaten erlaubt sind
-    const alle = haupt === 'panzer' || lage.schirme.length === 0;
+    // R40 raumModus (befehl.modus === 'sperrfeuer'): Räume gibt es jetzt auch im Zielfeuer, wenn die Gatlings eigenes
+    // Sperrfeuer schießen — die Hauptbatterie folgt weiter befehl.modus. Ohne gatlingModus gleich R39.
+    const alle = haupt === 'panzer' || lage.schirme.length === 0 || !raumModus;
     gesperrtZeit[i] = tz?.gesperrt ? gesperrtZeit[i] + nahDt : 0;
     let cur = schwerSlot[i], curWert = -1;
     if (cur >= 0 && (cur >= ziele.length || ziele[cur].id !== schwerId[i])) cur = -1;
@@ -1034,7 +1123,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
       const s = lage.schirme[g];
       if ((q === null || s.gewicht > q.gewicht) && raumReicht(i, schirmVorrat.indexOf(s))) q = s;
     }
-    if (q !== null && haupt !== 'panzer') {
+    if (q !== null && haupt !== 'panzer' && raumModus) {
       const folgt = folgen; // feste Wand: nur die mittlere Lage ist gültig (festerSchirm)
       const c = folgt ? q.lagen[0] : q.mitte, vor = folgt ? KS.raumVorlauf * q.lagenAbstand : 0;
       b.punkt.x = c.x + q.laengs.x * vor; b.punkt.y = c.y + q.laengs.y * vor; b.punkt.z = c.z + q.laengs.z * vor;
@@ -1051,8 +1140,178 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     setzeAufSchale(b, m, v0, S.gierMitte, (S.nickMin + S.nickMax) / 2, R);
   }
 
+  // ---------- R40: Zerleger ----------
+  /** Fächerwerte für Turm i bei v0 (Zwischenspeicher; zerlegerFaecher legt ein Objekt an → nur bei neuem v0). */
+  function faecher(i, v0) {
+    if (fV0[i] === v0) return;
+    const f = zerlegerFaecher(v0);
+    fV0[i] = v0; fZeit[i] = f.zeit; fVor[i] = f.vorlauf; fRad[i] = f.radius; fTiefe[i] = f.tiefe;
+  }
+  /** Lösung `a` (abfangenZerleger) für Turm i nutzbar? Zerlegung ≥ zuenderMinStrecke, Zünder ≤ zuender[1], Fächermitte in
+   *  Reichweite und ≥ mindestAbstandSchiff + vorlauf von der Mitte, Richtung erreichbar. WARUM die Schiffsregel auch auf
+   *  dem Prüfstand: sie greift dort nie (Zerlegung ≥ 200 m ⇒ Fächermitte ≥ 320 m), eine Regel für beide Wege. */
+  function zerlegerGueltig(i, m, a, v0, rw) {
+    if (a.t * v0 < ZT.zuenderMinStrecke || a.t > K.zuender[1]) return false;
+    const dx = a.fx - m.x, dy = a.fy - m.y, dz = a.fz - m.z;
+    if (L(dx, dy, dz) > rw) return false;
+    if (L(a.fx - M.x, a.fy - M.y, a.fz - M.z) < FLAK.mindestAbstandSchiff + fVor[i]) return false;
+    return reicht(i, dx, dy, dz);
+  }
+  /** Bewertung von Ziel z für Zerleger i (−1 = ungültig); schreibt die Lösung nach `a`. Gewichte wie die Gatlings
+   *  (Nähe, Annäherung, Angriff, Panzer schwächer, CIC-Vorgabe, PRIO) + Schwarm-Zuschlag (Ziele im Fächer-Umkreis). */
+  function bewerteZerleger(i, z, m, v0, rw, ziele, a) {
+    if (!z.aktiv || !abfangenZerleger(m, z.pos, z.vel, v0, fZeit[i], fVor[i], a) || !zerlegerGueltig(i, m, a, v0, rw)) return -1;
+    const G = K.gewichte;
+    const ex = z.pos.x - M.x, ey = z.pos.y - M.y, ez = z.pos.z - M.z, e = L(ex, ey, ez) || 1;
+    const nah = -(z.vel.x * ex + z.vel.y * ey + z.vel.z * ez) / e / K.tempoBezug;
+    let w = G.naehe * (1 - L(z.pos.x - m.x, z.pos.y - m.y, z.pos.z - m.z) / rw) + G.annaeherung * klemme(nah, 0, 1) + G.angriff * (z.angriff ? 1 : 0);
+    if (z.panzer > 0) w *= 1 - KS.gatlingPanzer * Math.min(z.panzer, 1);
+    if (vorgabe !== null && z.id === vorgabe) w += KS.vorgabeGatling;
+    w += z.art === 'rakete' ? prio.rakete.zuschlag : prio.jaeger.zuschlag;
+    const r = ZK.nachbarRadius * fRad[i], r2 = r * r;
+    let nb = 0;
+    for (let j = 0; j < ziele.length && j < MAXZ && nb < ZK.nachbarMax; j++) {
+      const q = ziele[j];
+      if (q === z || !q.aktiv) continue;
+      const qx = q.pos.x - z.pos.x, qy = q.pos.y - z.pos.y, qz = q.pos.z - z.pos.z;
+      if (qx * qx + qy * qy + qz * qz <= r2) nb++;
+    }
+    return w + ZK.nachbar * nb;
+  }
+  /** Befehl aus der Lösung `a` (Zielfeuer bzw. Zuweisung): punkt = Zerlegepunkt, zuender = Zeit bis dahin. */
+  function setzeZerlegerZiel(i, b, z, m, v0, a, frei, leucht) {
+    const d = a.t * v0;
+    b.zielId = z.id; b.munition = 'flak'; b.leuchtspur = leucht;
+    b.punkt.x = a.x; b.punkt.y = a.y; b.punkt.z = a.z; b.zuender = a.t;
+    const q = ZK.zielQuer * fRad[i];
+    b.streuKugel = leucht ? spurKugel(q, d) : q; b.streuTiefe = ZK.zielTiefe * fTiefe[i];
+    b.toleranz = kugelToleranz(Math.max(b.streuKugel, ZK.toleranz * fRad[i]), d, leucht, deckelDunkel);
+    b.feuer = frei;
+    zerleger.mitte[3 * i] = a.fx; zerleger.mitte[3 * i + 1] = a.fy; zerleger.mitte[3 * i + 2] = a.fz; zerleger.gueltig[i] = 1;
+    zenitBremse(i, b, m);
+  }
+  /** Ruhe: Sektormitte auf der Schale, kein Feuer (wie Gatlings ohne Ziel). */
+  function zerlegerRuhe(i, b, m, v0, S, R) {
+    b.zielId = null; b.feuer = false; b.toleranz = K.toleranzSperr; b.streuKugel = 0; b.streuTiefe = 0; b.munition = 'flak';
+    zerleger.gueltig[i] = 0;
+    setzeAufSchale(b, m, v0, S.gierMitte, (S.nickMin + S.nickMax) / 2, R);
+  }
+  /** Zuweisung (R31) für einen Zerleger: Zerlegepunkt auf genau dieses Ziel; ungültig (zu nah/weit) → Rohr folgt dem
+   *  Ziel, schweigt aber. */
+  function zerlegerZugewiesen(i, z, turmZustand, frei, leucht) {
+    const b = befehle[i], tz = turmZustand?.[i], m = tz?.muendung ?? ersatzM[i];
+    const v0 = tz?.v0 ?? ZT.v0, rw = tz?.reichweite ?? K.reichweite;
+    faecher(i, v0);
+    zielSlot[i] = -1; schwerSlot[i] = -1; schwerId[i] = -1; zSlot[i] = -1; zId[i] = -1;
+    if (kastenVor[i] !== -2) kastenVor[i] = -1;
+    if (abfangenZerleger(m, z.pos, z.vel, v0, fZeit[i], fVor[i], zab) && zerlegerGueltig(i, m, zab, v0, rw)) { setzeZerlegerZiel(i, b, z, m, v0, zab, frei, leucht); return; }
+    b.zielId = z.id; b.munition = 'flak'; b.leuchtspur = leucht; b.feuer = false; b.streuKugel = 0; b.streuTiefe = 0;
+    b.punkt.x = z.pos.x; b.punkt.y = z.pos.y; b.punkt.z = z.pos.z; b.zuender = ZT.zuenderMinStrecke / v0; b.toleranz = K.toleranzSperr;
+    zerleger.gueltig[i] = 0; statistik.zerlegerStill++;
+    zenitBremse(i, b, m);
+  }
+  /** Zellenschritt: zu N teilerfremde Schrittweite nahe gold · N (N ≤ 3 · zellenMax² → kurze Suche). */
+  const teilerfremd = (p, N) => { let a = p, c = N; while (c) { const t = a % c; a = c; c = t; } return a === 1; };
+  let zsN = 0, zsP = 1; // letzter Aufruf (meist dieselbe Zellenzahl je Takt)
+  function zellenSchritt(N) {
+    if (N === zsN) return zsP;
+    let p = 1;
+    const g = Math.round(ZK.gold * N);
+    if (N > 2) for (let d = 0; d < N; d++) {
+      if (g + d < N && teilerfremd(g + d, N)) { p = g + d; break; }
+      if (g - d >= 1 && teilerfremd(g - d, N)) { p = g - d; break; }
+    }
+    zsN = N; zsP = p;
+    return p;
+  }
+  /** Sperrfeuer des Zerlegers i (q = Platz unter den automatischen Zerlegern): Zellenraster im Kern seines Raums. */
+  function zerlegerRaum(i, b, m, v0, rw, frei, leucht, q, folgt, S, R) {
+    const nR = lage.schirme.length;
+    let g = nR ? q % nR : -1;
+    if (g >= 0 && !raumReicht(i, g)) {
+      g = -1;
+      for (let k = 0; k < nR; k++) if (raumReicht(i, k) && (g < 0 || schirmVorrat[k].gewicht > schirmVorrat[g].gewicht)) g = k;
+    }
+    if (g < 0) { zerlegerRuhe(i, b, m, v0, S, R); return; }
+    const s = schirmVorrat[g], rad = fRad[i], a = ZK.zelle * rad;
+    // Kern: Streuung der Gruppe (Raum ohne Zuschlag) + rand · radius; feste Wand: der ganze Sektor
+    const bq = folgt ? Math.min(s.breite, Math.max(0, s.breite - W.raumZuschlag) + ZK.rand * rad) : s.breite;
+    const bh = folgt ? Math.min(s.hoehe, Math.max(0, s.hoehe - W.raumZuschlag) + ZK.rand * rad) : s.hoehe;
+    const nq = klemme(Math.round(2 * bq / a), 1, ZK.zellenMax), nh = klemme(Math.round(2 * bh / a), 1, ZK.zellenMax), nl = folgt ? 3 : 1;
+    const N = nq * nh * nl;
+    // ein Zellenschritt je Schussabstand. WARUM nach Zeit statt nach Schuss: die KI sieht den Abschuss nicht; liegt das
+    // Rohr nicht rechtzeitig, fällt der Schuss dieser Zelle aus (Raster bleibt gleichmäßig)
+    if (++zTakt[i] >= ZT.schussAbstand) { zTakt[i] = 0; zCur[i] = (zCur[i] + 1) % 1048576; }
+    // Zerleger im selben Raum: gleich weit im Durchlauf versetzt → nie dieselbe Zelle
+    const imRaum = Math.ceil(nZerAuto / nR), versatz = Math.floor(q / nR) * Math.max(1, Math.floor(N / Math.max(1, imRaum)));
+    const zelle = (((zCur[i] + versatz) % N) * zellenSchritt(N)) % N;
+    const l = zelle % nl, r = (zelle - l) / nl, ca = r % nq, cb = (r - ca) / nq;
+    const u = (2 * ca + 1) / nq - 1, v = (2 * cb + 1) / nh - 1;
+    const c = folgt ? s.lagen[l] : s.lagen[1], cx = c.x - M.x, cy = c.y - M.y, cz = c.z - M.z, cr = L(cx, cy, cz) || 1;
+    const gier = Math.atan2(cx, cz) + u * Math.min(bq / s.abstand, F.gierHalbMax);
+    const nick = klemme(Math.asin(klemme(cy / cr, -1, 1)), -F.nickMax, F.nickMax) + v * Math.min(bh / s.abstand, F.nickHalbMax);
+    const cn = Math.cos(nick);
+    let px = M.x + Math.sin(gier) * cn * cr, py = M.y + Math.sin(nick) * cr, pz = M.z + Math.cos(gier) * cn * cr;
+    if (folgt) {
+      // Vorhalt: die Lagen sind auf die Flugzeit der Gatlings (cr / v0Raum) vorausgesagt; die Fächermitte kommt später an
+      const T = (L(px - m.x, py - m.y, pz - m.z) - fVor[i]) / v0 + fZeit[i], dtv = T - cr / v0Raum;
+      px += s.vx * dtv; py += s.vy * dtv; pz += s.vz * dtv;
+    }
+    const dx = px - m.x, dy = py - m.y, dz = pz - m.z, dP = L(dx, dy, dz) || 1, k = fVor[i] / dP, d = dP - fVor[i];
+    b.zielId = null; b.munition = 'flak'; b.leuchtspur = leucht;
+    b.punkt.x = px - dx * k; b.punkt.y = py - dy * k; b.punkt.z = pz - dz * k; b.zuender = Math.max(d, 1) / v0;
+    const sq = ZK.sperrQuer * rad;
+    b.streuKugel = leucht ? spurKugel(sq, Math.max(d, 1)) : sq; b.streuTiefe = ZK.sperrTiefe * fTiefe[i];
+    b.toleranz = klemme(rad / Math.max(d, 1), K.toleranzRadMin, K.toleranzSperr);
+    const ok = d >= ZT.zuenderMinStrecke && b.zuender <= K.zuender[1] && dP <= rw
+      && L(px - M.x, py - M.y, pz - M.z) >= FLAK.mindestAbstandSchiff + fVor[i] && reicht(i, dx, dy, dz);
+    if (!ok) statistik.zerlegerStill++;
+    b.feuer = frei && raumFeuer && ok;
+    zerleger.mitte[3 * i] = px; zerleger.mitte[3 * i + 1] = py; zerleger.mitte[3 * i + 2] = pz; zerleger.gueltig[i] = ok ? 1 : 0;
+  }
+  /** Zerleger i, automatisch: Sperrfeuer (befehl.modus) → zerlegerRaum, sonst Zielwahl mit Trägheit, 1 Zerleger je Ziel. */
+  function zerlegerSchritt(i, ziele, turmZustand, frei, leucht, vorgabeNeu, S, R, folgt) {
+    const b = befehle[i], tz = turmZustand?.[i], m = tz?.muendung ?? ersatzM[i];
+    const v0 = tz?.v0 ?? ZT.v0, rw = tz?.reichweite ?? K.reichweite;
+    faecher(i, v0);
+    if (raumModus) {
+      if (zSlot[i] >= 0) { zZaehl[zSlot[i]]--; zSlot[i] = -1; zId[i] = -1; }
+      zerlegerRaum(i, b, m, v0, rw, frei, leucht, zOrd[i], folgt, S, R);
+      return;
+    }
+    gesperrtZeit[i] = tz?.gesperrt ? gesperrtZeit[i] + nahDt : 0;
+    let cur = zSlot[i], curWert = -1;
+    if (cur >= 0) curWert = gesperrtZeit[i] > K.gesperrtFrei ? -1 : bewerteZerleger(i, ziele[cur], m, v0, rw, ziele, zab);
+    if (curWert < 0 && cur >= 0) { zZaehl[cur]--; cur = -1; gesperrtZeit[i] = 0; }
+    zHalt[i] += nahDt;
+    const falscheArt = prio.bevorzugt !== null && cur >= 0 && (ziele[cur].art === 'rakete') !== (prio.bevorzugt === 'rakete');
+    const dran = cur < 0 || vorgabeNeu || (takt % K.takteJeBewertung === i % K.takteJeBewertung && (zHalt[i] >= K.haltezeit || falscheArt));
+    if (dran) {
+      let best = -1, bestWert = -1;
+      for (let j = 0; j < ziele.length && j < MAXZ; j++) {
+        if (j === cur || zZaehl[j] > 0) continue;
+        const w = bewerteZerleger(i, ziele[j], m, v0, rw, ziele, zabB);
+        if (w > bestWert) { bestWert = w; best = j; }
+      }
+      if (best >= 0 && (cur < 0 || bestWert > curWert * K.wechselFaktor || (vorgabeNeu && ziele[best].id === vorgabe))) {
+        if (cur >= 0) zZaehl[cur]--;
+        cur = best; zZaehl[cur]++; zHalt[i] = 0;
+        curWert = bewerteZerleger(i, ziele[cur], m, v0, rw, ziele, zab);
+      }
+    }
+    zSlot[i] = cur; zId[i] = cur >= 0 ? ziele[cur].id : -1;
+    if (cur >= 0 && curWert >= 0) setzeZerlegerZiel(i, b, ziele[cur], m, v0, zab, frei, leucht);
+    else { b.leuchtspur = leucht; zerlegerRuhe(i, b, m, v0, S, R); }
+  }
+
   function schritt(dt, befehl, ziele, turmZustand) {
     const modus = befehl?.modus ?? 'sperrfeuer', frei = !!befehl?.feuerFrei;
+    // R40: eigener Gatling-Modus (nur typ 'flak'); fehlt/ungültig → befehl.modus (alter Codepfad)
+    const gm = befehl?.gatlingModus, gModus = gm === 'zielfeuer' || gm === 'sperrfeuer' ? gm : modus;
+    // R40: Labor-Typschalter → aus[i]; jede Änderung baut teil neu (wie Handsteuerung)
+    const typen = befehl?.typen ?? null;
+    let ausNeu = false;
+    for (let i = 0; i < n; i++) { const a = typen && typen[artVon[i]] === false ? 1 : 0; if (a !== aus[i]) { aus[i] = a; ausNeu = true; } }
     // R23: Handsteuerung, CIC-Vorgabe, Hauptbatterie-Munition (fehlen → bitgleich R22)
     const manuell = Number.isInteger(befehl?.manuell) && befehl.manuell >= 0 && befehl.manuell < n ? befehl.manuell : -1;
     // R31: Zuweisung → Ziel-Slot je Turm (nur aktive Ziele); jede Änderung baut teil neu (wie Handsteuerung)
@@ -1061,10 +1320,12 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     for (let i = 0; i < n; i++) {
       let slot = -1;
       const id = zw ? zw[i] ?? -1 : -1;
-      if (id !== null && id >= 0 && i !== manuell) for (let j = 0; j < ziele.length; j++) if (ziele[j].aktiv && ziele[j].id === id) { slot = j; break; }
+      if (id !== null && id >= 0 && i !== manuell && !aus[i]) for (let j = 0; j < ziele.length; j++) if (ziele[j].aktiv && ziele[j].id === id) { slot = j; break; }
       if (slot !== zwSlot[i]) { if ((slot < 0) !== (zwSlot[i] < 0)) zwNeu = true; zwSlot[i] = slot; }
     }
-    if (manuell !== manuellVor || zwNeu) { setzeTeil(manuell); manuellVor = manuell; teilNeu = true; }
+    if (manuell !== manuellVor || zwNeu || ausNeu) { setzeTeil(manuell); manuellVor = manuell; teilNeu = true; }
+    // R40: Bezugsturm der Räume = erster eingeschaltete typ 'flak' (ohne typen: fest wie R39)
+    if (ausNeu) { ersteFlak = ersteFlakFest; for (let i = 0; i < n; i++) if (istFlak[i] && !aus[i]) { ersteFlak = i; break; } }
     vorgabe = befehl?.zielVorgabe ?? null;
     const vorgabeNeu = vorgabe !== vorgabeVor && vorgabe !== null;
     // Gatlings: beim nächsten eigenen Bewertungstakt sofort wechseln dürfen (ohne Haltezeit und ohne 1,4-fach-Hürde)
@@ -1072,8 +1333,15 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     vorgabeVor = vorgabe;
     const haupt = befehl?.hauptMunition ?? 'auto';
     const R = befehl?.schirmAbstand ?? 800, folgen = befehl?.folgen !== false, S = befehl?.sektor ?? fest;
-    if (modus !== letzterModus) { zielSlot.fill(-1); halt.fill(0); letzterModus = modus; }
+    // WARUM gModus: zielSlot/halt gehören den Gatlings (ohne gatlingModus = modus wie R39); Zerleger eigener Merker
+    if (gModus !== letzterModus) { zielSlot.fill(-1); halt.fill(0); letzterModus = gModus; }
+    if (hatZerleger && modus !== zLetzter) { zSlot.fill(-1); zId.fill(-1); zHalt.fill(0); zLetzter = modus; }
     const v0Std = turmZustand?.[ersteFlak]?.v0 ?? K.v0; // R23: v0 eines Gatling-Turms (Prüfstand: Turm 0)
+    v0Raum = v0Std; raumModus = modus === 'sperrfeuer';
+    // R40: automatische Zerleger (nicht aus, nicht Hand, nicht zugewiesen) in fester Reihenfolge → zOrd (Raum-Verteilung)
+    nZerAuto = 0;
+    if (hatZerleger) for (let i = 0; i < n; i++) zOrd[i] = istZerleger[i] && !aus[i] && i !== manuell && zwSlot[i] < 0 ? nZerAuto++ : -1;
+    const gSperr = gModus === 'sperrfeuer', zSperr = nZerAuto > 0 && raumModus, raeume = gSperr || zSperr;
     leseStreu(befehl?.streu); deckelDunkel = waffeWert(befehl?.waffe, 'deckelQuer'); nahDt = dt;
     prio = prioVon(befehl?.prioritaet);
     // R38: Raumfeuer nur mit einem aktiven Ziel in Reichweite + Rand (Abstand zur Schiffsmitte M)
@@ -1089,9 +1357,13 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     killzone(dt, ziele, turmZustand);
     const leucht = lage.nahbereich;
 
-    if (modus === 'sperrfeuer') {
-      if (folgen) { warFest = false; folgeSchirme(dt, ziele, v0Std); } else festerSchirm(dt, R, befehl?.sektor);
+    // R40: Räume, sobald Gatlings ODER Zerleger Sperrfeuer schießen. Raumzahl nach den Gatlings (wie R39); stehen sie
+    // auf Zielfeuer, nach den Zerlegern. Ohne gatlingModus/Zerleger: raeume = gSperr = (modus === 'sperrfeuer').
+    if (raeume) {
+      if (folgen) { warFest = false; folgeSchirme(dt, ziele, v0Std, gSperr, gSperr ? nTeil : nZerAuto); } else festerSchirm(dt, R, befehl?.sektor, gSperr);
       for (let g = 0; g < lage.schirme.length; g++) musterTakt(lage.schirme[g], dt, folgen);
+    }
+    if (gSperr) {
       for (let g = 0; g < lage.schirme.length; g++) {
         const s = lage.schirme[g], T = s.tuerme;
         for (let k = 0; k < T.length; k++) {
@@ -1122,7 +1394,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
         }
       }
     } else {
-      lage.schirme.length = 0;
+      if (!raeume) lage.schirme.length = 0; // R40: Räume der Zerleger bleiben sichtbar
       for (let i = 0; i < n; i++) if (kastenVor[i] !== -2) kastenVor[i] = -1;
       for (let i = 0; i < n; i++) {
         if (nahTurm[i] >= 0 || !teil[i]) { zielSlot[i] = -1; continue; } // Killzone hat Vorrang; R23: schwer/manuell eigene Wege
@@ -1189,10 +1461,22 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
       }
     }
     // R23: Handsteuerung und Hauptbatterie (beide Betriebsarten; Räume dieses Takts stehen in lage.schirme)
+    // R40: Zerleger (eigener Weg) und abgeschaltete Typen. Zerleger je Ziel neu zählen (Ziel weg/neu belegt → frei).
+    if (hatZerleger) {
+      zZaehl.fill(0);
+      for (let i = 0; i < n; i++) {
+        if (!istZerleger[i]) continue;
+        const s = zSlot[i];
+        if (s >= 0 && (zOrd[i] < 0 || s >= ziele.length || !ziele[s].aktiv || ziele[s].id !== zId[i])) { zSlot[i] = -1; zId[i] = -1; }
+        else if (s >= 0 && s < MAXZ) zZaehl[s]++;
+      }
+    }
     if (nTeil < n) for (let i = 0; i < n; i++) {
       if (teil[i]) continue;
-      if (i === manuell) manuellBefehl(i);
+      if (aus[i]) { const b = befehle[i]; manuellBefehl(i); b.leuchtspur = false; } // R40: Typ abgeschaltet → schweigt
+      else if (i === manuell) manuellBefehl(i);
       else if (zwSlot[i] >= 0) zugewiesenSchritt(i, ziele[zwSlot[i]], turmZustand, frei, leucht, haupt);
+      else if (istZerleger[i]) zerlegerSchritt(i, ziele, turmZustand, frei, leucht, vorgabeNeu, S, R, folgen);
       else schwerSchritt(i, ziele, turmZustand, frei, leucht, haupt, vorgabeNeu, S, R, modus === 'sperrfeuer' && folgen);
     }
     // Zenit-Bremse frei, sobald ein Rohr kein Ziel mehr hat (Sperr/Ruhe) → nächstes Ziel beginnt frisch
@@ -1202,5 +1486,5 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   }
 
   zuruecksetzen();
-  return { befehle, lage, schritt, zuruecksetzen, statistik, get raumFeuer() { return raumFeuer; } };
+  return { befehle, lage, schritt, zuruecksetzen, statistik, zerleger, get raumFeuer() { return raumFeuer; } };
 }

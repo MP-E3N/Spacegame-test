@@ -21,13 +21,13 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { erstelleZieldrohnen, DROHNEN } from '../src/sim/ki/zieldrohnen.js';
-import { erstelleTurmKi, abfangen, TURMKI, querDeckel, STREU_REGLER, streuWert, waffeWert, grenzenOk } from '../src/sim/ki/turmziel.js';
+import { erstelleTurmKi, abfangen, abfangenZerleger, TURMKI, querDeckel, STREU_REGLER, streuWert, waffeWert, grenzenOk } from '../src/sim/ki/turmziel.js';
 import { erstelleAngreifer, ANGREIFER, GEGNER_TYP } from '../src/sim/ki/angreifer.js';
 import { inSchiffsrahmen, zuWelt } from '../src/sim/ki/schiffsrahmen.js';
 import { erstelleFlakLabor } from '../src/sim/flaklabor.js';
 import { SCHIFFSDATEN, rumpfSperre, sperrSektor } from '../src/sim/schiffe/index.js';
-import { FLAK, erstelleFlak } from '../src/sim/waffen/flak.js';
-import { LAFETTEN, BATTERIE_MITTE as M, STANDARD_SEKTOR as S } from '../src/sim/waffen/lafetten.js';
+import { FLAK, erstelleFlak, WAFFEN_TYP, zerlegerFaecher } from '../src/sim/waffen/flak.js';
+import { LAFETTEN, LABOR_LAFETTEN, BATTERIE_MITTE as M, STANDARD_SEKTOR as S } from '../src/sim/waffen/lafetten.js';
 import { zufall } from '../src/sim/zufall.js';
 
 const DT = 1 / 60, V0 = 620, GRAD = Math.PI / 180;
@@ -1176,6 +1176,161 @@ function gefecht(modus, flug, sek, startwert = 1) {
       'Info ~10–20 s', `${zeiten.map(f1).join(', ') || '–'} s (Median ${f1(med)}) · Trefferquote ${f1(100 * treffer / Math.max(1, schuesse))} % (${treffer}/${schuesse}) · ${pb.size} Panzerboote`, zeiten.length > 0, false);
     const us = kiMs / (150 * 60) * 1000;
     zeile('Q Rechenzeit Turm-KI Bollwerk alle 17 Lafetten (14 Gatlings + 3 schwere), bis 10 Angreifer', '< 1000 µs', `${f1(us)} µs`, us < 1000);
+  }
+}
+
+// ---------- R) R40: Zerleger-Turm, eigener Gatling-Modus, Labor-Typschalter (Protokoll R40, E-R40-3/4) ----------
+// Ersatz-Turmzustand (Mündung = Drehpunkt, v0 je Typ, sofort ausgerichtet), Drohnen unverwundbar (keine Ereignisse) —
+// WARUM: die Zerlegung selbst baut der Waffentechniker parallel; gemessen wird, WOHIN die KI die Granaten legt.
+{
+  const Z = zerlegerFaecher(WAFFEN_TYP.zerleger.v0);
+  const zust = (laf) => laf.map((l) => ({ muendung: { x: l.x, y: l.y + (l.oben === false ? -1 : 1) * l.zapfen.y, z: l.z },
+    v0: l.typ === 'zerleger' ? WAFFEN_TYP.zerleger.v0 : l.typ === 'schwer' ? WAFFEN_TYP.schwer.flak.v0 : FLAK.v0, reichweite: 2500, gesperrt: false }));
+  const hashB = (h, B, von = 0, bis = B.length) => {
+    const f = new Float64Array(1), u = new Uint32Array(f.buffer);
+    for (let i = von; i < bis; i++) { const q = B[i]; for (const v of [q.zielId ?? -7, q.punkt.x, q.punkt.y, q.punkt.z, q.feuer ? 1 : 0, q.toleranz, q.zuender, q.leuchtspur ? 1 : 0, q.streuKugel, q.streuTiefe, q.munition === 'panzer' ? 1 : 0]) { f[0] = v; h = Math.imul(h ^ u[0], 16777619); h = Math.imul(h ^ u[1], 16777619); } }
+    return h >>> 0;
+  };
+  /** Lauf über takte; befehl(k) → Befehl; beob(k, B, ki, d) je Takt. Liefert Hash der Befehle [von, bis). */
+  const rLauf = (laf, befehl, takte, beob = null, von = 0, bis = laf.length, seed = 101) => {
+    const d = erstelleZieldrohnen({ startwert: seed }), ki = erstelleTurmKi({ startwert: 202, lafetten: laf }), t = zust(laf);
+    let h = 0x811c9dc5;
+    for (let k = 0; k < takte; k++) {
+      d.schritt(DT, null); for (const z of d.ziele) z.hp = 1e9;
+      const B = ki.schritt(DT, befehl(k), d.ziele, t);
+      h = hashB(h, B, von, Math.min(bis, B.length)); beob?.(k, B, ki, d);
+    }
+    return { h, ki };
+  };
+  // 1) Abfang-Gleichung: die Fächermitte (Zerlegepunkt + vorlauf längs) trifft einen Geradeausflieger exakt
+  {
+    let maxF = 0, n = 0, unl = 0;
+    for (let k = 0; k < 300; k++) {
+      const m = { x: 0, y: 4, z: 0 }, pos = { x: -900 + 6 * k, y: 200 + 4 * k, z: 1600 - 3 * k }, vel = { x: 150 * Math.sin(k), y: 40 * Math.cos(0.7 * k), z: -160 + 0.4 * k }, a = {};
+      if (!abfangenZerleger(m, pos, vel, 950, Z.zeit, Z.vorlauf, a)) { unl++; continue; }
+      n++;
+      const T = a.t + Z.zeit, d = L(a.x - m.x, a.y - m.y, a.z - m.z);
+      const fx = a.x + (a.x - m.x) / d * Z.vorlauf, fy = a.y + (a.y - m.y) / d * Z.vorlauf, fz = a.z + (a.z - m.z) / d * Z.vorlauf;
+      maxF = Math.max(maxF, L(fx - (pos.x + vel.x * T), fy - (pos.y + vel.y * T), fz - (pos.z + vel.z * T)), Math.abs(d - 950 * a.t), L(fx - a.fx, fy - a.fy, fz - a.fz));
+    }
+    const flieht = !abfangenZerleger({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 2000 }, { x: 0, y: 0, z: 1200 }, 950, Z.zeit, Z.vorlauf, {});
+    zeile('R abfangenZerleger: Fächermitte ↔ Ziel (Geradeausflieger) / unlösbar → false', '< 1e-6 m / ja', `${maxF.toExponential(1)} m (${n} Fälle) / ${flieht ? 'ja' : 'nein'}`, n > 250 && maxF < 1e-6 && flieht);
+  }
+  // 2) Bitgleich: ohne neue Felder = mit gatlingModus = modus und typen alle an (Prüfstand, echte Flak)
+  {
+    const plan = (k) => (k < 1800 ? { modus: 'sperrfeuer', feuerFrei: true, schirmAbstand: 800 } : k < 3000 ? { modus: 'zielfeuer', feuerFrei: true, schirmAbstand: 800 } : { modus: 'sperrfeuer', folgen: false, feuerFrei: true, schirmAbstand: 900 });
+    const h = (mix) => { const lab = erstelleFlakLabor(); for (let k = 0; k < 3600; k++) lab.schritt(DT, mix(plan(k))); return lab.pruefsumme().toFixed(6); };
+    const a = h((b) => b), b = h((b) => ({ ...b, gatlingModus: b.modus })), c = h((b) => ({ ...b, typen: { zwilling: true, gatling: true, schwer: true, zerleger: true } }));
+    zeile('R Labor bitgleich: ohne Felder = gatlingModus = modus = typen alle an (3600 Takte)', 'gleich', a === b && a === c ? 'gleich' : `${a} / ${b} / ${c}`, a === b && a === c);
+  }
+  // 3) gatlingModus auf dem Prüfstand (nur Zwillinge) = der entsprechende modus (KI-Weg identisch, alle Befehle)
+  {
+    const ok = [['zielfeuer', 'sperrfeuer'], ['sperrfeuer', 'zielfeuer']].map(([g, m]) =>
+      rLauf(LAFETTEN, () => ({ modus: m, gatlingModus: g, feuerFrei: true, schirmAbstand: 800 }), 3600).h === rLauf(LAFETTEN, () => ({ modus: g, feuerFrei: true, schirmAbstand: 800 }), 3600).h);
+    zeile('R gatlingModus Ziel/Sperr bei modus Sperr/Ziel = modus Ziel/Sperr (nur Zwillinge, 3600 Takte)', 'gleich / gleich', ok.map((x) => (x ? 'gleich' : 'anders')).join(' / '), ok[0] && ok[1]);
+  }
+  // 4) Zerleger hinten angehängt ändern die Zwillinge nicht; Zerleger vorn: Räume gleich (Bezugs-v0 = erster typ 'flak')
+  {
+    const zl = LABOR_LAFETTEN.filter((l) => l.art === 'zerleger');
+    const hinten = [...LAFETTEN, ...zl], vorn = [zl[0], ...LAFETTEN];
+    const plan = (k) => ({ modus: k < 2400 ? 'sperrfeuer' : 'zielfeuer', feuerFrei: true, schirmAbstand: 800 });
+    const a = rLauf(LAFETTEN, plan, 3600, null, 0, 6).h, b = rLauf(hinten, plan, 3600, null, 0, 6).h;
+    const lagen = (laf) => { let h = 0x811c9dc5; const f = new Float64Array(1), u = new Uint32Array(f.buffer); rLauf(laf, () => ({ modus: 'sperrfeuer', feuerFrei: true }), 2400, (k, B, ki) => { for (const s of ki.lage.schirme) for (const q of s.lagen) for (const v of [q.x, q.y, q.z]) { f[0] = v; h = Math.imul(h ^ u[0], 16777619); h = Math.imul(h ^ u[1], 16777619); } }); return h >>> 0; };
+    const la = lagen(LAFETTEN), lv = lagen(vorn);
+    zeile('R Zerleger hinten: Zwillings-Befehle bitgleich · Zerleger vorn: Raumlagen gleich (ersteFlak)', 'gleich / gleich', `${a === b ? 'gleich' : 'anders'} / ${la === lv ? 'gleich' : 'anders'}`, a === b && la === lv);
+  }
+  // 5) Labor-Batterie: Zielfeuer der Zerleger allein, Sperrfeuer, Gatling-Modus, Typschalter
+  const zer = LABOR_LAFETTEN.map((l, i) => (l.typ === 'zerleger' ? i : -1)).filter((i) => i >= 0);
+  const flakI = LABOR_LAFETTEN.map((l, i) => (l.typ === 'flak' ? i : -1)).filter((i) => i >= 0);
+  const schwerI = LABOR_LAFETTEN.findIndex((l) => l.typ === 'schwer');
+  const nurZ = { zwilling: false, gatling: false, schwer: false };
+  /** Fächer je Schussabstand: geplante Fächermitte ↔ Ziel bzw. nächste Drohne zur Ankunftszeit (unverwundbar). */
+  const faecherLauf = (befehl, takte, seed = 101) => {
+    const offen = [], abZiel = [], abNah = [], punkte = [];
+    let doppelt = 0, ausFeuer = 0, tuermeFalsch = 0, gZiel = 0, gTakte = 0, nan = 0, still = 0;
+    const r = rLauf(LABOR_LAFETTEN, () => befehl, takte, (k, B, ki, d) => {
+      const typen = befehl.typen ?? {}, aktiv = d.ziele.some((z) => z.aktiv), ids = new Set();
+      for (let i = 0; i < B.length; i++) {
+        const b = B[i];
+        if (!Number.isFinite(b.punkt.x + b.punkt.y + b.punkt.z + b.zuender + b.toleranz)) nan++;
+        if (typen[LABOR_LAFETTEN[i].art] === false && (b.feuer || b.zielId !== null)) ausFeuer++;
+      }
+      for (const s of ki.lage.schirme) for (const i of s.tuerme) if (LABOR_LAFETTEN[i].typ !== 'flak' || typen[LABOR_LAFETTEN[i].art] === false) tuermeFalsch++;
+      if (aktiv) for (const i of flakI) if (typen[LABOR_LAFETTEN[i].art] !== false) { gTakte++; if (B[i].zielId !== null) gZiel++; }
+      for (const i of zer) {
+        if (B[i].zielId !== null) { if (ids.has(B[i].zielId)) doppelt++; ids.add(B[i].zielId); }
+        if (!B[i].feuer || (k + i) % WAFFEN_TYP.zerleger.schussAbstand) continue;
+        const f = ki.zerleger.mitte;
+        offen.push([k + Math.round((B[i].zuender + Z.zeit) / DT), B[i].zielId, f[3 * i], f[3 * i + 1], f[3 * i + 2]]);
+        punkte.push([k, f[3 * i], f[3 * i + 1], f[3 * i + 2]]);
+      }
+      for (let q = offen.length - 1; q >= 0; q--) {
+        const [an, zid, fx, fy, fz] = offen[q];
+        if (an !== k) continue;
+        let nah = Infinity;
+        for (const z of d.ziele) if (z.aktiv) nah = Math.min(nah, L(z.pos.x - fx, z.pos.y - fy, z.pos.z - fz));
+        if (nah < Infinity) abNah.push(nah);
+        const z = zid === null ? null : d.ziele.find((x) => x.aktiv && x.id === zid);
+        if (z) abZiel.push(L(z.pos.x - fx, z.pos.y - fy, z.pos.z - fz));
+        offen.splice(q, 1);
+      }
+      still = ki.statistik.zerlegerStill;
+    }, 0, LABOR_LAFETTEN.length, seed);
+    const nachbar = [];
+    for (let a = 0; a < punkte.length; a++) {
+      let best = Infinity;
+      for (let c = 0; c < punkte.length; c++) if (c !== a && Math.abs(punkte[c][0] - punkte[a][0]) <= 60) best = Math.min(best, L(punkte[c][1] - punkte[a][1], punkte[c][2] - punkte[a][2], punkte[c][3] - punkte[a][3]));
+      if (best < Infinity) nachbar.push(best);
+    }
+    const med = (x) => (x.length ? [...x].sort((p, q) => p - q)[x.length >> 1] : NaN), p90 = (x) => (x.length ? [...x].sort((p, q) => p - q)[Math.floor(x.length * 0.9)] : NaN);
+    return { faecher: punkte.length, zielMed: med(abZiel), zielP90: p90(abZiel), nahMed: med(abNah), nachbarMed: med(nachbar), doppelt, ausFeuer, tuermeFalsch, gAnteil: gTakte ? gZiel / gTakte : NaN, nan, still, ki: r.ki };
+  };
+  const T2 = 60 * 120;
+  const zf = faecherLauf({ modus: 'zielfeuer', feuerFrei: true, typen: nurZ }, T2), zf2 = faecherLauf({ modus: 'zielfeuer', feuerFrei: true, typen: nurZ }, T2, 77);
+  zeile('R Zerleger Zielfeuer: Fächermitte ↔ Ziel bei Ankunft (Median / 90 %, 2 Startwerte)', `≤ ${f1(Z.radius)} m (Fächerradius)`,
+    `${f1(zf.zielMed)} / ${f1(zf.zielP90)} m · ${f1(zf2.zielMed)} / ${f1(zf2.zielP90)} m (${zf.faecher} + ${zf2.faecher} Fächer)`, zf.zielMed <= Z.radius && zf2.zielMed <= Z.radius && zf.faecher > 300);
+  zeile('R Zerleger Zielfeuer: höchstens 1 Zerleger je Ziel (Takte mit Doppelbelegung)', '0', String(zf.doppelt + zf2.doppelt), zf.doppelt + zf2.doppelt === 0);
+  const sf = faecherLauf({ modus: 'sperrfeuer', feuerFrei: true, typen: nurZ }, T2);
+  zeile('R Zerleger Sperrfeuer: Abstand Nachbar-Fächer (±1 s, Median) ≈ Fächerdurchmesser', `${f1(1.4 * Z.radius)}–${f1(3 * Z.radius)} m`,
+    `${f1(sf.nachbarMed)} m (${sf.faecher} Fächer, ↔ nächste Drohne ${f1(sf.nahMed)} m)`, sf.nachbarMed >= 1.4 * Z.radius && sf.nachbarMed <= 3 * Z.radius && sf.faecher > 300);
+  const gm = faecherLauf({ modus: 'sperrfeuer', gatlingModus: 'zielfeuer', feuerFrei: true }, T2);
+  zeile('R gatlingModus Zielfeuer bei Sperrfeuer: Gatlings/Zwillinge mit Ziel · Zerleger im Raum · Räume nur mit Zerlegern', '≥ 90 % · Räume · 0 fremde',
+    `${f1(100 * gm.gAnteil)} % · ${gm.ki.lage.schirme.length} Räume, ${gm.faecher} Fächer · ${gm.tuermeFalsch}`, gm.gAnteil >= 0.9 && gm.faecher > 300 && gm.tuermeFalsch === 0);
+  // Hauptbatterie folgt befehl.modus: bei modus Zielfeuer + Gatling-Sperr kein Raumfeuer (Feuer nur mit Ziel)
+  let schwerRaum = 0;
+  rLauf(LABOR_LAFETTEN, () => ({ modus: 'zielfeuer', gatlingModus: 'sperrfeuer', feuerFrei: true }), 3600, (k, B) => { if (B[schwerI].feuer && B[schwerI].zielId === null) schwerRaum++; });
+  zeile('R modus Zielfeuer + Gatling-Sperr: Hauptbatterie ohne Raumfeuer (Takte)', '0', String(schwerRaum), schwerRaum === 0);
+  const aus = faecherLauf({ modus: 'sperrfeuer', feuerFrei: true, typen: { zwilling: false, schwer: false } }, 3600);
+  zeile('R Typschalter: abgeschaltete Türme ohne Feuer/Ziel · nicht in Räumen · kein NaN', '0 · 0 · 0', `${aus.ausFeuer + sf.ausFeuer + zf.ausFeuer} · ${aus.tuermeFalsch + sf.tuermeFalsch} · ${aus.nan + sf.nan + zf.nan + gm.nan}`,
+    aus.ausFeuer + sf.ausFeuer + zf.ausFeuer === 0 && aus.tuermeFalsch + sf.tuermeFalsch === 0 && aus.nan + sf.nan + zf.nan + gm.nan === 0);
+  // Keine Lücke: 2 Gatlings allein im Sperrfeuer → beide in Räumen und feuern
+  {
+    let inRaum = 0, takte = 0;
+    rLauf(LABOR_LAFETTEN, () => ({ modus: 'sperrfeuer', feuerFrei: true, typen: { zwilling: false, schwer: false, zerleger: false } }), 3600, (k, B, ki, d) => {
+      if (k < 600 || !d.ziele.some((z) => z.aktiv)) return;
+      takte++; let n = 0; for (const s of ki.lage.schirme) n += s.tuerme.length; if (n === 2) inRaum++;
+    });
+    zeile('R Typschalter: nur 2 Gatlings an → beide in den Räumen (Anteil Takte)', '100 %', `${f1(100 * inRaum / Math.max(1, takte))} %`, takte > 0 && inRaum === takte);
+  }
+  // 6) Zu nah: Ziel 250 m vor dem Zerleger → schweigt; Zuweisung → Zerlegepunkt auf genau dieses Ziel
+  {
+    const laf = LABOR_LAFETTEN, ki = erstelleTurmKi({ startwert: 202, lafetten: laf }), t = zust(laf), i = zer[0], m = t[i].muendung;
+    const ziel = (id, x, y, z) => ({ id, aktiv: true, pos: { x, y, z }, vel: { x: 0, y: 0, z: -120 }, r: 6, angriff: false });
+    let B = ki.schritt(DT, { modus: 'zielfeuer', feuerFrei: true, typen: nurZ }, [ziel(1, m.x, m.y + 120, m.z + 220)], t);
+    const nahStill = !B[i].feuer;
+    const z2 = ziel(2, m.x + 300, m.y + 500, m.z + 1200);
+    B = ki.schritt(DT, { modus: 'sperrfeuer', feuerFrei: true, typen: nurZ, zuweisung: laf.map((l, k) => (k === i ? 2 : -1)) }, [ziel(1, m.x, m.y + 120, m.z + 220), z2], t);
+    const a = {}; abfangenZerleger(m, z2.pos, z2.vel, t[i].v0, Z.zeit, Z.vorlauf, a);
+    const zwOk = B[i].zielId === 2 && B[i].feuer && L(B[i].punkt.x - a.x, B[i].punkt.y - a.y, B[i].punkt.z - a.z) < 1e-9 && Math.abs(B[i].zuender - a.t) < 1e-12;
+    zeile('R Zerleger: Ziel 250 m → schweigt · Zuweisung → Zerlegepunkt + Zünder exakt', 'ja · ja', `${nahStill ? 'ja' : 'nein'} · ${zwOk ? 'ja' : 'nein'}`, nahStill && zwOk);
+  }
+  // 7) Rechenzeit Labor-Batterie (11 Türme) im ungünstigsten Mix
+  {
+    const d = erstelleZieldrohnen({ startwert: 101 }), ki = erstelleTurmKi({ startwert: 202, lafetten: LABOR_LAFETTEN }), t = zust(LABOR_LAFETTEN);
+    let us = 0;
+    for (let k = 0; k < 3600; k++) { d.schritt(DT, null); const t0 = performance.now(); ki.schritt(DT, { modus: k % 1200 < 600 ? 'sperrfeuer' : 'zielfeuer', gatlingModus: k % 900 < 450 ? 'zielfeuer' : undefined, feuerFrei: true }, d.ziele, t); us += performance.now() - t0; }
+    us = us * 1000 / 3600;
+    zeile('R Rechenzeit Turm-KI Labor-Batterie (6 Zwillinge, 2 Gatlings, 1 schwer, 2 Zerleger)', '< 200 µs', `${f1(us)} µs`, us < 200);
   }
 }
 
