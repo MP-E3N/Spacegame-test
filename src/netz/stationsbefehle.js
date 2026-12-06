@@ -32,6 +32,8 @@
 //             reichweite { m } (R34, E-R34-2) — Flak-Reichweite in m, FLAK_REICHWEITE.min..max (flak.js).
 //             schrot { an: bool } (R41) — Schrot-Türme (Nahverteidigung, füllen die Blase um das Schiff) an/aus.
 //             schrotRadius { m } (R41) — Radius der Blase ab der Rumpfoberfläche, SCHROT_RADIUS.min..max (flak.js).
+//             blase { an?: bool, radius?: m, dichte? } (R42, Test-Ansicht) — Blase ohne Türme mit Flak-Explosionen füllen;
+//               radius/dichte in FLAK_BLASE.min..max (flak.js). Teilbefehl lässt die übrigen Felder stehen.
 //   technik   trupp { nr: 1..3, bereich: BEREICHE-id | null } · energie { antrieb, waffen, reparatur } (ganze Zahlen ≥ 0,
 //             Summe genau ENERGIE_SUMME — WARUM fest: Energie ist knapp, mehr für A heißt weniger für B)
 //   kapitaen  alarm { stufe: 'gruen'|'gelb'|'rot' } · ansage { text (1..ANSAGE_MAX Zeichen, ohne Steuerzeichen) }
@@ -48,7 +50,7 @@
 //        weiterverwenden, und ein Netz-Befehl trägt keine fremden Felder in die Simulation.
 
 // R34: eine Quelle für die Reichweiten-Grenzen (flak.js importiert nichts aus src/netz — kein Kreis)
-import { FLAK_REICHWEITE, SCHROT_RADIUS } from '../sim/waffen/flak.js';
+import { FLAK_REICHWEITE, SCHROT_RADIUS, FLAK_BLASE } from '../sim/waffen/flak.js';
 
 export const STATIONEN = {
   navigator: 'Navigator',
@@ -160,6 +162,12 @@ export const BEFEHLE = {
     reichweite: { m: (m) => zahl(m) && m >= FLAK_REICHWEITE.min && m <= FLAK_REICHWEITE.max },
     schrot: { an: (a) => typeof a === 'boolean' }, // R41: Schrot-Nahverteidigung an/aus
     schrotRadius: { m: (m) => zahl(m) && m >= SCHROT_RADIUS.min && m <= SCHROT_RADIUS.max }, // R41: Blase ab Rumpf
+    // R42 (Nutzer: „Blase komplett mit Flak-Explosionen füllen (Test-Ansicht)“): alle Felder optional (Regler senden einzeln)
+    blase: {
+      an: Object.assign((a) => typeof a === 'boolean', { optional: true }),
+      radius: Object.assign((m) => zahl(m) && m >= FLAK_BLASE.radius.min && m <= FLAK_BLASE.radius.max, { optional: true }),
+      dichte: Object.assign((d) => zahl(d) && d >= FLAK_BLASE.dichte.min && d <= FLAK_BLASE.dichte.max, { optional: true }),
+    },
   },
   technik: {
     trupp: { nr: (n) => ganz(n) && n >= 1 && n <= TRUPPS, bereich: (b) => b === null || BEREICH_IDS.has(b) },

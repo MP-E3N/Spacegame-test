@@ -129,3 +129,5 @@ body.in-bruecke #abwehr-feld { right: 150px; top: 196px; bottom: auto; }
 #abwehr-feld .a-feuer { color: #ff9a6a; border-color: #6a3a2a; }
 #abwehr-feld button:hover { color: #ffc870; border-color: #8a6a34; }
 #abwehr-feld .a-stat { margin-top: 6px; color: #8a9a90; }
+#abwehr-feld .a-bstat { min-height: 1em; margin-top: 2px; color: #8a9a90; } /* R42: Explosions-Blase */
+#abwehr-feld .a-umriss { flex: 0 0 auto; }

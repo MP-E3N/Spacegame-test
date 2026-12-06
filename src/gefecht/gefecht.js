@@ -16,7 +16,8 @@ import { erstelleRaketenGrafik } from '../grafik/waffen/raketengrafik.js';
 import { erstelleDrohnenGrafik } from '../labor/drohnen.js';
 import { lokaleGeschwindigkeit } from '../sim/schiff.js';
 import { erstelleGefecht } from '../sim/gefecht.js';
-import { FLAK_REICHWEITE } from '../sim/waffen/flak.js';
+import { FLAK_REICHWEITE, FLAK_BLASE } from '../sim/waffen/flak.js';
+import { erstelleBlasenGrafik } from '../grafik/waffen/blasengrafik.js';
 import { leseEingabe } from '../eingabe.js';
 import { zeigeHud, zeigeMeldung, hilfeUmschalten, ladenFertig, zeigeSchiff } from '../hud.js';
 import { formZuSchiff } from '../sim/form/bauteile.js';
@@ -340,6 +341,13 @@ abwehrFeld.innerHTML =
   '<button type="button" class="a-gm" data-g="zielfeuer">ZIELFEUER</button><button type="button" class="a-gm" data-g="sperrfeuer">SPERRFEUER</button></div>' +
   // R41 (Nutzer: „Schrotflinte … An/Aus-Schalter“): Nahverteidigung füllt die Blase; Radius im Cheat-Menü
   '<label>SCHROT · NAHVERTEIDIGUNG</label><div class="zeile"><button type="button" class="a-schrot"></button></div>' +
+  // R42 (Nutzer: „Blase komplett mit Flak-Explosionen füllen (Test-Ansicht) … Blasengröße einstellbar, am besten mit
+  // Live-Vorschau … Dichte einstellbar“; Ort laut Nutzer: 🚀-Feld)
+  '<label>BLASE MIT FLAK FÜLLEN (TEST)</label><div class="zeile"><button type="button" class="a-blase"></button>' +
+  '<button type="button" class="a-umriss" title="Umriss der Blase dauerhaft zeigen (beim Ziehen am Regler immer)">UMRISS</button></div>' +
+  `<label>BLASENGRÖSSE AB RUMPF <b class="a-br-wert"></b></label><input type="range" class="a-br" min="${FLAK_BLASE.radius.min}" max="${FLAK_BLASE.radius.max}" step="10">` +
+  `<label>DICHTE <b class="a-bd-wert"></b></label><input type="range" class="a-bd" min="${FLAK_BLASE.dichte.min}" max="${FLAK_BLASE.dichte.max}" step="0.1">` +
+  '<div class="a-bstat"></div>' +
   '<label>TESTSALVE RAKETEN</label><div class="zeile"><select class="a-n"><option>4</option><option>8</option><option>16</option><option>24</option></select>' +
   '<select class="a-dir"><option value="zufall">zufällig</option><option value="bug">Bug</option><option value="breit">Breitseite</option><option value="heck">Heck</option><option value="unten">von unten</option></select>' +
   '<button type="button" class="a-feuer">SALVE ▸ (J)</button></div>' +
@@ -373,6 +381,55 @@ aq('.a-schrot').addEventListener('click', () => {
   zeigeMeldung(r && r.ok === false ? 'Schrot abgewiesen: ' + (r.grund ?? '?') : an ? 'Schrot-Nahverteidigung AN' : 'Schrot-Nahverteidigung AUS');
   aq('.a-schrot').blur(); schrotAnzeige();
 });
+// R42: Explosions-Blase (Test-Ansicht). Schalter wie Schrot (in der Pause wartet der Befehl → vom Wunsch aus umschalten).
+// Regler senden beim Ziehen gedrosselt (≤ alle 80 ms, wie R38/R41) — der Umriss folgt dem Regler SOFORT (auch in der
+// Pause, ohne Sim-Schritt): das ist die Live-Vorschau. Sichtbar beim Ziehen + UMRISS_NACHLAUF s, oder dauerhaft (UMRISS).
+const blasenGrafik = erstelleBlasenGrafik(bild.scene, gefecht.daten.kugeln);
+const UMRISS_NACHLAUF = 2;
+let blaseSoll = null, umrissImmer = false, umrissUhr = 0, blaseZuletzt = 0, blaseZiehen = false;
+const blaseZ = () => waffen().blase ?? { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard };
+const blaseAn = () => { const ist = !!blaseZ().an; if (blaseSoll === ist) blaseSoll = null; return blaseSoll ?? ist; };
+const fmtDichte = (d) => (+d).toFixed(1).replace('.', ',');
+function blaseSenden(teil, endgueltig) {
+  const jetzt = performance.now();
+  if (!endgueltig && jetzt - blaseZuletzt < 80) return;
+  blaseZuletzt = jetzt;
+  const r = zentrale.befehl({ station: 'waffen', art: 'blase', ...teil });
+  if (r && r.ok === false) zeigeMeldung('Blase abgewiesen: ' + (r.grund ?? '?'));
+}
+aq('.a-blase').addEventListener('click', () => {
+  const an = !blaseAn();
+  const r = zentrale.befehl({ station: 'waffen', art: 'blase', an });
+  blaseSoll = r && r.ok === false ? null : an;
+  zeigeMeldung(r && r.ok === false ? 'Blase abgewiesen: ' + (r.grund ?? '?') : an ? 'Blase füllt sich mit Flak-Explosionen (Test)' : 'Explosions-Blase AUS');
+  aq('.a-blase').blur(); blaseAnzeige();
+});
+aq('.a-umriss').addEventListener('click', () => { umrissImmer = !umrissImmer; aq('.a-umriss').classList.toggle('an', umrissImmer); aq('.a-umriss').blur(); });
+for (const [sel, feld] of [['.a-br', 'radius'], ['.a-bd', 'dichte']]) {
+  const r = aq(sel);
+  r.addEventListener('input', () => { blaseZiehen = true; umrissUhr = UMRISS_NACHLAUF; blaseSenden({ [feld]: +r.value }, false); blaseAnzeige(); });
+  r.addEventListener('change', () => { blaseSenden({ [feld]: +r.value }, true); blaseZiehen = false; r.blur(); });
+  r.addEventListener('keydown', (e) => e.stopPropagation());
+}
+function blaseAnzeige() {
+  const z = blaseZ(), an = blaseAn(), br = aq('.a-br'), bd = aq('.a-bd');
+  // WARUM nicht beim Ziehen zurücksetzen: der Befehl kommt erst im nächsten Sim-Schritt an (bzw. nach der Pause)
+  if (!blaseZiehen) { if (+br.value !== z.radius) br.value = z.radius; if (Math.abs(+bd.value - z.dichte) > 1e-9) bd.value = z.dichte; }
+  const t = an ? 'AN — EXPLOSIONEN IN DER BLASE' : 'AUS';
+  if (aq('.a-blase').textContent !== t) aq('.a-blase').textContent = t;
+  aq('.a-blase').classList.toggle('an', an);
+  aq('.a-br-wert').textContent = br.value + ' m';
+  aq('.a-bd-wert').textContent = fmtDichte(bd.value) + ' je s · Mio m³';
+  const fb = flak.blase;
+  const s = an && fb ? '≈ ' + Math.round(fb.proSekunde ?? 0) + ' Explosionen/s' + (fb.gedeckelt ? ' · gedeckelt ' + fb.gedeckelt : '') : '';
+  if (aq('.a-bstat').textContent !== s) aq('.a-bstat').textContent = s;
+}
+/** Je Bild: Umriss an die Schiffslage, Radius = Reglerwert (Live-Vorschau). */
+function blaseDarstellen(dt) {
+  umrissUhr = Math.max(0, umrissUhr - dt);
+  blasenGrafik.setze(+aq('.a-br').value, umrissImmer || blaseZiehen || umrissUhr > 0);
+  blasenGrafik.aktualisiere(lagePos, lageRot);
+}
 const vorn = new THREE.Vector3();
 function testSalve() {
   const n = +aq('.a-n').value, dir = aq('.a-dir').value;
@@ -418,6 +475,7 @@ function abwehrHud(dt) {
   const gmz = waffen().gatlingModus ?? 'mit'; // R40
   for (const k of abwehrFeld.querySelectorAll('.a-gm')) k.classList.toggle('an', k.dataset.g === gmz);
   schrotAnzeige(); // R41
+  blaseAnzeige(); // R42
   const st = gefecht.raketen.statistik;
   const t = 'Raketen ' + st.gestartet + ' · abgeschossen ' + st.abgefangen + ' · Rumpf ' + st.durch;
   if (aq('.a-stat').textContent !== t) aq('.a-stat').textContent = t;
@@ -465,6 +523,7 @@ function darstellen(dt, alpha) {
   bild.folgeSchatten(lagePos);
   // WARUM nach modell.darstellen: die Turm-Modelle hängen am Schiff — erst die Schiffslage, dann die Rohre
   grafik.aktualisiere(flak, alpha, dt, zeit, gefecht.ki.lage);
+  blaseDarstellen(dt); // R42: Umriss der Explosions-Blase (Live-Vorschau)
   raketenGrafik.aktualisiere(dt, alpha, sim.z.vel);
   feindGrafik.aktualisiere(angreifer.ziele, alpha, zeit, bild.camera);
   feindFeuer.aktualisiere(angreifer.geschosse, alpha, sim.z.vel);
@@ -500,7 +559,7 @@ function frame(jetzt) {
     zeigeMeldung(rt?.anzahl ? 'Route angehalten — Ruder von Hand (Navigator-Posten: ROUTE FOLGEN)' : 'Navigator aus — Ruder und Fahrt von Hand');
   }
   if (!drinnen) {
-    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); gatlingSoll = null; gelesen = 0; raketenGelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
+    if (e.neustart || konsoleNeustart) { konsoleNeustart = false; gefecht.zuruecksetzen(); gatlingSoll = null; blaseSoll = null; gelesen = 0; raketenGelesen = 0; wrackGemeldet = false; zeigeMeldung('Neustart — Angreifer im Anflug'); }
     if (e.hilfe) hilfeUmschalten();
     if (e.kamera) zeigeMeldung('Kamera: ' + KAMERA_NAMEN[kamera.naechsterModus()]);
     if ((e.maus.dx || e.maus.dy) && kamera.modus() !== 'frei') { kamera.setzeModus('frei'); zeigeMeldung('Kamera: ' + KAMERA_NAMEN.frei + ' (C = zurück)'); }

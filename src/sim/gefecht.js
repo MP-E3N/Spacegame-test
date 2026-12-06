@@ -65,6 +65,9 @@
 //   feuer = false. Standard je Schiff (gefecht.schrot.standard): Länge > 450 m → 350 m, sonst SCHROT_RADIUS.standard —
 //   WARUM: KI-Messung R41, an großen Schiffen halten die Angreifer mehr Abstand (Hochburg 250 m → nur 40 % der Anläufe).
 //   Ohne Schrot-Türme und ohne Befehl bitgleich zu R40.
+// R42 (Nutzer: „Blase komplett mit Flak-Explosionen füllen (Test-Ansicht) … ohne zusätzliche Türme“): vor flak.schritt
+//   flak.setzeBlase(flakBefehl.blase ?? Zentrale waffen.blase) — { an, radius, dichte }, Grenzen FLAK_BLASE (flak.js).
+//   Die Explosionen entstehen in flak.schritt und treffen zieleAlle (Jäger + Raketen). AUS = bitgleich zu R41.
 import { erstelleSimWelt } from './welt.js';
 import { SCHIFFSDATEN, rumpfSperre, registriereSchiff } from './schiffe/index.js';
 import { erstelleFlak, FLAK, reichweiteWert, SCHROT_RADIUS, schrotRadiusWert } from './waffen/flak.js';
@@ -370,6 +373,9 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     if (handT >= 0 && fb.manuell === handT) handBefehl(befehle[handT], flak.tuerme[handT], H, flak.rahmen, !!fb.feuerFrei, fb.hauptMunition);
     for (const i of schrotTuerme) { befehle[i].schrotRadius = fb.schrotRadius; if (fb.schrot === false) befehle[i].feuer = false; } // R41
     for (const i of wz.tuermeAus) befehle[i].feuer = false; // beschädigt / ohne Energie / ohne Besatzung
+    // R42: Explosions-Blase (Test-Ansicht) — Seiten-/Testbefehl flakBefehl.blase vor der Zentrale; unabhängig von Feuer
+    // halt, Turmschäden und Wrack (WARUM: reine Test-Ansicht, der Nutzer will den gefüllten Raum sehen)
+    flak.setzeBlase(flakBefehl.blase ?? wa.blase);
     flak.schritt(dt, befehle, zieleAlle);
     zaehler.schuesse += flak.ereignisse.schuesse.length;
     // 6) R38: Flak-Schaden an Raketen sofort (Jäger verbuchen ihn im nächsten Schritt, angreifer.schritt)
