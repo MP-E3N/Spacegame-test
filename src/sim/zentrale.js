@@ -21,7 +21,8 @@
 //   zustand = { takt, alarm, energie {antrieb, waffen, reparatur}, waffen {frei, modus, munition, zielVorgabe, zuweisung,
 //              zugewiesen, hand (R34) { turm (−1 = keiner), rx, ry, rz (Welt-Einheitsvektor; 0,0,0 = noch nicht gerichtet),
 //              feuer, zuender (m), still (Schritte seit dem letzten richten, gedeckelt) }, reichweite (R34, m),
-//              gatling (R37: 'flak' | 'normal' — Gatling-Munition, eigenes Feld neben munition der Hauptbatterie)},
+//              gatling (R37: 'flak' | 'normal' — Gatling-Munition, eigenes Feld neben munition der Hauptbatterie),
+//              gatlingModus (R40: 'mit' | 'zielfeuer' | 'sperrfeuer')},
 //              navigator {kursAktiv, peilung, hoehe, rolle (R29), fahrtAktiv, stufe}, bereiche [{ id, name, punkte, max, zustand 0..1,
 //              rumpfSchaden, treffer }], trupps [{ nr, bereich, weg, arbeit ('frei'|'unterwegs'|'repariert'|'bereit') }],
 //              route (R24, src/sim/route.js: { anzahl, punkte, ziel, folgt, phase, restWeg, restZeit, drossel, … }),
@@ -141,7 +142,10 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       // R37: Gatling-Munition. WARUM nicht in munition: MUN_CODE (Prüfsumme) und die Hauptbatterie kennen kein 'normal'
       gatling: 'flak',
       // R38: Zielpriorität der Türme ('auto' | 'jaeger' | 'rakete', Nutzer: „Prioritäten setzen können, Jäger, Rakete“)
-      prioritaet: 'auto' },
+      prioritaet: 'auto',
+      // R40 (E-R40-6, Nutzer: „die Gatlinguns auf Zielfeuer umstellen“): 'mit' = Gatlings folgen modus,
+      // 'zielfeuer' | 'sperrfeuer' = eigener Modus nur für die Gatlings (Zerleger + Hauptbatterie folgen modus)
+      gatlingModus: 'mit' },
     navigator: { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 },
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
@@ -185,6 +189,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     handAus(); zustand.waffen.reichweite = FLAK_REICHWEITE.standard; // R34
     zustand.waffen.gatling = 'flak'; // R37
     zustand.waffen.prioritaet = 'auto'; // R38
+    zustand.waffen.gatlingModus = 'mit'; // R40
     Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 });
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
@@ -280,6 +285,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       case 'waffen.munition': W.munition = b.munition; break;
       case 'waffen.gatlingMunition': W.gatling = b.munition; break; // R37
       case 'waffen.prioritaet': W.prioritaet = b.wert; ansage('waffen', 'Priorität: ' + ({ auto: 'AUTOMATIK', jaeger: 'JÄGER', rakete: 'RAKETEN' })[b.wert]); break; // R38
+      case 'waffen.gatlingModus': W.gatlingModus = b.wert; ansage('waffen', 'Gatlings: ' + ({ mit: 'WIE BETRIEBSART', zielfeuer: 'ZIELFEUER', sperrfeuer: 'SPERRFEUER' })[b.wert]); break; // R40
       case 'waffen.zielVorgabe': W.zielVorgabe = b.zielId; break;
       case 'waffen.zuweisung': {
         for (const t of b.tuerme) W.zuweisung[t] = b.zielId ?? -1;
@@ -358,7 +364,9 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     tuerme.forEach((t, i) => batterie[t.lafette?.oben === false ? 'waffenUnten' : 'waffenOben'].push(i));
     // Besetzungs-Reihenfolge (Befund Prüfer R23, Kann 3): Hauptbatterie zuerst besetzt, Gatlings zuletzt — WARUM: sonst
     // fiele in Gelb bei einer Werft-Form mit schwerem Turm hinten in der Liste die Hauptbatterie aus
-    reihe = [...tuerme.keys()].filter((i) => tuerme[i].typ === 'schwer').concat([...tuerme.keys()].filter((i) => tuerme[i].typ !== 'schwer'));
+    // R40: Zerleger nach der Hauptbatterie, vor den Gatlings (ohne Zerleger bitgleich: gleiche Reihenfolge)
+    const art = (t) => (t.typ === 'schwer' ? 0 : t.typ === 'zerleger' ? 1 : 2);
+    reihe = [0, 1, 2].flatMap((a) => [...tuerme.keys()].filter((i) => art(tuerme[i]) === a));
   }
 
   // ---------- Autopilot ----------
@@ -539,6 +547,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     if (W.reichweite !== FLAK_REICHWEITE.standard) s += (W.reichweite - FLAK_REICHWEITE.standard) * 0.0031;
     if (W.gatling === 'normal') s += 0.71; // R37 — bei 'flak' Glied 0 (bitgleich zu R36)
     if (W.prioritaet !== 'auto') s += W.prioritaet === 'jaeger' ? 0.83 : 0.89; // R38 — bei 'auto' Glied 0
+    if (W.gatlingModus !== 'mit') s += W.gatlingModus === 'zielfeuer' ? 0.97 : 1.03; // R40 — bei 'mit' Glied 0
     s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31 + N.rolle * 37;
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });

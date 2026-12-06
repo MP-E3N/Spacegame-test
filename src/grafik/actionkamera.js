@@ -297,7 +297,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   function turmZiel(i, still = false) {
     const tu = TU[i], b = gefecht.ki?.befehle?.[i];
     if (!b || b.zielId == null || tu.gesperrt) return -1;
-    if (!still && tu.typ !== 'schwer' && !(tu.spin > 0.25)) return -1; // Gatling dreht = feuert; Batterie: Ziel genügt (feuert in Salven)
+    if (!still && tu.typ === 'flak' && !(tu.spin > 0.25)) return -1; // Gatling dreht = feuert; Batterie: Ziel genügt (feuert in Salven)
     if (!tu.ausgerichtet) return -1; // WARUM: ein noch schwenkender Turm zeigt am Ziel vorbei (Ziel nicht im Bild)
     for (let k = 0; k < ziele.length; k++) {
       if (ziele[k].id !== b.zielId || !ziele[k].aktiv) continue;
@@ -311,7 +311,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
    *  das Sperrfeuer ins Leere mit den Flak-Wolken */
   function turmSperre(i) {
     const tu = TU[i], b = gefecht.ki?.befehle?.[i];
-    if (!b || b.zielId != null || tu.gesperrt || tu.typ === 'schwer' || !(tu.spin > 0.25) || !b.punkt) return false;
+    if (!b || b.zielId != null || tu.gesperrt || tu.typ !== 'flak' || !(tu.spin > 0.25) || !b.punkt) return false;
     const d = zuWelt(r1.set(b.punkt.x, b.punkt.y, b.punkt.z), r1).distanceTo(S);
     return d > 300 && d < 4000;
   }
@@ -737,7 +737,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
         if (bestZ >= 0) zielPos(bestZ, v4); else v4.copy(E.welt);
         if (!frei(v3, v4, true) || !freiTuerme(v3, v4, best)) continue;
         if (bestZ < 0 && !kegelFrei(v3, v4)) continue;
-        E.name = 'TURM ' + (best + 1) + ' · ' + (tu.typ === 'schwer' ? 'HAUPTBATTERIE' : 'FLAK') + (l.oben === false ? ' · UNTEN' : '') + (optik ? ' · OPTIK' : '') + (bestZ < 0 ? ' · SPERRFEUER' : bestStill ? ' · FOLGT' : '');
+        E.name = 'TURM ' + (best + 1) + ' · ' + (tu.typ === 'schwer' ? 'HAUPTBATTERIE' : tu.typ === 'zerleger' ? 'ZERLEGER' : 'FLAK') + (l.oben === false ? ' · UNTEN' : '') + (optik ? ' · OPTIK' : '') + (bestZ < 0 ? ' · SPERRFEUER' : bestStill ? ' · FOLGT' : '');
         return true;
       }
     }
@@ -1257,7 +1257,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     if (E.pdc >= 0) { const l = gefecht.nahabwehr.lafetten[E.pdc]; if (l.stoesse > E.schussVor) { E.schussVor = l.stoesse; trauma = Math.min(1, trauma + 0.05); } }
     else if (E.modus === 'turm') { // Turm feuert noch auf dasselbe Ziel? Rückstoß als Stoß
       const tu = TU[E.turm], b = gefecht.ki?.befehle?.[E.turm];
-      if (tu.schuesse > E.schussVor) { E.schussVor = tu.schuesse; E.letzterSchuss = t; trauma = Math.min(1, trauma + (tu.typ === 'schwer' ? 0.5 : 0.03)); }
+      if (tu.schuesse > E.schussVor) { E.schussVor = tu.schuesse; E.letzterSchuss = t; trauma = Math.min(1, trauma + (tu.typ === 'schwer' ? 0.5 : tu.typ === 'zerleger' ? 0.15 : 0.03)); }
       if (E.id < 0) { // Sperrfeuer: Motiv wandert mit dem Sperrpunkt; Schnitt erst, wenn der Turm schweigt
         // WARUM entlang des Rohrs statt am Sperrpunkt: das Sperrmuster wandert (Schiff dreht) und lag hinter dem eigenen Rumpf,
         // obwohl das Rohr frei ins All zeigt (Befund R36 echt: Sicht frei 92 %)

@@ -335,6 +335,9 @@ abwehrFeld.innerHTML =
   '<button type="button" class="a-p" data-p="jaeger">JÄGER</button><button type="button" class="a-p" data-p="rakete">RAKETEN</button></div>' +
   // R37 (Nutzer: „einen Knopf hinzufügen, um bei den Dual-Gatlings die Flak-Geschosse auf normale zu wechseln“)
   '<label>DUAL-GATLINGS · MUNITION</label><div class="zeile"><button type="button" class="a-gat"></button></div>' +
+  // R40 (Nutzer: „die Gatlings auf Zielfeuer umstellen“, eigener Schalter): Zerleger + Hauptbatterie folgen der Betriebsart
+  '<label>DUAL-GATLINGS · FEUERART</label><div class="zeile"><button type="button" class="a-gm" data-g="mit">WIE ALLE</button>' +
+  '<button type="button" class="a-gm" data-g="zielfeuer">ZIELFEUER</button><button type="button" class="a-gm" data-g="sperrfeuer">SPERRFEUER</button></div>' +
   '<label>TESTSALVE RAKETEN</label><div class="zeile"><select class="a-n"><option>4</option><option>8</option><option>16</option><option>24</option></select>' +
   '<select class="a-dir"><option value="zufall">zufällig</option><option value="bug">Bug</option><option value="breit">Breitseite</option><option value="heck">Heck</option><option value="unten">von unten</option></select>' +
   '<button type="button" class="a-feuer">SALVE ▸ (J)</button></div>' +
@@ -346,6 +349,12 @@ function setzePrio(p) {
   zeigeMeldung(r && r.ok === false ? 'Priorität abgewiesen: ' + (r.grund ?? '?') : 'Türme: Priorität ' + PRIO_TEXT[p]);
 }
 for (const k of abwehrFeld.querySelectorAll('.a-p')) k.addEventListener('click', () => { setzePrio(k.dataset.p); k.blur(); });
+const GM_TEXT = { mit: 'wie die Betriebsart', zielfeuer: 'immer ZIELFEUER', sperrfeuer: 'immer SPERRFEUER' };
+for (const k of abwehrFeld.querySelectorAll('.a-gm')) k.addEventListener('click', () => {
+  const r = zentrale.befehl({ station: 'waffen', art: 'gatlingModus', wert: k.dataset.g });
+  zeigeMeldung(r && r.ok === false ? 'Gatling-Feuerart abgewiesen: ' + (r.grund ?? '?') : 'Dual-Gatlings: ' + GM_TEXT[k.dataset.g]);
+  k.blur();
+});
 const vorn = new THREE.Vector3();
 function testSalve() {
   const n = +aq('.a-n').value, dir = aq('.a-dir').value;
@@ -388,6 +397,8 @@ function abwehrHud(dt) {
   gatlingAnzeige();
   const p = waffen().prioritaet ?? 'auto';
   for (const k of abwehrFeld.querySelectorAll('.a-p')) k.classList.toggle('an', k.dataset.p === p);
+  const gmz = waffen().gatlingModus ?? 'mit'; // R40
+  for (const k of abwehrFeld.querySelectorAll('.a-gm')) k.classList.toggle('an', k.dataset.g === gmz);
   const st = gefecht.raketen.statistik;
   const t = 'Raketen ' + st.gestartet + ' · abgeschossen ' + st.abgefangen + ' · Rumpf ' + st.durch;
   if (aq('.a-stat').textContent !== t) aq('.a-stat').textContent = t;

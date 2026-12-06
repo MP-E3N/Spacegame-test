@@ -27,6 +27,8 @@
 //   Befehl des Hand-Turms, DANACH sperrt tuermeAus (Schaden/Besatzung) — feuerFrei/Wrack gelten auch für die Hand.
 //   R37: vor der KI flak.setzeGatlingMunition(flakBefehl.gatlingMunition ?? Zentrale waffen.gatling); bei 'normal'
 //   fbZ.modus = 'zielfeuer'. Die Seite schaltet über { station: 'waffen', art: 'gatlingMunition', munition }.
+//   R40 (E-R40-5/6): fbZ.gatlingModus = flakBefehl.gatlingModus ?? Zentrale waffen.gatlingModus ('mit' → undefined);
+//   NORMAL setzt jetzt nur fbZ.gatlingModus = 'zielfeuer' (nicht mehr modus für alle Türme).
 // REGEL: kein DOM, kein Math.random (jedes Modul hat einen Startwert), fester Schritt. Eigene Flak schadet dem eigenen
 //        Schiff nicht (Entscheidung 5). Killzone am Schiff 900/1000 m (Entscheidung 6).
 // FORM-SCHIFF (R21, Nutzer: „ich kann gespeicherte Formen nicht im Gefecht testen“):
@@ -332,7 +334,12 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     // Raum — ein Vollgeschoss ohne Zünder träfe dort nichts. Bei FLAK bleibt alles wie R36.
     const gm = flakBefehl.gatlingMunition ?? wa.gatling;
     flak.setzeGatlingMunition(gm);
-    fbZ.feuerFrei = (flakBefehl.feuerFrei ?? true) && wz.feuerFrei; fbZ.modus = gm === 'normal' ? 'zielfeuer' : flakBefehl.modus ?? wa.modus;
+    fbZ.feuerFrei = (flakBefehl.feuerFrei ?? true) && wz.feuerFrei; fbZ.modus = flakBefehl.modus ?? wa.modus;
+    // R40 (E-R40-5/6): eigener Gatling-Modus ('mit' → undefined = Gatlings folgen modus, alter Codepfad der KI). NORMAL
+    // erzwingt nur noch für die Gatlings Zielfeuer — WARUM: Zerleger und Hauptbatterie sollen dabei Sperrfeuer schießen
+    // können (bis R39 setzte NORMAL modus für ALLE Türme).
+    const gmo = flakBefehl.gatlingModus ?? (wa.gatlingModus === 'mit' ? undefined : wa.gatlingModus);
+    fbZ.gatlingModus = gm === 'normal' ? 'zielfeuer' : gmo;
     fbZ.hauptMunition = flakBefehl.hauptMunition ?? wa.munition; fbZ.zielVorgabe = flakBefehl.zielVorgabe ?? wa.zielVorgabe;
     fbZ.zuweisung = flakBefehl.zuweisung ?? (wa.zugewiesen > 0 ? wa.zuweisung : undefined); // R31
     fbZ.prioritaet = flakBefehl.prioritaet ?? wa.prioritaet; // R38

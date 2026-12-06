@@ -10,11 +10,24 @@ import { STREU_REGLER } from '../sim/ki/turmziel.js';
 import { WAFFEN_REGLER } from '../sim/waffen/flak.js';
 import { erstelleReglerfeld } from './regler.js';
 import { erstelleFlakLabor } from '../sim/flaklabor.js';
-import { STANDARD_SEKTOR } from '../sim/waffen/lafetten.js';
+import { STANDARD_SEKTOR, LABOR_LAFETTEN, LABOR_ARTEN } from '../sim/waffen/lafetten.js';
+import { turm, materialien } from '../grafik/schiff/bauteile.js';
 import { erstellePruefstand } from './pruefstand.js';
 import { erstelleDrohnenGrafik } from './drohnen.js';
 
 const SCHRITT = 1 / 60;
+// R40: Labor-Typschalter (Nutzer: „andere Flak-Typen im Labor abstellen“). Tasten 5–8, gemerkt im Browser.
+const TYP_NAME = { zwilling: 'Alter Zwilling', gatling: 'Gatling', schwer: 'Hauptbatterie', zerleger: 'Zerleger' };
+const TYP_TASTE = { zwilling: 'Digit5', gatling: 'Digit6', schwer: 'Digit7', zerleger: 'Digit8' };
+const TYPEN_SPEICHER = 'schwarmfront.laborTypen';
+function ladeTypen() {
+  let g = {};
+  try { g = JSON.parse(localStorage.getItem(TYPEN_SPEICHER) ?? '{}') ?? {}; } catch { g = {}; }
+  return Object.fromEntries(LABOR_ARTEN.map((a) => [a, g[a] !== false]));
+}
+// Gatling-Modus (E-R40-6): G schaltet weiter. Gilt für Zwilling + Gatling (typ 'flak').
+const GMODUS = ['mit', 'zielfeuer', 'sperrfeuer'];
+const GMODUS_TEXT = { mit: 'wie Betriebsart', zielfeuer: 'immer Zielfeuer', sperrfeuer: 'immer Sperrfeuer' };
 const SCHIRM = { min: 400, max: 2000, stufe: 100 };
 // Mündungsgeschwindigkeit zum Umschalten (Runde 8, Bewertung im Protokoll): reale Flak 760–1150 m/s, im All ohne Abbremsen.
 const V0_STUFEN = [
@@ -32,22 +45,30 @@ bild.setzeSchattenRadius(60);
 bild.folgeSchatten(new THREE.Vector3(0, 0, 0)); // Prüfstand steht still → Schatten einmal setzen, kein Flimmern
 
 erstellePruefstand(bild.scene);
-const grafik = erstelleFlakGrafik(bild.scene, bild.camera);
+// R40 (E-R40-3/10): alle Flak-Typen auf dem Prüfstand. Die Seite baut die Turmmodelle mit turm() (wie am Schiff) und gibt
+// sie der Flak-Grafik als turmModelle — Index = Lafette = flak.tuerme[i].
+const turmGruppe = new THREE.Group(); turmGruppe.name = 'labor-tuerme'; bild.scene.add(turmGruppe);
+const turmMats = materialien();
+const turmModelle = LABOR_LAFETTEN.map((l) => turm(turmGruppe, turmMats, l, { gatling: l.art === 'gatling' }));
+const grafik = erstelleFlakGrafik(bild.scene, bild.camera, { turmModelle });
 const drohnenGrafik = erstelleDrohnenGrafik(bild.scene, 16);
-const labor = erstelleFlakLabor();
+// WARUM größerer Vorrat: 11 Türme mit Gatling (36/s) und Zerleger (×7 Geschosse) sprengen 256/96 (Frühwarnung Waffentechniker).
+const labor = erstelleFlakLabor({ lafetten: LABOR_LAFETTEN, vorrat: { geschosse: 1024, splitter: 512 } });
 // folgen (Runde 7, Nutzerwunsch): Flak-Schirm zieht mit den Gegnern mit; +/− setzt einen festen Abstand (folgen aus), F schaltet um.
 // v0 (Runde 8): gilt für neu abgefeuerte Granaten; die KI rechnet den Vorhalt mit dem v0 der Türme.
 // streu (Runde 11): Schieberegler für die Streuung — Standardwerte aus der KI-Tabelle (eine Quelle), Sim liest sie je Takt.
 const befehl = { modus: 'sperrfeuer', feuerFrei: true, folgen: true, schirmAbstand: 800, v0: V0_START, sektor: { ...STANDARD_SEKTOR },
   streu: Object.fromEntries(Object.entries(STREU_REGLER).map(([k, r]) => [k, r.standard])),
-  waffe: Object.fromEntries(Object.entries(WAFFEN_REGLER).map(([k, r]) => [k, r.standard])) };
+  waffe: Object.fromEntries(Object.entries(WAFFEN_REGLER).map(([k, r]) => [k, r.standard])),
+  // R40: Typ-Schalter (gemerkt) und Gatling-Modus ('mit' = folgt der Betriebsart → undefined an die Sim)
+  typen: ladeTypen(), gatlingModus: undefined };
 
 // ---------------- Kamera ----------------
 // batterie: steht hinter dem Prüfstand, Maus = umsehen, Rad = Zoom (Brennweite).
 // uebersicht: kreist um den Kampfraum vor der Batterie, Maus = kreisen, Rad = Abstand.
 const kam = {
   modus: 'batterie',
-  batterie: { pos: new THREE.Vector3(-24, 12, -36), gier: 0, nick: 0, fov: 62 },
+  batterie: { pos: new THREE.Vector3(-34, 14, -46), gier: 0, nick: 0, fov: 62 }, // R40: größerer Prüfstand
   uebersicht: { ziel: new THREE.Vector3(0, 280, 650), gier: -2.3, nick: 0.32, abstand: 1700 },
 };
 { // Startblick der Batterie-Kamera: über die Türme hinweg auf den Flak-Schirm (vor dem Gasriesen in +Z)
@@ -98,7 +119,16 @@ addEventListener('wheel', (e) => { if (e.target?.id === 'leinwand') maus.rad += 
 const $ = (id) => document.getElementById(id);
 const el = { modus: $('modus'), feuer: $('feuer'), schirm: $('schirm'), granaten: $('granaten'), wolken: $('wolken'), schussrate: $('schussrate'),
   treffer: $('treffer'), abschuesse: $('abschuesse'), nah: $('nahbereich'), spuren: $('spuren'), bildzeit: $('bildzeit'), meldung: $('meldung'), bedienung: $('bedienung'), bedienungAuf: $('bedienung-auf'),
-  kFeuer: $('k-feuer'), kSperr: $('k-sperr'), kZiel: $('k-ziel'), kFolgen: $('k-folgen'), kPause: $('k-pause'), kRegler: $('k-regler'), kSpur: $('k-spur'), kKamera: $('k-kamera'), kV0: $('k-v0') };
+  kFeuer: $('k-feuer'), kSperr: $('k-sperr'), kZiel: $('k-ziel'), kFolgen: $('k-folgen'), kPause: $('k-pause'), kRegler: $('k-regler'), kSpur: $('k-spur'), kKamera: $('k-kamera'), kV0: $('k-v0'),
+  kTypen: $('k-typen'), kGModus: $('k-gmodus') };
+// R40: ein Knopf je Flak-Typ (Taste 5–8)
+const typKnoepfe = Object.fromEntries(LABOR_ARTEN.map((a) => {
+  const k = document.createElement('button');
+  k.dataset.taste = 'TYP:' + a;
+  k.innerHTML = '<b>' + TYP_TASTE[a].slice(-1) + '</b>' + TYP_NAME[a] + ' (' + LABOR_LAFETTEN.filter((l) => l.art === a).length + ')';
+  el.kTypen.appendChild(k);
+  return [a, k];
+}));
 // Stufen-Knöpfe der Mündungsgeschwindigkeit
 const v0Knoepfe = V0_STUFEN.map((s) => {
   const k = document.createElement('button');
@@ -224,6 +254,10 @@ function knoepfe() {
   el.kSpur.classList.toggle('an', !!grafik.regler.spurImmer);
   el.kKamera.lastChild.textContent = kam.modus === 'batterie' ? 'Kamera Prüfstand (→ Übersicht)' : 'Kamera Übersicht (→ Prüfstand)';
   V0_STUFEN.forEach((s, i) => v0Knoepfe[i].classList.toggle('an', s.v === befehl.v0));
+  for (const a of LABOR_ARTEN) typKnoepfe[a].classList.toggle('an', befehl.typen[a]);
+  const g = befehl.gatlingModus ?? 'mit';
+  el.kGModus.lastChild.textContent = 'Gatlings: ' + GMODUS_TEXT[g];
+  el.kGModus.classList.toggle('an', g !== 'mit');
 }
 const alt = {};
 const setze = (k, t) => { if (alt[k] !== t) { el[k].textContent = t; alt[k] = t; } };
@@ -306,6 +340,17 @@ function bedienen() {
   // (Streuung, Deckel) bleibt unverändert.
   if (einmal.has('KeyT')) { grafik.regler.spurImmer = !grafik.regler.spurImmer; meldung(grafik.regler.spurImmer ? 'Leuchtspur dauerhaft an (jede Granate)' : 'Leuchtspur nur im Nahbereich'); }
   if (einmal.has('KeyH')) { el.bedienung.classList.toggle('versteckt'); el.bedienungAuf.classList.toggle('versteckt'); }
+  // R40: Flak-Typen an/aus (5–8) und Gatling-Modus (G)
+  for (const a of LABOR_ARTEN) if (einmal.has(TYP_TASTE[a]) || einmal.has('TYP:' + a)) {
+    befehl.typen[a] = !befehl.typen[a];
+    try { localStorage.setItem(TYPEN_SPEICHER, JSON.stringify(befehl.typen)); } catch { /* privat: nur diese Sitzung */ }
+    meldung(TYP_NAME[a] + (befehl.typen[a] ? ' AN' : ' AUS'));
+  }
+  if (einmal.has('KeyG')) {
+    const g = GMODUS[(GMODUS.indexOf(befehl.gatlingModus ?? 'mit') + 1) % GMODUS.length];
+    befehl.gatlingModus = g === 'mit' ? undefined : g;
+    meldung('Gatlings + Zwilling: ' + GMODUS_TEXT[g]);
+  }
   if (einmal.size) hudUhr = 1; // Knöpfe sofort nachziehen
   einmal.clear();
 }

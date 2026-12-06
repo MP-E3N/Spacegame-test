@@ -18,6 +18,7 @@
 //             gatlingMunition { munition: 'flak'|'normal' } (R37) — Gatling-Munition: Flak (Zeitzünder, Streukugel) oder
 //               Vollgeschoss (Treffer nur bei Kontakt; die Gatlings zielen dann im Zielfeuer). Wechsel 0,5 s ohne Feuer.
 //             prioritaet { wert: 'auto'|'jaeger'|'rakete' } (R38) — welche Ziele die Turm-KI bevorzugt (Auto: Raketen leicht vor)
+//             gatlingModus { wert: 'mit'|'zielfeuer'|'sperrfeuer' } (R40) — eigener Modus der Gatling-Türme ('mit' = wie modus)
 //             zielVorgabe { zielId: ganze Zahl > 0 | null }
 //             zuweisung { tuerme: [Turm-Index 0..TURM_MAX−1] (1..ZUWEISUNG_MAX), zielId: ganze Zahl > 0 | null } (R31, Nutzer:
 //               „der Waffentechniker soll Geschütze auswählen und Ziele auf seinem Radar anklicken“) — diese Türme richten
@@ -143,6 +144,7 @@ export const BEFEHLE = {
     munition: { munition: (m) => m === 'auto' || m === 'flak' || m === 'panzer' },
     gatlingMunition: { munition: (m) => m === 'flak' || m === 'normal' }, // R37
     prioritaet: { wert: (w) => w === 'auto' || w === 'jaeger' || w === 'rakete' }, // R38: Zielpriorität der Türme
+    gatlingModus: { wert: (w) => w === 'mit' || w === 'zielfeuer' || w === 'sperrfeuer' }, // R40: eigener Gatling-Modus
     zielVorgabe: { zielId: (z) => z === null || (ganz(z) && z > 0) },
     zuweisung: { tuerme: turmListe, zielId: (z) => z === null || (ganz(z) && z > 0) },
     hand: { turm: (t) => t === null || (ganz(t) && t >= 0 && t < TURM_MAX) },
