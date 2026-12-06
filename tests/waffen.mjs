@@ -605,8 +605,9 @@ function freieRichtung(t) {
         ortFehler = Math.max(ortFehler, Math.hypot(s.pos.x - mw.x, s.pos.y - mw.y, s.pos.z - mw.z));
       }
       // R40: Zerleger-Türme zerlegen sich am befohlenen Punkt (Ereignis zerlegungen) — ihre Teile (Sorte 8) zünden ~120 m
-      // weiter und gehören nicht in diesen Vergleich
-      for (const d of [...flak.ereignisse.detonationen.filter((x) => x.sorte !== 8), ...flak.ereignisse.zerlegungen]) {
+      // weiter und gehören nicht in diesen Vergleich. R41: Schrot (Sorte 9) zielt nicht auf den befohlenen Punkt, die Waffe
+      // legt die Zündorte selbst in die Blase (E-R41-1, geprüft in tests/schrot.mjs) — ebenfalls nicht in diesen Vergleich
+      for (const d of [...flak.ereignisse.detonationen.filter((x) => x.sorte !== 8 && x.sorte !== 9), ...flak.ereignisse.zerlegungen]) {
         // zurück in Schiffs-Lokal (Schiff fliegt gleichförmig, keine Drehung → exakt bis auf den Bruch im Schritt)
         const lok = dreheQ(konj(q), { x: d.pos.x - pos.x, y: d.pos.y - pos.y, z: d.pos.z - pos.z });
         let best = Infinity;
@@ -692,16 +693,21 @@ function schiffLauf(startwert) {
   // Befehl: Punkte 60–110 m neben der Schiffsmitte (Zünder kurz) — ohne Mindestabstand detonierten sie über dem Rumpf
   const befehle = flak.tuerme.map((t, k) => ({ turmId: t.id, zielId: null, feuer: true, toleranz: 0.05, streuKugel: 0,
     punkt: { x: (t.lafette.x > 0 ? 1 : -1) * 70, y: (t.lafette.oben === false ? -1 : 1) * 70, z: t.lafette.z + 10 * k } }));
-  let min = Infinity, det = 0;
+  let min = Infinity, det = 0, min9 = Infinity, det9 = 0;
   for (let i = 0; i < 900; i++) {
     pos.z += vs.z * DT; flak.setzeRahmen({ pos, rot: q, vel: vs });
     flak.tuerme.forEach((t, k) => { const b = befehle[k], m = t.muendung; b.zuender = Math.hypot(b.punkt.x - m.x, b.punkt.y - m.y, b.punkt.z - m.z) / t.v0; });
     flak.schritt(DT, befehle, []);
     // WARUM + |vs|·dt: das Schiff steht am Schrittende, die Granate zündet im Bruch des Schritts (≤ 5 m früher)
-    for (const d of flak.ereignisse.detonationen) { det++; min = Math.min(min, Math.hypot(d.pos.x - pos.x, d.pos.y - pos.y, d.pos.z - pos.z) + 300 * DT); }
+    // R41 (E-R41-1): Schrot (Sorte 9) kennt die 150-m-Regel nicht — es gilt ≥ SCHROT_RADIUS.sicher von jeder Rumpfkugel
+    // (tests/schrot.mjs). Hier ohne Rumpfkugeln (Rückfall: Band ab der Mitte) → Sorte 9 nur als Info, eigene Zählung
+    for (const d of flak.ereignisse.detonationen) {
+      const r = Math.hypot(d.pos.x - pos.x, d.pos.y - pos.y, d.pos.z - pos.z) + 300 * DT;
+      if (d.sorte === 9) { det9++; min9 = Math.min(min9, r); } else { det++; min = Math.min(min, r); }
+    }
   }
-  zeile('R14 Mindestabstand: Befehle 60–110 m neben dem Schiff → kleinster Detonationsabstand zur Schiffsmitte', '≥ 150 m',
-    `${min.toFixed(1)} m (${det} Det., ${flak.geschosse.abstandVerlaengert} Zünder verlängert)`, det > 100 && min >= 150 - 1e-6 && flak.geschosse.abstandVerlaengert > 0);
+  zeile('R14 Mindestabstand: Befehle 60–110 m neben dem Schiff → kleinster Detonationsabstand zur Schiffsmitte (ohne Schrot)', '≥ 150 m',
+    `${min.toFixed(1)} m (${det} Det., ${flak.geschosse.abstandVerlaengert} Zünder verlängert; Schrot ${det9} Det., min ${min9.toFixed(1)} m: Info)`, det > 100 && min >= 150 - 1e-6 && flak.geschosse.abstandVerlaengert > 0);
 
   // erreichbar(): knapp unter der Rumpf-Sperre nein, knapp darüber ja (wo Grenzen/Nachbarn nicht stören)
   let falsch = 0, geprueft = 0;
@@ -751,7 +757,7 @@ function schiffLauf(startwert) {
   const reihenfolge = lafetten.map((l) => l.id).join(',') === BW.tuerme.map((t) => t.id).join(',');
   const fl0 = schiffsFlak(81), schwere = fl0.tuerme.filter((t) => t.typ === 'schwer').length;
   const felder = fl0.tuerme.every((t) => t.typ === t.lafette.typ && t.munition === 'flak' && t.nachladen === 0 && t.spin === 0 &&
-    t.v0 === (t.typ === 'schwer' ? WAFFEN_TYP.schwer.flak.v0 : t.typ === 'zerleger' ? WAFFEN_TYP.zerleger.v0 : WAFFEN_TYP.flak.v0) && // R40
+    t.v0 === (t.typ === 'schwer' ? WAFFEN_TYP.schwer.flak.v0 : t.typ === 'zerleger' ? WAFFEN_TYP.zerleger.v0 : t.typ === 'schrot' ? WAFFEN_TYP.schrot.v0 : WAFFEN_TYP.flak.v0) && // R40, R41
     t.gatling === (t.typ === 'flak'));
   zeile('R23 schiffsLafetten: alle Türme in Schiffs-Reihenfolge, Zustand typ/munition/v0/nachladen/spin', `${BW.tuerme.length} Türme, 3 schwer, Felder ok`,
     `${lafetten.length} Türme (${schwere} schwer), Reihenfolge ${reihenfolge ? 'gleich' : 'ANDERS'}, Felder ${felder ? 'ok' : 'FALSCH'}`,
@@ -930,7 +936,8 @@ function einTurm(startwert, waehle, d = 1000) {
     const modelle = flak.tuerme.map((u) => ({ drehkranz: new THREE.Object3D(), wiege: new THREE.Object3D(), rohre: [new THREE.Object3D(), new THREE.Object3D()],
       buendel: u.typ === 'flak' && schiff ? [new THREE.Object3D(), new THREE.Object3D()] : [] }));
     const grafik = erstelleFlakGrafik(scene, new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5), { turmModelle: modelle });
-    const A = scene.getObjectByName('flak-spur').geometry.attributes, gs = flak.geschosse;
+    // R41 (E-R41-6): Sorten 4/5/7 liegen im eigenen Netz 'flak-spur-schwer' (ohne aAnteil → ganz hell) — beide Netze lesen
+    const NETZE = ['flak-spur', 'flak-spur-schwer'].map((n) => scene.getObjectByName(n)).filter(Boolean), gs = flak.geschosse;
     const bef = flak.tuerme.map((t, k) => ({ turmId: t.id, zielId: k % 2 ? 3 : null, punkt: { x: 0, y: 0, z: 0 }, feuer: true, toleranz: 0.08, zuender: 1.2,
       streuKugel: 60, munition: t.typ === 'schwer' ? (k % 2 ? 'panzer' : 'flak') : undefined }));
     const st = {};
@@ -944,8 +951,9 @@ function einTurm(startwert, waehle, d = 1000) {
       }
       const alpha = (bild - sim) / DT;
       grafik.aktualisiere(flak, alpha, bildDt, bild, null);
-      const K = A.aKopf.array, S = A.aSchweif.array, AN = A.aAnteil.array, fr = schiff ? 200 : 0;
-      for (let j = 0; j < A.aKopf.count && j < scene.getObjectByName('flak-spur').geometry.instanceCount; j++) {
+      for (const netz of NETZE) {
+      const A = netz.geometry.attributes, K = A.aKopf.array, S = A.aSchweif.array, AN = A.aAnteil?.array, fr = schiff ? 200 : 0;
+      for (let j = 0; j < A.aKopf.count && j < netz.geometry.instanceCount; j++) {
         let i = 0; // Geschoss zur Spur über die Kopf-Position (gleiche Rechnung wie die Grafik)
         for (; i < gs.max; i++) if (gs.aktiv[i] && Math.fround(gs.vorPos[i * 3] + (gs.pos[i * 3] - gs.vorPos[i * 3]) * alpha) === K[j * 3]
           && Math.fround(gs.vorPos[i * 3 + 2] + (gs.pos[i * 3 + 2] - gs.vorPos[i * 3 + 2]) * alpha) === K[j * 3 + 2]) break;
@@ -953,9 +961,10 @@ function einTurm(startwert, waehle, d = 1000) {
         const so = gs.sorte ? gs.sorte[i] : 0, L = Math.hypot(K[j * 3] - S[j * 3], K[j * 3 + 1] - S[j * 3 + 1], K[j * 3 + 2] - S[j * 3 + 2]);
         const v = Math.hypot(gs.vel[i * 3], gs.vel[i * 3 + 1], gs.vel[i * 3 + 2] - fr), strecke = (gs.alter[i] + alpha) * v * DT;
         const e = (st[so] ??= { kernMax: 0, gesamtMax: 0, luecke: 0, n: 0 });
-        e.n++; e.kernMax = Math.max(e.kernMax, L * AN[j]); e.gesamtMax = Math.max(e.gesamtMax, L);
+        e.n++; e.kernMax = Math.max(e.kernMax, L * (AN ? AN[j] : 1)); e.gesamtMax = Math.max(e.gesamtMax, L);
         // Lücke: Spur endet vor dem Kopf des vorigen Bildes, obwohl die Granate dort schon flog (Deckel 25 m wie bisher)
         if (L + 1e-3 < Math.min(v * bildDt, 25, strecke)) e.luecke++;
+      }
       }
     }
     return st;
@@ -969,8 +978,8 @@ function einTurm(startwert, waehle, d = 1000) {
   zeile('R39 Gatling-Spur 144 FPS (Kopf-Weg 7,6 m < 12,5 m): ganze Spur = heller Teil, Lücken — Sorte 2 · 3', '12,50 m, 0',
     g144.map((e) => `${r(e?.gesamtMax)} m, ${e?.luecke}`).join(' · '), g144.every((e) => e && Math.abs(e.gesamtMax - 12.5) < 1e-3 && e.luecke === 0));
   const andere = [f60[4], f60[5], lab[0], lab[1]];
-  zeile('R39 unverändert: Großgranate (4) · Panzergranate (5) · Labor (0 · 1) — Länge, alles hell (Anteil 1)', '25 · 9 · 25 · 25 m',
-    andere.map((e) => r(e?.gesamtMax)).join(' · '), andere.every((e) => e && e.kernMax === e.gesamtMax) && [25, 9, 25, 25].every((L, k) => Math.abs(andere[k].gesamtMax - L) < 1e-3));
+  zeile('R39/R41: Großgranate (4) · Panzergranate (5) · Labor (0 · 1) — Länge, alles hell (Anteil 1)', '25 · 18 · 25 · 25 m',
+    andere.map((e) => r(e?.gesamtMax)).join(' · '), andere.every((e) => e && e.kernMax === e.gesamtMax) && [25, 18, 25, 25].every((L, k) => Math.abs(andere[k].gesamtMax - L) < 1e-3));
   const ohne = spurMaterial(), mit = spurMaterial({ bruecke: 0.12 });
   zeile('R39 spurMaterial() ohne bruecke (Angreifer/Raketen) ohne aAnteil, mit bruecke mit', 'nein / ja',
     `${ohne.vertexShader.includes('aAnteil') ? 'ja' : 'nein'} / ${mit.vertexShader.includes('aAnteil') ? 'ja' : 'nein'}`,
