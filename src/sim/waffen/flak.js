@@ -253,7 +253,29 @@ export const WAFFEN_TYP = {
     sorte: { wirkRadius: 40, vollRadius: 8, schaden: 1.5, splitterRadius: 110, splitterDauer: 36, splitterDps: 10 },
     gewicht: 0.8,
   },
+  // R41 Schrot (Nutzer: „Nahverteidigung per Sperrfeuer … zielt NICHT auf einzelne Ziele, füllt den ganzen Raum der
+  // Blase mit Flak“). GRUNDLAGE der PL nach der Frühwarnung (Vorschlag Waffentechniker, Protokoll R41 E-R41-1); der
+  // Waffentechniker stimmt die Zahlen per Messung ab. Ladung = `kugeln` Geschosse (Sorte 9) im selben Schritt, Kegel
+  // `kegel` (halbe Öffnung) um die Rohrrichtung, alle `ladungAbstand` Schritte. Zündort jeder Kugel IN der Blase
+  // (Rumpfabstand zwischen SCHROT_RADIUS.sicher und dem eingestellten Radius) — die Waffe rechnet ihn selbst.
+  schrot: {
+    v0: 600, ladungAbstand: 15, kugeln: 16, kegel: 15 * Math.PI / 180, zuenderMinStrecke: 20,
+    richtGeschw: [60 * Math.PI / 180, 50 * Math.PI / 180],
+    sorte: { wirkRadius: 12, vollRadius: 3, schaden: 4, splitterRadius: 25, splitterDauer: 24, splitterDps: 200 },
+    gewicht: 0.25,
+  },
 };
+
+/** R41: Blase der Schrot-Türme — Abstand ab der Rumpfoberfläche (nächste Rumpfkugel), m. EINE Quelle für Waffe, KI,
+ *  Zentrale, Netz-Schema und Seite. sicher = kein Zündort näher am Rumpf (Kugeln stehen ~1,5 m über dem Rumpf vor). */
+export const SCHROT_RADIUS = Object.freeze({ min: 50, standard: 250, max: 400, sicher: 25 });
+/** R41: befehl.schrotRadius → geklemmter Radius (fehlt/NaN → standard). */
+export function schrotRadiusWert(r, standard = SCHROT_RADIUS.standard) {
+  const v = Number(r);
+  return Number.isFinite(v) ? Math.min(SCHROT_RADIUS.max, Math.max(SCHROT_RADIUS.min, v)) : standard;
+}
+/** R41: Sorten-Nummer der Schrot-Kugel (geschosse.sorte, Ereignis-`sorte`). */
+export const SORTE_SCHROT = 9;
 
 /**
  * R40: Fächer der Zerleger-Granate für die Turm-KI (EINE Quelle, nicht doppelt führen). v0 = Granatentempo (m/s).

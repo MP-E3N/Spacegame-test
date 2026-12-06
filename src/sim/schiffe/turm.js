@@ -1,6 +1,6 @@
 // ZWECK: Maße und Datensatz eines Geschützturms — eine Quelle für Grafik (bauteile.js turm()) und Waffen-Simulation.
 // LIEFERT: TURM (Proportionen je Größe s = 1) · turmDaten(id, roh, teile) → Turm-Datensatz (Entscheidung 2, Runde 5)
-//          · TURM_ZERLEGER + muendungenFuer(typ, s) (R40, Einzelrohr-Turm 'zerleger')
+//          · TURM_ZERLEGER + muendungenFuer(typ, s) (R40, Einzelrohr-Turm 'zerleger') · TURM_SCHROT (R41, Turm 'schrot')
 // REGEL (Entscheidung 1): Winkel im TURM-Rahmen (nach der Montage; unten = rotation.z = π). gier 0 = Rohr nach Turm-+Z,
 //        gier > 0 = zu Turm-+X; nick > 0 = Rohr vom Rumpf weg. Grenzen gier [mitte, halbweite], nick [min, max] (rad).
 //        Turm-Koordinaten: Ursprung im Fußpunkt (x, y, z) auf dem Rumpf, Kranzachse x = 0, z = 0, +Y vom Rumpf weg.
@@ -20,9 +20,15 @@ export const TURM = {
 // WARUM hier (Grundlage PL vor dem parallelen Bauen): Grafik (turm()), Sim (Mündung) und Labor-Lafetten lesen dieselbe Zahl.
 export const TURM_ZERLEGER = { rohrR: 0.42, rohrL: 8.4, rohrZ: 3.9 };
 
-/** Mündungen je Turmtyp in Wiege-Koordinaten (nick 0), Größe s. Zerleger: 1 Mündung (Länge 1), sonst Zwilling ±rohrX. */
+// R41 (Nutzer: „Nahverteidigung per Sperrfeuer, Schrotflinte … viele kleine Geschosse sprühen heraus“): „Schrotkasten“ —
+// flacher Turm mit 9 kurzen Rohren im 3×3-Raster (raster, teilung = Rohrabstand), Mitte der Rohre bei rohrZ. EINE Sim-
+// Mündung in der Bündelmitte; den Kegel der Ladung streut die Waffe (flak.js WAFFEN_TYP.schrot). Vorschlag Schiffbauer R41.
+export const TURM_SCHROT = { raster: 3, teilung: 0.34, rohrR: 0.13, rohrL: 3.6, rohrZ: 1.9 };
+
+/** Mündungen je Turmtyp in Wiege-Koordinaten (nick 0), Größe s. Zerleger/Schrot: 1 Mündung (Länge 1), sonst Zwilling ±rohrX. */
 export function muendungenFuer(typ, s) {
   if (typ === 'zerleger') return [{ x: 0, y: 0, z: (TURM_ZERLEGER.rohrZ + TURM_ZERLEGER.rohrL / 2) * s }];
+  if (typ === 'schrot') return [{ x: 0, y: 0, z: (TURM_SCHROT.rohrZ + TURM_SCHROT.rohrL / 2) * s }];
   const mz = (TURM.rohrZ + TURM.rohrL / 2) * s;
   return [{ x: TURM.rohrX * s, y: 0, z: mz }, { x: -TURM.rohrX * s, y: 0, z: mz }];
 }
