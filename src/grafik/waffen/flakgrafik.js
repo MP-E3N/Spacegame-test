@@ -23,6 +23,20 @@
 //        Wolken/Kerne je Detonations-`gewicht`, Panzergranaten (geschosse.sorte 5) als heller kurzer Stab, Funken an
 //        ereignisse.einschlaege. Ohne diese Felder (Prüfstand) läuft alles wie R22.
 // R39: Gatling-Spur (geschosse.sorte 2/3/6) halb so lang (GATLING_SPUR), alle anderen Spuren bitgleich (aAnteil = 1).
+// R40 (Nutzer: „Look der Flak-Sperre nach den Referenzbildern“ + neue Flak „Zerleger“; Lichtsetzer, Besitz-Ausnahme R40):
+//        · Wolken = Glutballen (rauchMaterial({ blumenkohl })): jung deckend und glühend (Temperatur kühlt in glutDauer s
+//          ab), dann dunkelbrauner Rauch mit der alten Deckkraft. Gilt für ALLE Flak-Detonationen.
+//        · Funkenstaub: eigener Vorrat (MAX_FUNKEN) + 1 Draw-Call, kurze Striche (Bewegungsunschärfe) aus jeder Detonation,
+//          Zusatz-Explosion, Füll-Wolke, Zerlegung, Abschuss. Eigener Zufall (rnd-Folge der übrigen Effekte unverändert).
+//        · Kerne mit Lichthof in der Ferne (gluehMaterial({ hof })), Kern-Budget nach Bildgröße statt roher Kraft.
+//        · Rumpf warm: Summe der Glut um das Schiff → scene.userData.setzeFlakLicht(richtung, stärke) (renderer.js färbt
+//          die VORHANDENE Halbkugel-Leuchte; keine neuen Lichter). Fehlt die Funktion (Node), passiert nichts.
+//        · Zerleger: schuesse.sorte 7 (Einzelrohr-Blitz, Rückstoß typ 'zerleger'), geschosse.sorte 7 (Spur wie Großgranate),
+//          geschosse.sorte 8 (Teil-Spur, IMMER gezeichnet, eigene Reserve im Spur-Vorrat), ereignisse.zerlegungen
+//          { pos, richtung, vel, turmIndex } → Blitz + Puff + Funkenkegel, detonationen.sorte 8 (gewicht 0,8, optional
+//          vel/gruppe) OHNE Zusatz-Explosionen (≤ 7 Wolken je Granate). Zerleger-Effekte mit eigenem Zufall.
+//        Neue Regler: ballenDeckkraft, glutDauer, klumpen, funken, lichthof, rumpfLicht (Standard = neuer Look).
+//        zaehler.funken / funkenVerdraengt (lebende Funken, die der volle Ring ersetzt hat), zaehler.rumpfLicht.
 import * as THREE from 'three';
 import { turm, materialien } from '../schiff/bauteile.js';
 import { LAFETTEN } from '../../sim/waffen/lafetten.js';
@@ -35,7 +49,36 @@ import { uPixel, spurMaterial, gluehMaterial, rauchMaterial } from './shader.js'
 //        nicht, Kerne bleiben kurz.
 // R14 (Bollwerk, 14 Flaktürme ≈ 140 Det./s): Spur 640 (= Granaten-Vorrat am Schiff), Glühen 768 (140 × (0,66 + 6 × 0,36 s) ≈ 400 + Blitze).
 // R23 (Gatling ≈ 500 Det./s, Blitze ~36/s je Turm, Einschlag-Funken): Glühen 768 → 1280 (gemessen im Bollwerk-Gefecht).
-const MAX_SPUR = 640, MAX_GLUEH = 1280, MAX_RAUCH = 3072;
+// R40: Spur 640 → 1024 (E-R40-9), davon TEIL_RESERVE nur für Zerleger-Teile (geschosse.sorte 8). WARUM Reserve: die
+// Schleife läuft in Pool-Reihenfolge — mit ~560 Gatling-Spuren (R23) bekämen die Teile sonst keinen Platz. Die übrigen
+// Spuren haben weiter ≥ 896 Plätze (vorher 640) → keine Spur fällt gegen R39 weg.
+const MAX_SPUR = 1024, TEIL_RESERVE = 128, MAX_GLUEH = 1280, MAX_RAUCH = 3072;
+// R40 Funkenstaub (Referenz: Hunderte weiße/gelbe Punkte und kurze Striche zwischen den Wolken). je = Funken je
+// Detonation mit gewicht 1 (Gatling × 0,5, Großgranate × 2, Teil × 0,8; Zusatz-Explosion 1, Füll-Wolke 1,5 Glimmer).
+// Schnelle Funken: 80–320 m/s (fliegen weit zwischen die Wolken), 0,3–0,9 s; Glimmer (30 %): 4–20 m/s, 0,9–1,8 s,
+// flackern. Strich = Bewegungsunschärfe relativ zum Schiff über `blur` s (1,2–9 m). Hell 9 / Breite 0,3 m: im Headless-Bild
+// R40 (Labor, 800 m) waren 5 / 0,22 m kaum zu sehen.
+// R40 Messung: Spitze ~2950 lebende Funken (Bollwerk-Gefecht 60 s und Dauerfeuer 17 Türme + 4 Zerleger, 244 Det./s).
+// 6144 + Drossel: über FUNKEN_DROSSEL × Vorrat lebender Funken (letztes Bild) entsteht nur noch die Hälfte — WARUM: im
+// Gatling-Dauerfeuer (R23: bis ~500 Det./s) liefe der Ring sonst über und ersetzte lebende Glimmer.
+const MAX_FUNKEN = 6144, FUNKEN_SUCHE = 16, FUNKEN_DROSSEL = 0.75;
+const FUNKEN = { je: 14, v: [80, 320], leben: [0.3, 0.9], glimmAnteil: 0.3, glimmV: [4, 20], glimmLeben: [0.9, 1.8],
+  blur: 0.035, laenge: [1.2, 9], hell: 9, glimmHell: 2.5, bremse: 0.8, fuell: 1.5, zusatz: 1, breite: 0.3 };
+// R40 Glutballen: Kern-Fleck kleiner (der Ballen leuchtet selbst), Zusatz-Wolken glühen mit (Referenz: viele amberfarbene
+// Ballen), Temperatur der Hauptwolke 1. Deckkraft jung = Regler ballenDeckkraft, Übergang zur Rauch-Deckkraft zwischen
+// 0,8 und 2 × glutDauer (WARUM so spät: erst glüht der Ballen aus, dann wird er durchscheinend — R13 „wenig Rauch“ bleibt).
+// Temperatur T = glut · (1 − (a/kühl)²): erst ein heißes Plateau, dann schnelles Erlöschen (Referenz ~0,3–0,6 s).
+// kernDauer: der weiße Kern-Fleck ist nur noch der erste Blitz (× 0,5 der Regler-Dauer) — das Nachglühen trägt der Ballen.
+const BALLEN = { kernAnteil: 0.5, kernDauer: 0.5, zusatzGlut: 0.7, deckAb: 0.5, deckBis: 1.5, glutKraft: 5 };
+// R40 Zerleger (Ereignis-Sorte 7 = Granate/Schuss, 8 = Teil). Mündung: Einzelrohr, größer als der Zwilling, Rauch jeder
+// 2. Schuss. Zerlegung: kleiner Blitz + Puff + Funkenkegel nach vorn (der Fächer der Teile soll sichtbar aufgehen).
+const ZERLEGER = { blitzM: 3.2, blitzS: 0.06, rauchJeder: 2, rueck: 1.0, rueckZeit: 0.28,
+  zerlegBlitz: 7, zerlegBlitzS: 0.09, zerlegKraft: 0.9, puffR: 10, puffLeben: 1.2, funken: 10, kegel: 0.45, funkenV: 0.35 };
+const TEIL_SPUR = { laenge: 9, hell: 6 };
+// Rumpf warm (R40): Glut-Gewicht T² · r² / max(d², NAH²) je Wolke/Kern um die Schiffsmitte, × RUMPF.k, geglättet über
+// RUMPF.tau s. WARUM geglättet: einzelne Kerne würden die Halbkugel-Leuchte sonst flackern lassen.
+// k 60: eine einzelne Hauptwolke in ~280 m ergibt ~0,08 (kaum sichtbar), eine Sperre nahe am Schiff sättigt bei 1.
+const RUMPF = { k: 60, nah: 150, tau: 0.08, max: 1 };
 const SPUR_LAENGE = 25;        // m (R8, Nutzer: „kleiner“) — WARUM nicht kürzer: unter ~1 Schrittweg (17 m bei 1000 m/s) wird die Spur zur Perlenkette
 // R39 Gatling-Spur (Nutzer: „Geschosse zu lang, ziehen zu lange Streifen“ → halb so lang, beide Gatling-Munitionen,
 // geschosse.sorte 2/3/6): heller Teil 12,5 m statt 25 m, gleiche Helligkeit und Breite. Großgranate/Labor (25 m) und
@@ -103,6 +146,14 @@ export const GRAFIK_REGLER = {
   zusatzAnzahl:   { min: 0,   max: 6, standard: 6,    schritt: 1,    text: 'Zusatz-Explosionen je Detonation' },
   // zusatzWeite R12 (Nutzer: „die Area größer machen … als konfigurierbaren Slider“): 0,5–6, Standard 1,05 (T1) → 21–126 m
   zusatzWeite:    { min: 0.5, max: 6, standard: 1.05, schritt: 0.05, text: 'Zusatz-Weite (× 20–120 m)' },
+  // R40 (Referenz-Look): fehlen in alten Profilen (T1–T3) → Standard = neuer Look. Mit klumpen 0, funken 0, lichthof 0,
+  // rumpfLicht 0, ballenDeckkraft = rauchDeckkraft kommt man nahe an den R39-Look heran (Vergleich im Labor).
+  ballenDeckkraft: { min: 0,    max: 1,   standard: 0.75, schritt: 0.05, text: 'Glutballen: Deckkraft solange er glüht' },
+  glutDauer:       { min: 0.15, max: 1.5, standard: 0.45, schritt: 0.05, text: 'Glutballen: Abkühlzeit (s)' },
+  klumpen:         { min: 0,    max: 1,   standard: 1,    schritt: 0.05, text: 'Wolkenform: Kugel (0) … Blumenkohl (1)' },
+  funken:          { min: 0,    max: 3,   standard: 1,    schritt: 0.1,  text: 'Funkenstaub (×)' },
+  lichthof:        { min: 0,    max: 2,   standard: 1,    schritt: 0.05, text: 'Lichthof ferner Explosionen' },
+  rumpfLicht:      { min: 0,    max: 2,   standard: 1,    schritt: 0.05, text: 'Rumpf warm anleuchten' },
 };
 // Leuchtspur dauerhaft (R13 Taste T; R14 Standard an, T1). Kein Regler (Schalter), steht in regler.spurImmer.
 export const SPUR_IMMER_STANDARD = true;
@@ -122,6 +173,8 @@ const FUELL_NACHLAUF = 0.5;
 // Plätze, müssen die echten Detonationswolken danach lebende ersetzen (Messung R11: 2806 überschrieben).
 // WARUM FUELL_PAAR 800 (R12; vorher 400): die Sim streut bis 320 m, Nachbar-Detonationen liegen weiter auseinander — bei
 // 400 m fände Quelle A kaum noch Paare.
+// R40: Teil-Spur-Schleife nur bis TEILE_NACHLAUF s nach der letzten Zerlegung (Teile leben ≤ 21 Schritte) — spart den 2. Durchlauf.
+const TEILE_NACHLAUF = 1.5, KERN_BUDGET_PX = 60; // KERN_BUDGET_PX: Kerne ab dieser Bildgröße (px Radius) zählen voll ins Budget
 const FUELL_RATE = 30, FUELL_FENSTER = 2, FUELL_PAAR = 800, FUELL_RING = 64, FUELL_GLUT = 0.15, FUELL_RESERVE = 1024;
 const klemme = (w, a, b) => (w < a ? a : w > b ? b : w);
 const ZWEI_PI = Math.PI * 2;
@@ -152,6 +205,9 @@ function effektNetz(scene, geo, mat, name, reihe) {
 export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   const rnd = zufall(4711);
   const rndF = zufall(9001); // eigener Zufall der Füll-Flak — WARUM: fuellen > 0 darf die Folge der echten Effekte nicht ändern
+  // R40: eigener Zufall für Funken und für Zerleger-Effekte — WARUM: die rnd-Folge (4711) der übrigen Effekte bleibt gleich,
+  // auch wenn Funken an/aus sind oder Zerleger feuern
+  const rndS = zufall(5150), rndZ = zufall(6061);
   const regler = Object.fromEntries(Object.entries(GRAFIK_REGLER).map(([k, v]) => [k, v.standard]));
   regler.spurImmer = SPUR_IMMER_STANDARD;
   /** Reglerwert geklemmt (die Seite schreibt frei hinein). */
@@ -172,10 +228,17 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   const glueh = quadGeometrie({ aPos: 3, aGroesse: 1, aFarbe: 3 }, MAX_GLUEH);
   const rauch = quadGeometrie({ aPos: 3, aRadius: 1, aAlpha: 1, aGlut: 1, aSaat: 1 }, MAX_RAUCH);
   const gluehListe = Object.values(glueh.puffer), rauchListe = Object.values(rauch.puffer);
-  const rauchMat = rauchMaterial();
-  // Reihenfolge: Rauch (sortiert) → Glühen → Spur (additiv darüber)
+  const rauchMat = rauchMaterial({ blumenkohl: true }); // R40 Glutballen
+  rauchMat.uniforms.uGlutKraft.value = BALLEN.glutKraft;
+  const gluehMat = gluehMaterial({ hof: true, minPx: 1.5 }); // R40 Lichthof fern + Mindestgröße
+  // R40 Funkenstaub: Striche mit dem Shader der Leuchtspur (gleicher Code wie die Angreifer-Spur → kein neues Programm,
+  // wenn diese schon da ist), eigene Farben/Breite als Uniform-Werte
+  const funk = quadGeometrie({ aKopf: 3, aSchweif: 3, aHell: 1 }, MAX_FUNKEN, true);
+  const funkListe = Object.values(funk.puffer);
+  // Reihenfolge: Rauch (sortiert) → Glühen/Funken → Spur (additiv darüber)
   effektNetz(scene, rauch.g, rauchMat, 'flak-rauch', 10);
-  effektNetz(scene, glueh.g, gluehMaterial(), 'flak-gluehen', 11);
+  effektNetz(scene, glueh.g, gluehMat, 'flak-gluehen', 11);
+  effektNetz(scene, funk.g, spurMaterial({ breite: FUNKEN.breite, farbeRand: [1.0, 0.62, 0.25], farbeKern: [1.0, 0.95, 0.8] }), 'flak-funken', 11);
   effektNetz(scene, spur.g, spurMaterial({ bruecke: GATLING_SPUR.bruecke }), 'flak-spur', 12);
 
   // Glühen: art 0 = Mündungsblitz, 1 = Detonationskern (Granate), 2 = Abschuss-Kern (ohne Budget)
@@ -184,11 +247,17 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     groesse: new Float32Array(MAX_GLUEH), kraft: new Float32Array(MAX_GLUEH), art: new Uint8Array(MAX_GLUEH), zeiger: 0 };
   const W = { pos: new Float32Array(MAX_RAUCH * 3), vel: new Float32Array(MAX_RAUCH * 3), alter: new Float32Array(MAX_RAUCH).fill(99),
     dauer: new Float32Array(MAX_RAUCH).fill(1), r0: new Float32Array(MAX_RAUCH), rMax: new Float32Array(MAX_RAUCH),
-    saat: new Float32Array(MAX_RAUCH), glut: new Float32Array(MAX_RAUCH), deckkraft: new Float32Array(MAX_RAUCH), zeiger: 0 };
+    saat: new Float32Array(MAX_RAUCH), glut: new Float32Array(MAX_RAUCH), deckkraft: new Float32Array(MAX_RAUCH), zeiger: 0,
+    jung: new Float32Array(MAX_RAUCH), kuehl: new Float32Array(MAX_RAUCH).fill(0.4) }; // R40: Deckkraft solange glühend, Abkühlzeit (s)
+  // R40 Funken: Ring (alle leben 0,25–1,8 s — ein reiner Ring reicht), glimm = 1 für langsame flackernde Glimmer
+  const F = { pos: new Float32Array(MAX_FUNKEN * 3), vel: new Float32Array(MAX_FUNKEN * 3), alter: new Float32Array(MAX_FUNKEN).fill(99),
+    dauer: new Float32Array(MAX_FUNKEN).fill(1), hell: new Float32Array(MAX_FUNKEN), saat: new Float32Array(MAX_FUNKEN), glimm: new Uint8Array(MAX_FUNKEN), zeiger: 0 };
+  let funkenKonto = 0; // Bruchteile der Funken-Anzahl (kein Zufall bei der Anzahl)
   const mRauchZaehler = new Uint8Array(NT); // je Turm: nur jeder MRAUCH_JEDER-te Schuss raucht
   let wuchtZaehler = 0; // R37: nur jeder WUCHT.jeder-te Vollgeschoss-Treffer sprüht
   // ueberschrieben: Effekte, die der volle Ring ersetzt hat, obwohl sie noch lebten/warteten (soll 0 bleiben)
-  const zaehler = { spuren: 0, gluehen: 0, wolken: 0, ueberschrieben: 0, fuellVerworfen: 0, fuellGesetzt: 0, belegt: 0 }; // belegt: lebende + wartende Wolken (letztes Bild)
+  const zaehler = { spuren: 0, gluehen: 0, wolken: 0, ueberschrieben: 0, fuellVerworfen: 0, fuellGesetzt: 0, belegt: 0, // belegt: lebende + wartende Wolken (letztes Bild)
+    funken: 0, funkenVerdraengt: 0, teilSpuren: 0, zerlegungen: 0, rumpfLicht: 0 }; // R40
 
   /** Nächster freier Platz ab dem Ring-Zeiger. WARUM Suche (R9): kurze (Mündungsrauch 0,3 s) und lange Effekte
    *  (Abschuss 5 s) mischen sich — ein reiner Ring ersetzte lebende Wolken, obwohl der Vorrat nur halb voll war.
@@ -207,10 +276,12 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     G.vel[i * 3] = vx; G.vel[i * 3 + 1] = vy; G.vel[i * 3 + 2] = vz;
     G.alter[i] = -verzoegerung; G.dauer[i] = dauer; G.groesse[i] = groesse; G.kraft[i] = kraft; G.art[i] = art;
   }
-  function neueWolke(x, y, z, r0, rMax, dauer, vx = 0, vy = 0, vz = 0, glut = 1, deckkraft = WOLKE_DECKKRAFT, verzoegerung = 0, groesseStreuen = true) {
-    setzeWolke(freierPlatz(W, MAX_RAUCH), rnd, x, y, z, r0, rMax, dauer, vx, vy, vz, glut, deckkraft, verzoegerung, groesseStreuen);
+  // jung/kuehl (R40): Deckkraft solange die Wolke glüht (fehlt = deckkraft → wie bisher) und Abkühlzeit der Temperatur
+  function neueWolke(x, y, z, r0, rMax, dauer, vx = 0, vy = 0, vz = 0, glut = 1, deckkraft = WOLKE_DECKKRAFT, verzoegerung = 0, groesseStreuen = true, jung = deckkraft, kuehl = 0.4) {
+    setzeWolke(freierPlatz(W, MAX_RAUCH), rnd, x, y, z, r0, rMax, dauer, vx, vy, vz, glut, deckkraft, verzoegerung, groesseStreuen, jung, kuehl);
   }
-  function setzeWolke(i, rnd, x, y, z, r0, rMax, dauer, vx, vy, vz, glut, deckkraft, verzoegerung, groesseStreuen) {
+  function setzeWolke(i, rnd, x, y, z, r0, rMax, dauer, vx, vy, vz, glut, deckkraft, verzoegerung, groesseStreuen, jung = deckkraft, kuehl = 0.4) {
+    W.jung[i] = jung; W.kuehl[i] = kuehl;
     W.pos[i * 3] = x; W.pos[i * 3 + 1] = y; W.pos[i * 3 + 2] = z;
     W.vel[i * 3] = vx + (rnd() - 0.5) * 3; W.vel[i * 3 + 1] = vy + (rnd() - 0.5) * 3; W.vel[i * 3 + 2] = vz + (rnd() - 0.5) * 3;
     W.alter[i] = -verzoegerung; W.dauer[i] = dauer; W.r0[i] = r0; W.saat[i] = rnd(); W.glut[i] = glut; W.deckkraft[i] = deckkraft;
@@ -236,6 +307,18 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
         }
         continue;
       }
+      if (so === 7) { // R40 Zerleger: Einzelrohr — Blitz größer als beim Zwilling, Rauch jeder 2. Schuss, Rückstoß
+        // WARUM vor dem Zweig „so >= 4“: der würde Sorte 7 sonst als Hauptbatterie zeichnen
+        neuesGluehen(p.x + s.richtung.x * 2, p.y + s.richtung.y * 2, p.z + s.richtung.z * 2, ZERLEGER.blitzM, ZERLEGER.blitzS, 1.2, 0, 0, vx, vy, vz);
+        if (k < NT && ++mRauchZaehler[k] >= ZERLEGER.rauchJeder) {
+          mRauchZaehler[k] = 0;
+          setzeWolke(freierPlatz(W, MAX_RAUCH), rndZ, p.x + s.richtung.x * 3, p.y + s.richtung.y * 3, p.z + s.richtung.z * 3, 1, 3.5, 0.45,
+            s.richtung.x * 8 + vx, s.richtung.y * 8 + vy, s.richtung.z * 8 + vz, 0, MRAUCH_DECKKRAFT, 0, true);
+        }
+        if (k < NT) rueck[k * 2 + ((s.rohr ?? 0) & 1)] = 0;
+        continue;
+      }
+      if (so === 8) continue; // Teile werden nicht abgefeuert (nur Sicherheit)
       if (so >= 4) { // Hauptbatterie (R23): großer Blitz + Rauch je Rohr, Rückstoß
         neuesGluehen(p.x + s.richtung.x * 3, p.y + s.richtung.y * 3, p.z + s.richtung.z * 3, SCHWER.blitzM, SCHWER.blitzS, 1.4, 0, 0, vx, vy, vz);
         neueWolke(p.x + s.richtung.x * 4, p.y + s.richtung.y * 4, p.z + s.richtung.z * 4, 1.5, SCHWER.rauchM, SCHWER.rauchS,
@@ -275,30 +358,93 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       }
       neueWolke(q.x, q.y, q.z, 2, 9, 1.2, -r.x * 8, -r.y * 8, -r.z * 8, 0.6, 0.35);
     }
+    // R40 Zerleger: Zerlegung der Granate (Ereignis zerlegungen; fehlt im alten Stand → nichts)
+    if (e.zerlegungen && e.zerlegungen.length) { teileBis = uhr + TEILE_NACHLAUF; for (const z of e.zerlegungen) zerlegung(z); }
     if (!e.detonationen.length) return;
     const leben = rw('lebenFaktor'), dauer = rw('explosionDauer'), deck = rw('rauchDeckkraft'), gr = rw('rauchGroesse'), hell = rw('explosionHell');
-    const kernGr = 0.8 + 0.2 * hell; // Glut wächst etwas mit (R13)
+    const kernGr = (0.8 + 0.2 * hell) * BALLEN.kernAnteil; // Glut wächst etwas mit (R13); R40: Kern-Fleck kleiner, der Ballen glüht selbst
+    const jung = rw('ballenDeckkraft'), kuehl = rw('glutDauer'), fn = rw('funken');
     for (const d of e.detonationen) {
       // R23: gewicht (fehlt = 1 → wie bisher) skaliert Kern und Hauptwolke; kleine Detonationen (Gatling) bekommen
       // anteilig Zusatz-Explosionen. WARUM: ~3× mehr Detonationen dürfen Rauch-/Glut-Vorrat und Kern-Budget nicht sprengen.
       const gw = d.gewicht ?? 1, gk = gw === 1 ? 1 : gw < 1 ? 0.7 : 1.5, gwW = gw === 1 ? 1 : gw < 1 ? 0.75 : 1.6;
-      neuesGluehen(d.pos.x, d.pos.y, d.pos.z, (d.art === 'nah' ? 13 : 11) * kernGr * gk, KERN_DAUER * dauer, gw < 1 ? hell * 0.75 : hell, 1);
-      // Sichtgröße ≈ Splitter-Wirkradius (Runde 7) beim Standard-Regler
-      // R23: Gatling-Detonation nur jede 2. mit Hauptwolke (Zähler) — WARUM: ohne das +70 % Wolken gegen R22 (Messung)
-      if (gw >= 1 || (wolkeKonto += 0.5) >= 1) { if (gw < 1) wolkeKonto -= 1;
-        neueWolke(d.pos.x, d.pos.y, d.pos.z, 6, WOLKE_R * gr * gwW, HAUPT_LEBEN * leben, 0, 0, 0, 1, deck); }
-      let anzahl = -1; // −1 = Regler (bisheriger Weg)
-      if (gw < 1) { zusatzKonto += Math.round(rw('zusatzAnzahl')) * gw; anzahl = Math.floor(zusatzKonto); zusatzKonto -= anzahl; }
-      zusatzExplosionen(d.pos, d.streu || 0, leben, dauer, deck, gr * (gw > 1 ? 1.3 : 1), hell, kernGr, anzahl);
+      if (d.sorte === 8) {
+        // R40 Zerleger-Teil: eigener Kern + IMMER eine eigene Wolke, KEINE Zusatz-Explosionen (≤ 1 + 6 Wolken je Granate;
+        // die 6 Teile sind die Fülle), Funken in Flugrichtung (vel, falls vorhanden). Eigener Zufall rndZ.
+        neuesGluehen(d.pos.x, d.pos.y, d.pos.z, (d.art === 'nah' ? 13 : 11) * kernGr * 0.85, KERN_DAUER * dauer * BALLEN.kernDauer, hell * 0.85, 1);
+        setzeWolke(freierPlatz(W, MAX_RAUCH), rndZ, d.pos.x, d.pos.y, d.pos.z, 5, WOLKE_R * gr * 0.9, HAUPT_LEBEN * leben, 0, 0, 0, 1, deck, 0, true, jung, kuehl);
+        const v = d.vel, vl = v ? Math.hypot(v.x, v.y, v.z) : 0;
+        if (vl > 1e-6) funkenBuendel(d.pos.x, d.pos.y, d.pos.z, FUNKEN.je * 0.8 * fn, v.x / vl, v.y / vl, v.z / vl, 0.9);
+        else funkenBuendel(d.pos.x, d.pos.y, d.pos.z, FUNKEN.je * 0.8 * fn);
+      } else {
+        neuesGluehen(d.pos.x, d.pos.y, d.pos.z, (d.art === 'nah' ? 13 : 11) * kernGr * gk, KERN_DAUER * dauer * BALLEN.kernDauer, gw < 1 ? hell * 0.75 : hell, 1);
+        // Sichtgröße ≈ Splitter-Wirkradius (Runde 7) beim Standard-Regler
+        // R23: Gatling-Detonation nur jede 2. mit Hauptwolke (Zähler) — WARUM: ohne das +70 % Wolken gegen R22 (Messung)
+        if (gw >= 1 || (wolkeKonto += 0.5) >= 1) { if (gw < 1) wolkeKonto -= 1;
+          neueWolke(d.pos.x, d.pos.y, d.pos.z, 6, WOLKE_R * gr * gwW, HAUPT_LEBEN * leben, 0, 0, 0, 1, deck, 0, true, jung, kuehl); }
+        funkenBuendel(d.pos.x, d.pos.y, d.pos.z, FUNKEN.je * (gw < 1 ? 0.5 : gw > 1 ? 2 : 1) * fn);
+        let anzahl = -1; // −1 = Regler (bisheriger Weg)
+        if (gw < 1) { zusatzKonto += Math.round(rw('zusatzAnzahl')) * gw; anzahl = Math.floor(zusatzKonto); zusatzKonto -= anzahl; }
+        zusatzExplosionen(d.pos, d.streu || 0, leben, dauer, deck, gr * (gw > 1 ? 1.3 : 1), hell, kernGr, anzahl, jung, kuehl, fn);
+      }
       // Detonations-Ring für die Füll-Flak (Quelle A)
       const j = detRing.zeiger; detRing.zeiger = (j + 1) % FUELL_RING;
       detRing.pos[j * 3] = d.pos.x; detRing.pos[j * 3 + 1] = d.pos.y; detRing.pos[j * 3 + 2] = d.pos.z; detRing.zeit[j] = uhr;
     }
   }
 
+  /** R40 Zerlegung (Ereignis { pos, richtung, vel?, turmIndex }): kleiner Blitz, kleiner Glutpuff, Funkenkegel nach vorn —
+   *  der Fächer der 6 Teile (Teil-Spuren) soll sichtbar aus einem Punkt aufgehen. Eigener Zufall rndZ. */
+  function zerlegung(z) {
+    const p = z.pos, r = z.richtung, v = z.vel, hell = rw('explosionHell'), gr = rw('rauchGroesse');
+    zaehler.zerlegungen++;
+    neuesGluehen(p.x, p.y, p.z, ZERLEGER.zerlegBlitz * (0.8 + 0.2 * hell), ZERLEGER.zerlegBlitzS * rw('explosionDauer'), ZERLEGER.zerlegKraft * hell, 1);
+    setzeWolke(freierPlatz(W, MAX_RAUCH), rndZ, p.x, p.y, p.z, 2, ZERLEGER.puffR * gr / GRAFIK_REGLER.rauchGroesse.standard,
+      ZERLEGER.puffLeben * rw('lebenFaktor') / GRAFIK_REGLER.lebenFaktor.standard, 0, 0, 0, 0.5, rw('rauchDeckkraft'), 0, true,
+      rw('ballenDeckkraft') * 0.7, rw('glutDauer') * 0.6);
+    // Kegel um die Flugrichtung; Funken fliegen mit einem Teil des Granatentempos mit (wie die Teile)
+    let rx = r ? r.x : 0, ry = r ? r.y : 0, rz = r ? r.z : 1;
+    const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
+    const k = ZERLEGER.funkenV;
+    funkenBuendel(p.x, p.y, p.z, ZERLEGER.funken * rw('funken'), rx, ry, rz, ZERLEGER.kegel, 0, v ? v.x * k : 0, v ? v.y * k : 0, v ? v.z * k : 0);
+  }
+
+  /** R40 Funken: anzahl (Bruchteile über ein Konto, kein Zufall bei der Zahl) an (x, y, z). Richtung gleichverteilt oder im
+   *  Kegel (halber Winkel kegel rad) um (rx, ry, rz); Grundtempo (bx, by, bz); nurGlimm = nur langsame Glimmer (Füll-Flak).
+   *  Ring mit kurzer Suche (≤ FUNKEN_SUCHE Plätze): Glimmer (bis 1,8 s) und schnelle Funken (≤ 0,9 s) mischen sich, ein reiner
+   *  Ring ersetzte bei Feuerstößen lebende Glimmer (Messung R40: 154 im Bollwerk-Gefecht). Ist auch nach der Suche
+   *  alles belegt, wird ersetzt und funkenVerdraengt gezählt (soll im Gefecht 0 bleiben). */
+  function funkenBuendel(x, y, z, anzahl, rx = 0, ry = 0, rz = 0, kegel = 0, verz = 0, bx = 0, by = 0, bz = 0, nurGlimm = false) {
+    funkenKonto += zaehler.funken > FUNKEN_DROSSEL * MAX_FUNKEN ? anzahl * 0.5 : anzahl;
+    const n = Math.floor(funkenKonto); funkenKonto -= n;
+    const tk = Math.tan(kegel);
+    for (let m = 0; m < n; m++) {
+      let i = F.zeiger;
+      for (let s = 0; s < FUNKEN_SUCHE && F.alter[i] < F.dauer[i]; s++) i = (i + 1) % MAX_FUNKEN;
+      F.zeiger = (i + 1) % MAX_FUNKEN;
+      if (F.alter[i] < F.dauer[i]) zaehler.funkenVerdraengt++;
+      const glimm = nurGlimm || rndS() < FUNKEN.glimmAnteil;
+      const cz = 2 * rndS() - 1, phi = ZWEI_PI * rndS(), sz = Math.sqrt(1 - cz * cz);
+      let dx = sz * Math.cos(phi), dy = sz * Math.sin(phi), dz = cz;
+      if (kegel > 0) { // in den Kegel ziehen: Achse + Kugelrichtung × tan(kegel) · √zufall, dann normieren
+        const t = tk * Math.sqrt(rndS());
+        dx = rx + dx * t; dy = ry + dy * t; dz = rz + dz * t;
+        const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+      }
+      const V = glimm ? FUNKEN.glimmV : FUNKEN.v, v = V[0] + rndS() * (V[1] - V[0]);
+      const L = glimm ? FUNKEN.glimmLeben : FUNKEN.leben;
+      const j = i * 3;
+      F.pos[j] = x; F.pos[j + 1] = y; F.pos[j + 2] = z;
+      F.vel[j] = bx + dx * v; F.vel[j + 1] = by + dy * v; F.vel[j + 2] = bz + dz * v;
+      F.alter[i] = -verz; F.dauer[i] = L[0] + rndS() * (L[1] - L[0]);
+      F.hell[i] = glimm ? FUNKEN.glimmHell : FUNKEN.hell * (0.6 + 0.4 * rndS());
+      F.glimm[i] = glimm ? 1 : 0; F.saat[i] = rndS() * ZWEI_PI;
+    }
+  }
+
   /** Kleinere, leicht verzögerte Explosionen um den Zündpunkt (nur Grafik, R9/R10); streu = benutzte Streuung (m).
    *  Anzahl/Weite/Leben/Dauer/Deckkraft/Größe aus den Reglern (R11); Standard = R10 (gleich viele rnd-Aufrufe). */
-  function zusatzExplosionen(p, streu, leben, dauer, deck, gr, hell = 1, kernGr = 1, anzahlVorgabe = -1) {
+  function zusatzExplosionen(p, streu, leben, dauer, deck, gr, hell = 1, kernGr = 1, anzahlVorgabe = -1, jung = deck, kuehl = 0.4, fn = 0) {
     const Z = ZUSATZ, weite = rw('zusatzWeite'), anzahl = anzahlVorgabe >= 0 ? anzahlVorgabe : Math.round(rw('zusatzAnzahl'));
     const vMax = Math.min(Z.versatz[2], Math.max(Z.versatz[1], Z.versatz[1] + Z.versatzJeStreu * streu));
     for (let k = 0; k < anzahl; k++) {
@@ -309,7 +455,9 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       // ab der 5. Explosion eine Runde später (0,04 s je Runde) — WARUM: sonst blitzen je zwei gleichzeitig
       const nv = Z.verzoegerung.length, warte = Z.verzoegerung[k % nv] + 0.04 * Math.floor(k / nv) + rnd() * Z.verzoegerungStreu;
       neuesGluehen(x, y, z, (Z.kern[0] + rnd() * (Z.kern[1] - Z.kern[0])) * kernGr, Z.kernDauer * dauer, Z.kernKraft * hell, 1, warte);
-      neueWolke(x, y, z, 3, WOLKE_R * gr * (Z.wolke[0] + rnd() * (Z.wolke[1] - Z.wolke[0])), Z.leben * leben, 0, 0, 0, Z.glut, deck, warte, false);
+      // R40: Zusatz-Wolken glühen als Ballen mit (BALLEN.zusatzGlut statt Z.glut) — gleich viele rnd-Aufrufe wie bisher
+      neueWolke(x, y, z, 3, WOLKE_R * gr * (Z.wolke[0] + rnd() * (Z.wolke[1] - Z.wolke[0])), Z.leben * leben, 0, 0, 0, BALLEN.zusatzGlut, deck, warte, false, jung, kuehl);
+      if (fn > 0) funkenBuendel(x, y, z, FUNKEN.zusatz * fn, 0, 0, 0, 0, warte);
     }
   }
 
@@ -322,11 +470,12 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       const vx = rnd() - 0.5, vy = rnd() - 0.5, vz = rnd() - 0.5, l = Math.hypot(vx, vy, vz) || 1, v = (10 + rnd() * 12) * g;
       neueWolke(pos.x + vx / l * 5 * g, pos.y + vy / l * 5 * g, pos.z + vz / l * 5 * g, 8 * g, 46 * g, 4 + rnd() * 1.5, vx / l * v, vy / l * v, vz / l * v);
     }
+    funkenBuendel(pos.x, pos.y, pos.z, 30 * g * rw('funken')); // R40: ein Abschuss sprüht kräftig
   }
 
   // ---------- Füll-Flak (R11) ----------
   const detRing = { pos: new Float32Array(FUELL_RING * 3), zeit: new Float32Array(FUELL_RING).fill(-1e9), zeiger: 0 };
-  let uhr = 0, fuellRest = 0, schussUhr = -1e9;
+  let uhr = 0, fuellRest = 0, schussUhr = -1e9, teileBis = -1e9;
   const qa = new THREE.Vector3(), qb = new THREE.Vector3(), qe = new THREE.Vector3(), qr = new THREE.Vector3(), qo = new THREE.Vector3();
   const rahmenQ = new THREE.Quaternion();
   const OBEN = new THREE.Vector3(0, 1, 0), fuellPunkt = new THREE.Vector3();
@@ -389,6 +538,8 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       zaehler.belegt++; zaehler.fuellGesetzt++;
       setzeWolke(i, rndF, fuellPunkt.x, fuellPunkt.y, fuellPunkt.z, 4, WOLKE_R * gr * (0.5 + 0.4 * rndF()),
         ZUSATZ.leben * leben * (0.8 + 0.4 * rndF()), 0, 0, 0, FUELL_GLUT, deck, 0, false);
+      // R40: ein paar Glimmer je Füll-Wolke — WARUM: der Funkenstaub soll den Raum ZWISCHEN den Explosionen füllen
+      funkenBuendel(fuellPunkt.x, fuellPunkt.y, fuellPunkt.z, FUNKEN.fuell * rw('funken'), 0, 0, 0, 0, 0, 0, 0, 0, true);
     }
   }
 
@@ -406,6 +557,13 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     const hoehe = (globalThis.innerHeight || 1080);
     uPixel.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / hoehe;
     rauchMat.uniforms.uSonne.value.copy(SONNE_RICHTUNG).transformDirection(camera.matrixWorldInverse);
+    // R40: Form und Lichthof wirken auf ALLE lebenden Effekte (WARUM erlaubt: sie verschieben nichts, ändern nur das Aussehen)
+    rauchMat.uniforms.uKlumpen.value = rw('klumpen');
+    gluehMat.uniforms.uHof.value = rw('lichthof');
+    // Schiffsmitte für das Rumpf-Licht (Labor: Prüfstand im Ursprung)
+    const RA_ = flak.rahmen && flak.rahmen.aktiv ? flak.rahmen.pos : null;
+    const mx = RA_ ? RA_.x : 0, my = RA_ ? RA_.y : 0, mz = RA_ ? RA_.z : 0;
+    let lx = 0, ly = 0, lz = 0, lsum = 0;
 
     // Türme: interpolierte Winkel + Rückstoß
     for (let i = 0; i < NT; i++) {
@@ -421,7 +579,9 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
         for (let r = 0; r < B.length; r++) B[r].rotation.z = drehPhase[i] + r * 0.5;
         continue;
       }
-      const schwer = t.typ === 'schwer', RU = schwer ? SCHWER.rueck : RUECK, RZ = schwer ? SCHWER.rueckZeit : RUECK_ZEIT;
+      // R40: Zerleger = Einzelrohr (rohre[1] fehlt → wird unten übersprungen), eigener Rückstoß
+      const schwer = t.typ === 'schwer', zl = t.typ === 'zerleger';
+      const RU = schwer ? SCHWER.rueck : zl ? ZERLEGER.rueck : RUECK, RZ = schwer ? SCHWER.rueckZeit : zl ? ZERLEGER.rueckZeit : RUECK_ZEIT;
       for (let r = 0; r < 2; r++) {
         const k = i * 2 + r, z = (rueck[k] += dt);
         if (!m.rohre[r]) continue;
@@ -436,10 +596,10 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     const fr = flak.rahmen && flak.rahmen.aktiv ? flak.rahmen.vel : null;
     const sx = fr ? fr.x : 0, sy = fr ? fr.y : 0, sz = fr ? fr.z : 0;
     let n = 0;
-    for (let i = 0; i < gs.max && n < MAX_SPUR; i++) {
+    for (let i = 0; i < gs.max && n < MAX_SPUR - TEIL_RESERVE; i++) {
       // Spur nur für Leuchtspur-Granaten (Runde 7) — außer regler.spurImmer (R13, Knopf „Leuchtspur dauerhaft“, nur Optik)
       const echt = gs.leucht[i] === 1, so = gs.sorte ? gs.sorte[i] : 0, panzer = so === 5, gatling = so === 2 || so === 3 || so === 6;
-      if (!gs.aktiv[i] || (!echt && !panzer && !regler.spurImmer)) continue;
+      if (!gs.aktiv[i] || so === 8 || (!echt && !panzer && !regler.spurImmer)) continue; // R40: Teile (8) im 2. Durchlauf
       // R23: Gatling-Granaten ohne Leuchtspur-Befehl nur jede 3. als Dauerspur (Vorrat 640 bei ~1000 Granaten im Flug)
       // Echte Leuchtspur der Gatling (KI im Nahbereich: alle Türme) jede 2. — WARUM: sonst 563 von 640 Spuren belegt
       // (Messung R23 nach KI-Merge); auch echte Gatlings tragen Leuchtspur nur in jeder n-ten Patrone.
@@ -464,6 +624,22 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       S[n * 3] = x - vx * l; S[n * 3 + 1] = y - vy * l; S[n * 3 + 2] = z - vz * l;
       H[n] = hell; AN[n] = anteil; n++;
     }
+    // R40 Zerleger-Teile (geschosse.sorte 8): IMMER sichtbar (auch ohne Leuchtspur-Befehl/spurImmer), kurze helle Spur ab
+    // dem Zerlegepunkt (alter 0) → der Fächer geht sichtbar auf. Eigene Reserve (TEIL_RESERVE), Schleife nur kurz nach
+    // einer Zerlegung.
+    let teile = 0;
+    if (gs.sorte && uhr < teileBis) for (let i = 0; i < gs.max && n < MAX_SPUR; i++) {
+      if (!gs.aktiv[i] || gs.sorte[i] !== 8) continue;
+      const j = i * 3;
+      const vx = gs.vel[j] - sx, vy = gs.vel[j + 1] - sy, vz = gs.vel[j + 2] - sz, v = Math.hypot(vx, vy, vz) || 1;
+      const strecke = (gs.alter[i] + alpha) * v * SIM_DT, l = Math.min(TEIL_SPUR.laenge, strecke) / v;
+      const x = gs.vorPos[j] + (gs.pos[j] - gs.vorPos[j]) * alpha, y = gs.vorPos[j + 1] + (gs.pos[j + 1] - gs.vorPos[j + 1]) * alpha,
+        z = gs.vorPos[j + 2] + (gs.pos[j + 2] - gs.vorPos[j + 2]) * alpha;
+      K[n * 3] = x; K[n * 3 + 1] = y; K[n * 3 + 2] = z;
+      S[n * 3] = x - vx * l; S[n * 3 + 1] = y - vy * l; S[n * 3 + 2] = z - vz * l;
+      H[n] = TEIL_SPUR.hell; AN[n] = 1; n++; teile++;
+    }
+    zaehler.teilSpuren = teile;
     spur.g.instanceCount = zaehler.spuren = n;
     spur.puffer.aKopf.needsUpdate = spur.puffer.aSchweif.needsUpdate = spur.puffer.aHell.needsUpdate = spur.puffer.aAnteil.needsUpdate = true;
    
@@ -487,11 +663,19 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
         gr = G.groesse[i] * (0.35 + 0.65 * Math.sqrt(Math.min(1, a / 0.12)));
       }
       k *= G.kraft[i];
-      if (G.art[i] === 1) { kernKraftVorher += G.kraft[i]; k *= budget; }
       GP[n * 3] = G.pos[i * 3]; GP[n * 3 + 1] = G.pos[i * 3 + 1]; GP[n * 3 + 2] = G.pos[i * 3 + 2];
       // Nahe der Kamera: Größe auf Bildschirm-Pixel deckeln, Helligkeit dämpfen (sonst füllt Bloom das halbe Bild)
       const ex = G.pos[i * 3] - kamPos.x, ey = G.pos[i * 3 + 1] - kamPos.y, ez = G.pos[i * 3 + 2] - kamPos.z;
       const d = Math.max(1, Math.hypot(ex, ey, ez));
+      // R40 Kern-Budget nach Bildgröße: ein Kern zählt mit (Bildradius / KERN_BUDGET_PX), 0,1 … 1. WARUM: das Budget soll
+      // die weiße Fläche naher, überlappender Kerne verhindern — ferne Punkte (wenige px) machen keine Fläche und sollen
+      // bei > 100 Treffern im Bild nicht mitgedämpft werden.
+      if (G.art[i] === 1) { kernKraftVorher += G.kraft[i] * klemme(gr / (uPixel.value * d) / KERN_BUDGET_PX, 0.1, 1); k *= budget; }
+      if (G.art[i] !== 0) { // R40 Rumpf-Licht: Kerne/Abschüsse um die Schiffsmitte
+        const qx = G.pos[i * 3] - mx, qy = G.pos[i * 3 + 1] - my, qz = G.pos[i * 3 + 2] - mz, q2 = Math.max(qx * qx + qy * qy + qz * qz, RUMPF.nah * RUMPF.nah);
+        const w = 0.3 * Math.min(k, 4) * gr * gr / q2, ql = Math.sqrt(q2);
+        lx += w * qx / ql; ly += w * qy / ql; lz += w * qz / ql; lsum += w;
+      }
       gr = Math.min(gr, (G.art[i] === 0 ? BLITZ_PX : KERN_PX) * uPixel.value * d);
       const t = Math.min(1, Math.max(0, (d - NAH_MIN) / (NAH_VOLL - NAH_MIN)));
       k *= 0.12 + 0.88 * t * t * (3 - 2 * t);
@@ -524,13 +708,56 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       RP[n * 3] = W.pos[i * 3]; RP[n * 3 + 1] = W.pos[i * 3 + 1]; RP[n * 3 + 2] = W.pos[i * 3 + 2];
       // Radius: schnell auf rMax (0,4 s), danach langsam weiter
       RR[n] = W.r0[i] + (W.rMax[i] - W.r0[i]) * (1 - Math.exp(-a / 0.13)) + a * 1.5;
-      RA[n] = Math.min(1, a / 0.05) * W.deckkraft[i] * (1 - u) ** 1.4;
-      RG[n] = Math.max(0, 1 - a / 0.4) * W.glut[i];
+      // R40: Deckkraft jung (glühender Ballen) → alt (Rauch) zwischen deckAb und deckBis × Abkühlzeit; jung = alt → wie bisher
+      const kuehl = W.kuehl[i], jw = W.jung[i], aw = W.deckkraft[i];
+      let deckNun = aw;
+      if (jw !== aw) { const s = klemme((a - BALLEN.deckAb * kuehl) / ((BALLEN.deckBis - BALLEN.deckAb) * kuehl), 0, 1); deckNun = jw + (aw - jw) * s * s * (3 - 2 * s); }
+      RA[n] = Math.min(1, a / 0.05) * deckNun * (1 - u) ** 1.4;
+      // R40: aGlut = Temperatur (Shader-Rampe Kern → Glut → Rand → Rauch), kühlt in kuehl s ab
+      const T = a < kuehl ? W.glut[i] * (1 - (a / kuehl) * (a / kuehl)) : 0;
+      RG[n] = T;
       RS[n] = W.saat[i];
+      if (T > 0.02) { // R40 Rumpf-Licht: glühende Ballen um die Schiffsmitte
+        const qx = W.pos[i * 3] - mx, qy = W.pos[i * 3 + 1] - my, qz = W.pos[i * 3 + 2] - mz, q2 = Math.max(qx * qx + qy * qy + qz * qz, RUMPF.nah * RUMPF.nah);
+        const w = T * T * RR[n] * RR[n] * RA[n] / q2, ql = Math.sqrt(q2);
+        lx += w * qx / ql; ly += w * qy / ql; lz += w * qz / ql; lsum += w;
+      }
     }
     rauch.g.instanceCount = zaehler.wolken = n; zaehler.belegt = belegt;
     for (const a of rauchListe) a.needsUpdate = true;
+
+    // R40 Funkenstaub: altern, fliegen, Strich = Bewegung relativ zum Schiff über FUNKEN.blur s (Bewegungsunschärfe)
+    const FK = funk.puffer.aKopf.array, FS = funk.puffer.aSchweif.array, FH = funk.puffer.aHell.array;
+    const bremseF = Math.exp(-dt * FUNKEN.bremse);
+    n = 0;
+    for (let i = 0; i < MAX_FUNKEN; i++) {
+      const a = (F.alter[i] += dt);
+      if (a < 0 || a >= F.dauer[i]) continue; // a < 0: wartet (verzögerte Zusatz-Explosion)
+      const j = i * 3;
+      F.pos[j] += F.vel[j] * dt; F.pos[j + 1] += F.vel[j + 1] * dt; F.pos[j + 2] += F.vel[j + 2] * dt;
+      F.vel[j] *= bremseF; F.vel[j + 1] *= bremseF; F.vel[j + 2] *= bremseF;
+      const u = a / F.dauer[i];
+      let h = F.hell[i] * (1 - u) ** 1.5 * Math.min(1, a / 0.03);
+      if (F.glimm[i]) h *= 0.55 + 0.45 * Math.sin(a * 23 + F.saat[i]); // Glimmer flackern
+      let ux = F.vel[j] - sx, uy = F.vel[j + 1] - sy, uz = F.vel[j + 2] - sz;
+      let ul = Math.hypot(ux, uy, uz);
+      if (ul < 1e-6) { ux = 0; uy = 1; uz = 0; ul = 1; }
+      const L = klemme(ul * FUNKEN.blur, FUNKEN.laenge[0], FUNKEN.laenge[1]) / ul;
+      FK[n * 3] = F.pos[j]; FK[n * 3 + 1] = F.pos[j + 1]; FK[n * 3 + 2] = F.pos[j + 2];
+      FS[n * 3] = F.pos[j] - ux * L; FS[n * 3 + 1] = F.pos[j + 1] - uy * L; FS[n * 3 + 2] = F.pos[j + 2] - uz * L;
+      FH[n] = h; n++;
+    }
+    funk.g.instanceCount = zaehler.funken = n;
+    for (const a of funkListe) a.needsUpdate = true;
+
+    // R40 Rumpf warm: Richtung + Stärke geglättet an den Renderer (färbt die vorhandene Halbkugel-Leuchte, renderer.js)
+    const ziel = Math.min(RUMPF.max, lsum * RUMPF.k), f = Math.min(1, dt / RUMPF.tau);
+    rumpf.staerke += (ziel - rumpf.staerke) * f;
+    if (lsum > 0) { const ll = Math.hypot(lx, ly, lz) || 1; rumpf.x += (lx / ll - rumpf.x) * f; rumpf.y += (ly / ll - rumpf.y) * f; rumpf.z += (lz / ll - rumpf.z) * f; }
+    zaehler.rumpfLicht = rumpf.staerke * rw('rumpfLicht');
+    scene.userData.setzeFlakLicht?.(rumpf.x, rumpf.y, rumpf.z, zaehler.rumpfLicht);
   }
+  const rumpf = { x: 0, y: 1, z: 0, staerke: 0 }; // R40 geglättetes Rumpf-Licht (Richtung Welt, Stärke 0..1)
 
   // ---------- R36: Flak-Puff der Nahabwehr (Explosion auf der Blasen-Oberfläche) ----------
   const rndP = zufall(7331); // WARUM eigener Zufall: Puffs dürfen die Folge der Flak-Effekte nicht verschieben
@@ -539,8 +766,10 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   function puff(pos, groesse = 1) {
     const g = groesse, hell = rw('explosionHell'), deck = rw('rauchDeckkraft');
     neuesGluehen(pos.x, pos.y, pos.z, 6 * g * (0.8 + 0.2 * hell), 0.14 * rw('explosionDauer'), hell * 0.8, 1);
-    setzeWolke(freierPlatz(W, MAX_RAUCH), rndP, pos.x, pos.y, pos.z, 1.5 * g, 24 * g * rw('rauchGroesse'), 3.5 * rw('lebenFaktor'), 0, 0, 0, 0.8, deck * 0.8, 0, true);
+    setzeWolke(freierPlatz(W, MAX_RAUCH), rndP, pos.x, pos.y, pos.z, 1.5 * g, 24 * g * rw('rauchGroesse'), 3.5 * rw('lebenFaktor'), 0, 0, 0, 0.8, deck * 0.8, 0, true,
+      rw('ballenDeckkraft') * 0.8, rw('glutDauer'));
+    funkenBuendel(pos.x, pos.y, pos.z, 6 * g * rw('funken'));
   }
 
-  return { nachSchritt, aktualisiere, explosion, puff, regler, zaehler, gruppe, maxWolken: MAX_RAUCH };
+  return { nachSchritt, aktualisiere, explosion, puff, regler, zaehler, gruppe, maxWolken: MAX_RAUCH, maxFunken: MAX_FUNKEN };
 }
