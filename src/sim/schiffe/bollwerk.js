@@ -1,8 +1,8 @@
 // ZWECK: Daten des Schlachtträgers „BT-12 Bollwerk“: Rumpf-Querschnitte, Türme, Kollisionskugeln (ohne three).
 // LIEFERT: TEILE (Querschnitte je Rumpfteil), POD_X/POD_Y, BOLLWERK = { name, kennung, laenge, teile, kugeln, tuerme }
 // REGEL: Querschnitte NUR hier — grafik/schiff/bollwerk.js baut daraus die Lofts (außer TEILE.details = Grafik-Anbauten
-//        als Quader, nur für Fußpunkt/Rumpf-Sperre/Kugel-Deckung). Maße in m, Schiff lokal. 21 Türme (R14: +10 PDC,
-//        R40: +4 Zerleger, ids 17–20).
+//        als Quader, nur für Fußpunkt/Rumpf-Sperre/Kugel-Deckung). Maße in m, Schiff lokal. 25 Türme (R14: +10 PDC,
+//        R40: +4 Zerleger, ids 17–20; R41: +4 Schrotkästen, ids 21–24).
 import { turmDaten } from './turm.js';
 import { alleTeile } from './rumpf.js';
 
@@ -87,6 +87,19 @@ const ROH = [
   // Rumpf verdeckt; so schießen die Zerleger über den Rumpf hinweg auch auf die andere Seite (Messung: schussfeld).
   ...[[19, -4, true], [9, 100, false]].flatMap(([x, z, oben]) =>
     [1, -1].map((s) => ({ x: s * x, z, oben, typ: 'zerleger', s: 1.1, gier: VOLL, nick: [-0.15, 1.45] }))),
+  // R41 (Nutzer: „Schrotflinte … viele kleine Geschosse sprühen heraus“, E-R41-5): vier Schrotkästen, ids 21–24, am ENDE
+  // (Turmnummern 0–20 bleiben). Alle auf der Mittellinie, je ein Paar Bug/Heck oben und unten — zusammen erreichen sie
+  // 99 % aller Richtungen (Messung tests/schiffe.mjs 6). Plätze aus einer Rasterprobe (flach, ≥ 80 % tragend, frei vom
+  // Schwenkkreis der Nachbarn): 21 oben z 76 auf der Panzerstufe PANZER2 zwischen Flak-Paar z 62 und Bugturm z 98;
+  // 22 oben z −70 auf dem Heckpanzer vor der Stufe des Heckturms; 23 unten z 86 auf dem Kielsporn (z 90+ läge im
+  // Schwenkkreis der Zerleger z 100, z 70 nur halb auf dem Sporn); 24 unten z −74 in der Gasse zwischen den Kühlrippen.
+  // WARUM nicht auf dem Triebwerksblock (z −122, dort sähen sie mehr): die Zentrale zählt Treffer ≤ 16 m an einem Turm
+  // als Waffen-Treffer (ZENTRALE.turmRadius) — der Antrieb wäre von hinten kaum noch zu beschädigen.
+  // WARUM s 1,0, Gier VOLL: die Rumpf-Sperre nimmt je Sektor, was der Rumpf verdeckt.
+  // Bekannt: 21 (Kopf y ≈ 19,8) liegt im schmalen Kegel des Halsturms (id 3, Zapfen y 18,7) nach vorn unten, 22 (Kopf
+  // y ≈ 20,8) ebenso für den Heckturm (id 4, Zapfen y 22,4) — die Nachbar-Sperre der Flak hält beide frei.
+  ...[[76, true], [-70, true], [86, false], [-74, false]].map(([z, oben]) =>
+    ({ x: 0, z, oben, typ: 'schrot', s: 1, gier: VOLL, nick: [-0.15, 1.45] })),
 ];
 
 export const BOLLWERK = {
