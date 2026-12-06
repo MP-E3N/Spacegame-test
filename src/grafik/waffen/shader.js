@@ -1,6 +1,6 @@
 // ZWECK: Shader der Flak-Effekte (Leuchtspur, Glühen = Mündungsblitz + Detonationskern, Rauchwolke mit Fake-Licht).
-// LIEFERT: spurMaterial({ breite?, farbeRand?, farbeKern?, bruecke? (R39: Gatling-Spur mit aAnteil) }), gluehMaterial({ minPx?, rand?, hof? }),
-//          rauchMaterial({ blumenkohl? }) → THREE.ShaderMaterial (gemeinsame Uniform uPixel,
+// LIEFERT: spurMaterial({ breite?, farbeRand?, farbeKern?, bruecke? (R39: Gatling-Spur mit aAnteil), minPx? (R41) }), gluehMaterial({ minPx?, rand?, hof? }),
+//          rauchMaterial({ blumenkohl? }), rauchBandMaterial() (R41) → THREE.ShaderMaterial (gemeinsame Uniform uPixel,
 //          R37: gemeinsame Uniform uSonne aller Rauch-Materialien — die Flak-Grafik setzt beide je Bild)
 // R40 (Nutzer: „Look der Flak-Sperre nach den Referenzbildern“): zwei OPTIONEN, ohne sie bleibt jeder Shader wie bisher
 //          (Raketen, Angreifer, NB nutzen die alten Varianten):
@@ -8,6 +8,10 @@
 //            Rauch über aGlut (= Temperatur 0..1), Uniform uKlumpen (0 = Kugel wie bisher, 1 = Blumenkohl).
 //          · gluehMaterial({ hof: true, minPx }) — ferne Kerne bekommen einen weichen Lichthof (Uniform uHof) und eine
 //            Mindestgröße in px (sonst flimmern ferne Treffer unter 1 px weg).
+// R41 (Nutzer: „Geschosse von Artillerie und Zerleger größer und mit dünnem Rauchschweif“):
+//          · spurMaterial({ minPx }) — Mindestbreite in px als Uniform (Standard 1 = bisherige Rechnung, gleicher Shader-Code
+//            für Funken/Angreifer → kein zusätzliches Programm). Die Gatling-Brücke bleibt unverändert.
+//          · rauchBandMaterial() — dünner Rauchschweif aus stehenden Band-Segmenten (neues Programm, einmal beim Start).
 // REGEL: Alle Effekte sind Billboards auf InstancedBufferGeometry (ein Draw-Call je Art), Welt-Koordinaten in den
 //        Attributen, Mesh im Ursprung. HDR gedeckelt (min 30), pow nur mit max(basis, 0). Kein Licht in der Szene nötig.
 import * as THREE from 'three';
@@ -26,14 +30,15 @@ const additiv = { side: THREE.DoubleSide, transparent: true, depthWrite: false, 
  *  Längsprofil (auf diesen Teil gestaucht), der Rest dahinter leuchtet konstant mit bruecke × Kopf-Helligkeit (Verbindung
  *  zum Kopf des vorigen Bildes, siehe flakgrafik GATLING_SPUR). aAnteil = 1 ergibt genau das alte Profil.
  *  Ohne bruecke (Angreifer, Raketen, NB-PDC) bleibt der Shader unverändert. */
-export function spurMaterial({ breite = 0.35, farbeRand = [1.0, 0.42, 0.10], farbeKern = [1.0, 0.85, 0.55], bruecke = 0 } = {}) {
+export function spurMaterial({ breite = 0.35, farbeRand = [1.0, 0.42, 0.10], farbeKern = [1.0, 0.85, 0.55], bruecke = 0, minPx = 1 } = {}) {
   if (bruecke > 0) return spurMaterialBruecke(breite, farbeRand, farbeKern, bruecke);
   return new THREE.ShaderMaterial({
     ...additiv,
-    uniforms: { uPixel, uBreite: { value: breite }, uRand: { value: new THREE.Vector3(...farbeRand) }, uKern: { value: new THREE.Vector3(...farbeKern) } }, // m (R8: 0,7 -> 0,35, Nutzer: "kleiner")
+    uniforms: { uPixel, uBreite: { value: breite }, uRand: { value: new THREE.Vector3(...farbeRand) }, uKern: { value: new THREE.Vector3(...farbeKern) }, // m (R8: 0,7 -> 0,35, Nutzer: "kleiner")
+      uMinPx: { value: minPx } }, // R41: Mindestbreite in px (Standard 1 = genau wie bis R40)
     vertexShader: /* glsl */`
       attribute vec3 aKopf; attribute vec3 aSchweif; attribute float aHell;
-      uniform float uPixel; uniform float uBreite;
+      uniform float uPixel; uniform float uBreite; uniform float uMinPx;
       varying vec2 vUv; varying float vHell;
       void main() {
         vec3 p = mix(aSchweif, aKopf, position.y);
@@ -41,7 +46,9 @@ export function spurMaterial({ breite = 0.35, farbeRand = [1.0, 0.42, 0.10], far
         vec3 zurKam = cameraPosition - p;
         vec3 seite = normalize(cross(achse, zurKam) + vec3(1e-6));
         // WARUM Mindestbreite + Helligkeit x Flaechenverhaeltnis: ferne Spuren duenner als 1 px blinken sonst unter Bloom
-        float b = max(uBreite, 1.0 * uPixel * length(zurKam)); // mind. 1 px
+        // R41: Mindestbreite uMinPx (schwere Granaten 2 px) — WARUM: ab ~650 m wären 0,35 m und 0,7 m beide 1 px breit,
+        // „doppelt so groß“ würde dort nur doppelt so hell statt doppelt so breit
+        float b = max(uBreite, uMinPx * uPixel * length(zurKam)); // mind. uMinPx px
         vHell = aHell * uBreite / b;
         p += seite * position.x * b * 0.5;
         vUv = position.xy;
@@ -191,6 +198,55 @@ function gluehMaterialHof(minPx) {
         vec3 grau = vec3(dot(vFarbe, vec3(0.3333)));
         vec3 c = vFarbe * f + mix(vFarbe, grau, 0.5) * hof;
         gl_FragColor = vec4(min(c, vec3(30.0)), 1.0);
+      }`,
+  });
+}
+
+// ---------- R41: Rauchschweif als Band aus stehenden Segmenten ----------
+/** Dünner Rauchschweif der schweren Granaten (Sorten 4/5/7). Ein Segment = Band von aA nach aB (WELT, Quad wie die
+ *  Leuchtspur: x quer −1..1, y längs 0..1), zur Kamera gedreht, Breite aBreite (m), Deckkraft aAlpha. Fake-Licht wie
+ *  rauchMaterial(): das Band wird als dünner Zylinder beleuchtet (Normale aus Querlage + Blick), Wrap-Sonne + Silberrand
+ *  im Gegenlicht. Vormultipliertes Alpha wie rauchMaterial().
+ *  Mindestbreite uMinPx px; schmaler gezeichnete Segmente werden verbreitert und um √(Breite/b) dünner — WARUM Wurzel
+ *  statt Flächenverhältnis (Leuchtspur): ein 1-m-Schweif in 2 km wäre sonst fast unsichtbar, der Nutzer will ihn „hinter
+ *  jedem Geschoss sehen“; dunkler Rauch flimmert unter Bloom nicht wie eine helle Spur.
+ *  Nahe der Kamera (< 6 m) ausgeblendet: ein Segment quer durchs Bild wäre eine graue Wand. */
+export function rauchBandMaterial({ minPx = 1.5 } = {}) {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, transparent: true, depthWrite: false, depthTest: true,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, premultipliedAlpha: true,
+    uniforms: { uPixel, uSonne, uMinPx: { value: minPx } },
+    vertexShader: /* glsl */`
+      attribute vec3 aA; attribute vec3 aB; attribute float aBreite; attribute float aAlpha;
+      uniform float uPixel; uniform float uMinPx;
+      varying vec2 vUv; varying float vAlpha; varying vec3 vSeite;
+      void main() {
+        vec3 p = mix(aA, aB, position.y);
+        vec3 achse = aB - aA + vec3(0.0, 1e-4, 0.0);
+        vec3 zurKam = cameraPosition - p;
+        float dist = length(zurKam);
+        vec3 seite = normalize(cross(achse, zurKam) + vec3(1e-6));
+        float b = max(aBreite, uMinPx * uPixel * dist);
+        vAlpha = aAlpha * sqrt(aBreite / b) * smoothstep(6.0, 30.0, dist);
+        p += seite * position.x * b * 0.5;
+        vUv = position.xy;
+        vSeite = normalize((viewMatrix * vec4(seite, 0.0)).xyz);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uSonne; // Sonnenrichtung im Kamera-Raum
+      varying vec2 vUv; varying float vAlpha; varying vec3 vSeite;
+      void main() {
+        float x = clamp(vUv.x, -1.0, 1.0);
+        float quer = max(1.0 - abs(x), 0.0);
+        if (vAlpha <= 0.002) discard;
+        vec3 n = normalize(vSeite * x + vec3(0.0, 0.0, 1.0) * sqrt(max(1.0 - x * x, 0.0)));
+        float wrap = clamp((dot(n, uSonne) + 0.5) / 1.5, 0.0, 1.0);
+        vec3 farbe = vec3(0.2, 0.19, 0.18) * (wrap * 3.2 + 0.06);
+        farbe += vec3(1.0, 0.93, 0.82) * 0.6 * pow(max(abs(x), 0.0), 2.0) * max(-uSonne.z, 0.0); // Silberrand Gegenlicht
+        float a = quer * quer * (3.0 - 2.0 * quer) * vAlpha;
+        gl_FragColor = vec4(min(farbe, vec3(30.0)) * a, a);
       }`,
   });
 }
