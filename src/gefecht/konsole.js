@@ -3,7 +3,8 @@
 //        drücken kann, wie ein Cheat-Menü“): oben Knopf-Menü (Typ · Anzahl · Richtung · Abstand → „ERSCHEINEN LASSEN“,
 //        Schnellwahl-Knöpfe, Wellen/Leeren/Neu), darunter Protokoll und die alte Befehlszeile unter „Erweitert“.
 //        Befehle gehen als Sim-Befehle an gefecht.befehl (Schnittstelle I, KI-Beauftragter), wirksam an der nächsten Schrittgrenze.
-// LIEFERT: erstelleKonsole({ gefecht, neustart?, meldung?, zeigerFrei? }) → { umschalten(an?), get offen, ausfuehren(text) → text,
+// R41: Reihe SCHROT = Regler für den Radius der Schrot-Blase (braucht zentrale; ohne Schrot-Türme gesperrt).
+// LIEFERT: erstelleKonsole({ gefecht, zentrale?, neustart?, meldung?, zeigerFrei? }) → { umschalten(an?), get offen, ausfuehren(text) → text,
 //          spawne({ typ, anzahl, abstand, richtung }) → text }
 // BEDIENUNG: Taste ^ (bzw. ` ) oder Knopf „Konsole“ öffnet/schließt · Knöpfe anklicken · Esc schließt.
 //   Befehlszeile (Erweitert): spawn [boot|panzer] [anzahl] [abstand m] [peilung °|°r] [höhe m] · wellen an|aus · leeren · neu · hilfe
@@ -11,6 +12,7 @@
 // REGEL: liest nur; Tasten in der Zeile erreichen Flug/Flak/Menü nicht (stopPropagation am Feld). zeigerFrei() (Brücke) gibt
 //        beim Öffnen den Zeigerfang frei, damit man die Knöpfe mit der Maus trifft.
 import { zuWelt } from '../sim/ki/schiffsrahmen.js';
+import { SCHROT_RADIUS } from '../sim/waffen/flak.js';
 
 const HILFE = [
   'spawn [boot|panzer] [anzahl 1–8] [abstand m] [peilung °|°r] [höhe m]',
@@ -31,7 +33,7 @@ const SCHNELL = [
   ['Schwerer Angriff', [{ typ: 'panzer', anzahl: 2, abstand: 2500, richtung: 'voraus' }, { typ: 'boot', anzahl: 6, abstand: 1800, richtung: 'rundum' }]],
 ];
 
-export function erstelleKonsole({ gefecht, neustart = null, meldung = () => {}, zeigerFrei = () => {} }) {
+export function erstelleKonsole({ gefecht, zentrale = null, neustart = null, meldung = () => {}, zeigerFrei = () => {} }) {
   const wurzel = document.createElement('div'); wurzel.id = 'konsole';
   const knopfZeile = (gruppe, liste) => liste.map(([wert, text]) => `<button type="button" data-gruppe="${gruppe}" data-wert="${wert}">${text}</button>`).join('');
   wurzel.innerHTML =
@@ -45,6 +47,9 @@ export function erstelleKonsole({ gefecht, neustart = null, meldung = () => {}, 
       '<div class="k-reihe k-schnell"><span>SCHNELL</span>' + SCHNELL.map(([t], i) => `<button type="button" data-schnell="${i}">${t}</button>`).join('') + '</div>' +
       '<div class="k-reihe"><span>GEFECHT</span><button type="button" data-aktion="wellen">Wellen: AN</button>' +
         '<button type="button" data-aktion="leeren">Alle Gegner weg</button><button type="button" data-aktion="neu">Gefecht neu</button></div>' +
+      // R41 (Nutzer: „Radius der Blase … per Regler im Cheat-Menü“): Abstand ab der Rumpfoberfläche
+      `<div class="k-reihe k-schrot"><span>SCHROT</span><input type="range" min="${SCHROT_RADIUS.min}" max="${SCHROT_RADIUS.max}" step="10" title="Radius der Schrot-Blase ab Rumpf">` +
+        '<b class="k-schrot-wert"></b></div>' +
     '</div>' +
     '<div class="k-log"></div>' +
     '<details class="k-erweitert"><summary>Erweitert: Befehlszeile</summary>' +
@@ -129,6 +134,31 @@ export function erstelleKonsole({ gefecht, neustart = null, meldung = () => {}, 
     } else if (a === 'leeren') { const r = sende({ art: 'leeren' }); melde(r.fehler ?? 'alle Gegner entfernt'); }
     else if (a === 'neu') { if (neustart) { neustart(); wellenAn = true; markiere(); melde('Gefecht neu gestartet'); } }
   });
+
+  // R41: Schrot-Blase (Regler) → Zentrale { station: 'waffen', art: 'schrotRadius', m }. WARUM gedrosselt (≤ alle 80 ms
+  // beim Ziehen, wie die Reichweite R38): die Befehlsschlange der Zentrale hat einen festen Vorrat. Anzeige folgt der Sim.
+  const schrotRegler = wurzel.querySelector('.k-schrot input'), schrotWert = wurzel.querySelector('.k-schrot-wert');
+  let schrotZuletzt = 0, schrotZiehen = false;
+  function schrotSenden(endgueltig) {
+    if (!zentrale) return;
+    const jetzt = performance.now();
+    if (!endgueltig && jetzt - schrotZuletzt < 80) return;
+    schrotZuletzt = jetzt;
+    const r = zentrale.befehl({ station: 'waffen', art: 'schrotRadius', m: +schrotRegler.value });
+    if (endgueltig) melde(r && r.ok === false ? 'Schrot-Blase abgewiesen: ' + (r.grund ?? '?') : 'Schrot-Blase ' + schrotRegler.value + ' m ab Rumpf');
+  }
+  schrotRegler.addEventListener('input', () => { schrotZiehen = true; schrotWert.textContent = schrotRegler.value + ' m'; schrotSenden(false); });
+  schrotRegler.addEventListener('change', () => { schrotSenden(true); schrotZiehen = false; schrotRegler.blur(); });
+  schrotRegler.addEventListener('keydown', (e) => e.stopPropagation());
+  function schrotAnzeige() {
+    const n = gefecht.schrot?.tuerme.length ?? 0, r = zentrale?.zustand.waffen.schrotRadius;
+    schrotRegler.disabled = !n || !zentrale;
+    if (!schrotZiehen && Number.isFinite(r)) { if (+schrotRegler.value !== r) schrotRegler.value = r; }
+    const t = !n ? 'keine Schrot-Türme' : schrotRegler.value + ' m ab Rumpf';
+    if (schrotWert.textContent !== t && !schrotZiehen) schrotWert.textContent = t;
+  }
+  schrotAnzeige();
+  setInterval(() => { if (offen) schrotAnzeige(); }, 250); // WARUM Uhr: Neustart setzt den Radius in der Sim zurück
 
   /** Befehlszeile (Erweitert, wie R28). */
   function ausfuehren(text) {

@@ -40,7 +40,7 @@ export function erstelleGeschuetzkamera({ bild, gefecht, zentrale, mesh, turmMod
   const anzahl = () => gefecht.flak.tuerme.length;
   const stumm = new Set((gefecht.stumm ?? []).map((s) => s.index));
   const nutzbar = (i) => i >= 0 && i < anzahl() && !stumm.has(i);
-  const typName = (i) => { const l = gefecht.lafetten[i]; return l?.typ === 'schwer' ? 'HAUPTBATTERIE' : l?.typ === 'zerleger' ? 'ZERLEGER' : 'FLAK'; };
+  const typName = (i) => { const l = gefecht.lafetten[i]; return l?.typ === 'schwer' ? 'HAUPTBATTERIE' : l?.typ === 'zerleger' ? 'ZERLEGER' : l?.typ === 'schrot' ? 'SCHROT' : 'FLAK'; };
   const nr = (i) => String(i).padStart(2, '0');
 
   /** Kameralage aus dem Turm-Modell: Mitte der Mündungen, etwas darüber, Blick längs Wiege +Z. */

@@ -22,7 +22,8 @@
 //              zugewiesen, hand (R34) { turm (−1 = keiner), rx, ry, rz (Welt-Einheitsvektor; 0,0,0 = noch nicht gerichtet),
 //              feuer, zuender (m), still (Schritte seit dem letzten richten, gedeckelt) }, reichweite (R34, m),
 //              gatling (R37: 'flak' | 'normal' — Gatling-Munition, eigenes Feld neben munition der Hauptbatterie),
-//              gatlingModus (R40: 'mit' | 'zielfeuer' | 'sperrfeuer')},
+//              gatlingModus (R40: 'mit' | 'zielfeuer' | 'sperrfeuer'), schrot (R41: bool, Schrot-Türme an),
+//              schrotRadius (R41: m ab Rumpf; Start = waffen.schrotStandard des Gefechts, fehlt → SCHROT_RADIUS.standard)},
 //              navigator {kursAktiv, peilung, hoehe, rolle (R29), fahrtAktiv, stufe}, bereiche [{ id, name, punkte, max, zustand 0..1,
 //              rumpfSchaden, treffer }], trupps [{ nr, bereich, weg, arbeit ('frei'|'unterwegs'|'repariert'|'bereit') }],
 //              route (R24, src/sim/route.js: { anzahl, punkte, ziel, folgt, phase, restWeg, restZeit, drossel, … }),
@@ -40,6 +41,7 @@
 import { pruefeBefehl, BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, TRUPPS, TURM_MAX, ZUENDER_HAND, FLAK_REICHWEITE } from '../netz/stationsbefehle.js';
 import { zuSchiff } from './ki/schiffsrahmen.js';
 import { SCHIFF } from './werte.js';
+import { SCHROT_RADIUS } from './waffen/flak.js';
 import { neigungsGewicht } from './schiff.js';
 const NULL3 = Object.freeze({ x: 0, y: 0, z: 0 });
 import { erstelleRoute, setzeRoute, fuehre, erstelleVorhersager, PHASEN } from './route.js';
@@ -127,6 +129,8 @@ function rumpfLaenge(kugeln, laenge) {
 export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null, waffen: turmInfo = null } = {}) {
   const Z = ZENTRALE;
   const band = { ...Z.band, ...(bereiche ?? {}) };
+  // R41 (E-R41-3): Schrot-Blase ab Rumpf — Standard je Schiff (Hochburg größer), sonst SCHROT_RADIUS.standard
+  const schrotStd = turmInfo?.schrotStandard ?? SCHROT_RADIUS.standard;
   const { zMin, zMax } = rumpfLaenge(kugeln, laenge);
   const spanne = Math.max(1, zMax - zMin);
 
@@ -145,7 +149,9 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       prioritaet: 'auto',
       // R40 (E-R40-6, Nutzer: „die Gatlinguns auf Zielfeuer umstellen“): 'mit' = Gatlings folgen modus,
       // 'zielfeuer' | 'sperrfeuer' = eigener Modus nur für die Gatlings (Zerleger + Hauptbatterie folgen modus)
-      gatlingModus: 'mit' },
+      gatlingModus: 'mit',
+      // R41 (E-R41-3, Nutzer: „Schrotflinte … An/Aus-Schalter“, Blase per Regler): Standard je Schiff vom Gefecht
+      schrot: true, schrotRadius: schrotStd },
     navigator: { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 },
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
@@ -190,6 +196,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     zustand.waffen.gatling = 'flak'; // R37
     zustand.waffen.prioritaet = 'auto'; // R38
     zustand.waffen.gatlingModus = 'mit'; // R40
+    zustand.waffen.schrot = true; zustand.waffen.schrotRadius = schrotStd; // R41
     Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 });
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
@@ -215,6 +222,8 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     const n = turmInfo?.anzahl ?? (turmQuelle ? turmQuelle.length : TURM_MAX);
     if (t >= n) return 'Turm ' + t + ' gibt es nicht (unbewaffnet)';
     if (turmInfo?.stumm?.includes(t)) return 'Turm ' + t + ' hat kein Schussfeld';
+    // R41 (E-R41-4): Schrot zielt auf nichts — kein Handbetrieb (turmInfo.schrot = Indizes der Schrot-Türme)
+    if (turmInfo?.schrot?.includes(t)) return 'Turm ' + t + ' ist Schrot-Nahverteidigung (automatisch)';
     if (wirkung.turmGrund[t] === 1) return 'Turm ' + t + ' beschädigt';
     return null;
   }
@@ -286,6 +295,8 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       case 'waffen.gatlingMunition': W.gatling = b.munition; break; // R37
       case 'waffen.prioritaet': W.prioritaet = b.wert; ansage('waffen', 'Priorität: ' + ({ auto: 'AUTOMATIK', jaeger: 'JÄGER', rakete: 'RAKETEN' })[b.wert]); break; // R38
       case 'waffen.gatlingModus': W.gatlingModus = b.wert; ansage('waffen', 'Gatlings: ' + ({ mit: 'WIE BETRIEBSART', zielfeuer: 'ZIELFEUER', sperrfeuer: 'SPERRFEUER' })[b.wert]); break; // R40
+      case 'waffen.schrot': if (W.schrot !== b.an) ansage('waffen', b.an ? 'Schrot-Nahverteidigung AN' : 'Schrot-Nahverteidigung AUS'); W.schrot = b.an; break; // R41
+      case 'waffen.schrotRadius': W.schrotRadius = b.m; break; // R41 — still (der Regler sendet beim Ziehen)
       case 'waffen.zielVorgabe': W.zielVorgabe = b.zielId; break;
       case 'waffen.zuweisung': {
         for (const t of b.tuerme) W.zuweisung[t] = b.zielId ?? -1;
@@ -365,8 +376,9 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     // Besetzungs-Reihenfolge (Befund Prüfer R23, Kann 3): Hauptbatterie zuerst besetzt, Gatlings zuletzt — WARUM: sonst
     // fiele in Gelb bei einer Werft-Form mit schwerem Turm hinten in der Liste die Hauptbatterie aus
     // R40: Zerleger nach der Hauptbatterie, vor den Gatlings (ohne Zerleger bitgleich: gleiche Reihenfolge)
-    const art = (t) => (t.typ === 'schwer' ? 0 : t.typ === 'zerleger' ? 1 : 2);
-    reihe = [0, 1, 2].flatMap((a) => [...tuerme.keys()].filter((i) => art(tuerme[i]) === a));
+    // R41: Schrot nach den Zerlegern, vor den Gatlings — WARUM: die letzte Nahverteidigung soll spät ausfallen (E-R41-7)
+    const art = (t) => (t.typ === 'schwer' ? 0 : t.typ === 'zerleger' ? 1 : t.typ === 'schrot' ? 2 : 3);
+    reihe = [0, 1, 2, 3].flatMap((a) => [...tuerme.keys()].filter((i) => art(tuerme[i]) === a));
   }
 
   // ---------- Autopilot ----------
@@ -548,6 +560,8 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     if (W.gatling === 'normal') s += 0.71; // R37 — bei 'flak' Glied 0 (bitgleich zu R36)
     if (W.prioritaet !== 'auto') s += W.prioritaet === 'jaeger' ? 0.83 : 0.89; // R38 — bei 'auto' Glied 0
     if (W.gatlingModus !== 'mit') s += W.gatlingModus === 'zielfeuer' ? 0.97 : 1.03; // R40 — bei 'mit' Glied 0
+    if (!W.schrot) s += 1.07; // R41 — Glieder nur bei Abweichung vom Start (ohne Befehl bitgleich zu R40)
+    if (W.schrotRadius !== schrotStd) s += W.schrotRadius * 0.0011;
     s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31 + N.rolle * 37;
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });

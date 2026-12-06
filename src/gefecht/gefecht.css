@@ -38,6 +38,9 @@ body.in-bruecke #ton-knopf { right: 12px; top: 92px; bottom: auto; }
 #konsole .k-menue { padding: 6px 10px 8px; display: grid; gap: 5px; }
 #konsole .k-reihe { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 #konsole .k-reihe > span { width: 78px; flex: none; color: #4f9a66; font-size: 11px; letter-spacing: 0.1em; }
+/* R41: Regler Schrot-Blase im Cheat-Menü */
+#konsole .k-schrot input[type=range] { flex: 1; min-width: 140px; accent-color: #d8a040; }
+#konsole .k-schrot .k-schrot-wert { color: #d8c080; font-size: 11px; font-weight: normal; min-width: 96px; }
 #konsole button { font: 12px Consolas, monospace; color: #b8ffcc; background: rgba(20, 40, 28, 0.9); border: 1px solid #2f6a44; padding: 4px 9px; cursor: pointer; }
 #konsole button:hover, #konsole button.zeiger-ueber { border-color: #8affa8; color: #ffffff; }
 #konsole button.an { background: #2a6a40; color: #ffffff; border-color: #8affa8; }

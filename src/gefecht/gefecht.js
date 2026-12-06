@@ -285,7 +285,7 @@ try { if (sessionStorage.getItem('schwarmfront.inBruecke')) { sessionStorage.rem
 const waffen = () => zentrale.zustand.waffen;
 // R28 (Nutzer: „eine Konsole im HUD, damit ich ganz gezielt Gegner spawnen kann“) — Taste ^ oder Knopf
 let konsoleNeustart = false;
-const konsole = erstelleKonsole({ gefecht, neustart: () => { konsoleNeustart = true; }, meldung: zeigeMeldung, zeigerFrei: () => bruecke.zeigerFreigeben() });
+const konsole = erstelleKonsole({ gefecht, zentrale, neustart: () => { konsoleNeustart = true; }, meldung: zeigeMeldung, zeigerFrei: () => bruecke.zeigerFreigeben() });
 
 // ---------------- Flak-Tasten (zusätzlich zur Flugsteuerung aus eingabe.js) ----------------
 const flakTasten = new Set();
@@ -338,6 +338,8 @@ abwehrFeld.innerHTML =
   // R40 (Nutzer: „die Gatlings auf Zielfeuer umstellen“, eigener Schalter): Zerleger + Hauptbatterie folgen der Betriebsart
   '<label>DUAL-GATLINGS · FEUERART</label><div class="zeile"><button type="button" class="a-gm" data-g="mit">WIE ALLE</button>' +
   '<button type="button" class="a-gm" data-g="zielfeuer">ZIELFEUER</button><button type="button" class="a-gm" data-g="sperrfeuer">SPERRFEUER</button></div>' +
+  // R41 (Nutzer: „Schrotflinte … An/Aus-Schalter“): Nahverteidigung füllt die Blase; Radius im Cheat-Menü
+  '<label>SCHROT · NAHVERTEIDIGUNG</label><div class="zeile"><button type="button" class="a-schrot"></button></div>' +
   '<label>TESTSALVE RAKETEN</label><div class="zeile"><select class="a-n"><option>4</option><option>8</option><option>16</option><option>24</option></select>' +
   '<select class="a-dir"><option value="zufall">zufällig</option><option value="bug">Bug</option><option value="breit">Breitseite</option><option value="heck">Heck</option><option value="unten">von unten</option></select>' +
   '<button type="button" class="a-feuer">SALVE ▸ (J)</button></div>' +
@@ -354,6 +356,22 @@ for (const k of abwehrFeld.querySelectorAll('.a-gm')) k.addEventListener('click'
   const r = zentrale.befehl({ station: 'waffen', art: 'gatlingModus', wert: k.dataset.g });
   zeigeMeldung(r && r.ok === false ? 'Gatling-Feuerart abgewiesen: ' + (r.grund ?? '?') : 'Dual-Gatlings: ' + GM_TEXT[k.dataset.g]);
   k.blur();
+});
+// R41: Schrot an/aus. Kann Prüfer R37 (wie Gatling-Munition): in der Pause wartet der Befehl → vom Wunsch aus umschalten
+let schrotSoll = null;
+const schrotAn = () => { const ist = waffen().schrot !== false; if (schrotSoll === ist) schrotSoll = null; return schrotSoll ?? ist; };
+function schrotAnzeige() {
+  const k = aq('.a-schrot'), an = schrotAn(), n = gefecht.schrot?.tuerme.length ?? 0;
+  const t = !n ? 'KEINE SCHROT-TÜRME AN DIESEM SCHIFF' : (an ? 'AN' : 'AUS') + ' · ' + n + ' Türme · Blase ' + Math.round(waffen().schrotRadius ?? 0) + ' m (Cheat-Menü)';
+  if (k.textContent !== t) k.textContent = t;
+  k.classList.toggle('an', an && n > 0); k.disabled = !n;
+}
+aq('.a-schrot').addEventListener('click', () => {
+  const an = !schrotAn();
+  const r = zentrale.befehl({ station: 'waffen', art: 'schrot', an });
+  schrotSoll = r && r.ok === false ? null : an;
+  zeigeMeldung(r && r.ok === false ? 'Schrot abgewiesen: ' + (r.grund ?? '?') : an ? 'Schrot-Nahverteidigung AN' : 'Schrot-Nahverteidigung AUS');
+  aq('.a-schrot').blur(); schrotAnzeige();
 });
 const vorn = new THREE.Vector3();
 function testSalve() {
@@ -399,6 +417,7 @@ function abwehrHud(dt) {
   for (const k of abwehrFeld.querySelectorAll('.a-p')) k.classList.toggle('an', k.dataset.p === p);
   const gmz = waffen().gatlingModus ?? 'mit'; // R40
   for (const k of abwehrFeld.querySelectorAll('.a-gm')) k.classList.toggle('an', k.dataset.g === gmz);
+  schrotAnzeige(); // R41
   const st = gefecht.raketen.statistik;
   const t = 'Raketen ' + st.gestartet + ' · abgeschossen ' + st.abgefangen + ' · Rumpf ' + st.durch;
   if (aq('.a-stat').textContent !== t) aq('.a-stat').textContent = t;

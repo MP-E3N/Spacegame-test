@@ -57,9 +57,17 @@
 //   angreifer.ziele + raketen.ziele (feste Liste) geht an Turm-KI (Schiffsrahmen) und Flak; raketen.flakTreffer() zieht
 //   den Flak-Schaden direkt NACH flak.schritt ab (Abschuss → raketen.explosionen). fbZ.prioritaet = flakBefehl.prioritaet
 //   ?? Zentrale waffen.prioritaet ('auto' | 'jaeger' | 'rakete').
+// R41 (Nutzer: „Nahverteidigung per Sperrfeuer, Schrotflinte … füllt den ganzen Raum der Blase mit Flak“, E-R41-3/4):
+//   Türme typ 'schrot' (gefecht.schrot.tuerme = Indizes). daten.kugeln gehen an erstelleFlak (schiff.kugeln: Zündorte ≥
+//   SCHROT_RADIUS.sicher vom Rumpf) und an erstelleTurmKi (kugeln: Rumpfabstand der Ziele). fbZ.schrot = flakBefehl.schrot
+//   ?? Zentrale waffen.schrot, fbZ.schrotRadius = geklemmt (flakBefehl.schrotRadius ?? Zentrale waffen.schrotRadius).
+//   Nach der KI: befehle[i].schrotRadius = fbZ.schrotRadius für jeden Schrot-Turm (die Waffe liest ihn dort), Schrot aus →
+//   feuer = false. Standard je Schiff (gefecht.schrot.standard): Länge > 450 m → 350 m, sonst SCHROT_RADIUS.standard —
+//   WARUM: KI-Messung R41, an großen Schiffen halten die Angreifer mehr Abstand (Hochburg 250 m → nur 40 % der Anläufe).
+//   Ohne Schrot-Türme und ohne Befehl bitgleich zu R40.
 import { erstelleSimWelt } from './welt.js';
 import { SCHIFFSDATEN, rumpfSperre, registriereSchiff } from './schiffe/index.js';
-import { erstelleFlak, FLAK, reichweiteWert } from './waffen/flak.js';
+import { erstelleFlak, FLAK, reichweiteWert, SCHROT_RADIUS, schrotRadiusWert } from './waffen/flak.js';
 import { handBefehl } from './waffen/hand.js';
 import { schiffsLafetten } from './waffen/lafetten.js';
 import { erstelleTurmKi, TURMKI } from './ki/turmziel.js';
@@ -140,7 +148,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
   let { lafetten, hindernisse } = schiffsLafetten(daten);
   let flak, angreifer, abstaende = null, hoehenfeld = null, ueberzaehlig = 0, grundImRumpf = null;
   if (!istForm) {
-    flak = erstelleFlak({ startwert: START.flak, lafetten, schiff: { hindernisse, rumpf: (l) => rumpfSperre(l, daten.teile) } });
+    flak = erstelleFlak({ startwert: START.flak, lafetten, schiff: { hindernisse, rumpf: (l) => rumpfSperre(l, daten.teile), kugeln: daten.kugeln } });
   } else {
     const G = GEFECHT_FORM;
     if (lafetten.length > G.turmMax) { ueberzaehlig = lafetten.length - G.turmMax; lafetten = lafetten.slice(0, G.turmMax); }
@@ -156,15 +164,18 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     };
     grundImRumpf = imRumpf;
     flak = erstelleFlak({ startwert: START.flak, lafetten, schiff: {
-      hindernisse, rumpf, mindestAbstand: abstaende.zuender,
+      hindernisse, rumpf, mindestAbstand: abstaende.zuender, kugeln: daten.kugeln,
       poolGeschosse: Math.max(FLAK.poolGeschosseSchiff, G.geschosseJeTurm * lafetten.length),
       poolSplitter: Math.max(FLAK.poolSplitterSchiff, G.splitterJeTurm * lafetten.length),
     } });
   }
   const ki = erstelleTurmKi({
     startwert: START.ki, lafetten, mitte: { x: 0, y: 0, z: 0 },
-    killzone: { ...TURMKI.killzone, ein: 900, aus: 1000 }, erreichbar: flak.erreichbar,
+    killzone: { ...TURMKI.killzone, ein: 900, aus: 1000 }, erreichbar: flak.erreichbar, kugeln: daten.kugeln,
   });
+  // R41: Schrot-Türme (Indizes) + Blasen-Standard je Schiff (siehe Kopf)
+  const schrotTuerme = lafetten.map((l, i) => (l.typ === 'schrot' ? i : -1)).filter((i) => i >= 0);
+  const schrotStandard = (daten.laenge ?? 0) > 450 ? 350 : SCHROT_RADIUS.standard;
   const saatA = startwerte?.angreifer ?? START.angreifer; // R37: Messläufe über mehrere Wellen-Folgen
   angreifer = istForm ? erstelleAngreifer({ startwert: saatA, abstand: abstaende.angreifer })
     : erstelleAngreifer({ startwert: saatA });
@@ -185,7 +196,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
   // R23 Gefechtszentrale (CIC, Protokoll E5): Stationen wirken über die Zentrale-Sim. WARUM eigene feste Objekte
   // steuerMix/fbZ: keine neuen Objekte im Schritt; ohne Befehle/Treffer, Alarm Rot = keine Wirkung (bitgleich).
   // R34: Turmzahl + stumme Türme → zentrale weist waffen.hand auf solche Türme sofort ab
-  const zentrale = erstelleZentrale({ kugeln: daten.kugeln, laenge: daten.laenge, waffen: { anzahl: lafetten.length, stumm: stumm.map((s) => s.index) } });
+  const zentrale = erstelleZentrale({ kugeln: daten.kugeln, laenge: daten.laenge, waffen: { anzahl: lafetten.length, stumm: stumm.map((s) => s.index), schrot: schrotTuerme, schrotStandard } });
   const LEER = [];
   const lageZ = { schiffZ: schiff.z, treffer: LEER, tuerme: flak.tuerme, ziele: angreifer.ziele, welle: angreifer.welle, werte: null };
   const steuerMix = {}, fbZ = {};
@@ -343,6 +354,8 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     fbZ.hauptMunition = flakBefehl.hauptMunition ?? wa.munition; fbZ.zielVorgabe = flakBefehl.zielVorgabe ?? wa.zielVorgabe;
     fbZ.zuweisung = flakBefehl.zuweisung ?? (wa.zugewiesen > 0 ? wa.zuweisung : undefined); // R31
     fbZ.prioritaet = flakBefehl.prioritaet ?? wa.prioritaet; // R38
+    fbZ.schrot = flakBefehl.schrot ?? wa.schrot; // R41
+    fbZ.schrotRadius = schrotRadiusWert(flakBefehl.schrotRadius ?? wa.schrotRadius, schrotStandard);
     // R34 (E-R34-1/2): Hand-Turm schweigt in der KI (befehl.manuell, R23-Weg), Reichweite aus EINER Quelle für Flak + KI.
     // WARUM undefined statt −1: ohne Hand bleibt fbZ wie R33 (die KI liest fehlendes manuell als −1 — bitgleich).
     const H = wa.hand, handT = H.turm >= 0 && H.turm < flak.tuerme.length ? H.turm : -1;
@@ -355,6 +368,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     // R34: Hand-Befehl nach der KI und VOR tuermeAus — WARUM: beschädigte/unbesetzte Türme feuern auch von Hand nicht;
     // feuerFrei (Feuer halt, Alarm Grün, Wrack) gilt ebenso. Nur wenn die KI genau diesen Turm loslässt.
     if (handT >= 0 && fb.manuell === handT) handBefehl(befehle[handT], flak.tuerme[handT], H, flak.rahmen, !!fb.feuerFrei, fb.hauptMunition);
+    for (const i of schrotTuerme) { befehle[i].schrotRadius = fb.schrotRadius; if (fb.schrot === false) befehle[i].feuer = false; } // R41
     for (const i of wz.tuermeAus) befehle[i].feuer = false; // beschädigt / ohne Energie / ohne Besatzung
     flak.schritt(dt, befehle, zieleAlle);
     zaehler.schuesse += flak.ereignisse.schuesse.length;
@@ -402,6 +416,7 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
   return {
     welt, schiff, flak, ki, angreifer, zentrale, daten, lafetten, zaehler, abschuesse, schritt, zuruecksetzen, pruefsumme, START,
     raketen, nahabwehr: null, zieleAlle,
+    schrot: { tuerme: schrotTuerme, standard: schrotStandard }, // R41
     befehl, befehlZaehler, get befehleWartend() { return inSchlange; },
     typ: name, istForm, stumm, schussfeld, abstaende, hoehenfeld, ueberzaehlig,
     get zieleLokal() { return zieleLokal; },
