@@ -49,13 +49,18 @@
 //        · Gatling-Spuren (2/3/6) und Teile (8) laufen unverändert durch den Hauptvorrat 'flak-spur'.
 //        Effekt-Draw-Calls 4 → 7. zaehler: schwerSpuren, schrotSpuren, schrotVerworfen, baender, bandUeberschrieben,
 //        schrotDetonationen, schrotOhneWolke.
+// R42 (Nutzer: „der ganze Raum der Blase mit Flak-Explosionen gefüllt“; Test-Schalter): Detonation sorte 10 (SORTE_BLASE)
+//        eigener Zweig wie Schrot, aber größer und mit dem Schiff treibend (d.vel = Schiffstempo): Kern BLASE.kernM, eine
+//        Glutwolke BLASE.wolkeR über ein EIGENES Konto (BLASE.wolkenRate/s) — WARUM eigenes Konto: teilte sie das
+//        Schrot-Konto, nähme die Blase den Schrot-Türmen die Wolken. Eigener Zufall rndB, KEIN neues Netz (7 Effekt-Netze
+//        bleiben), weckt die Füll-Flak nicht. zaehler.blaseDetonationen, blaseOhneWolke. Der Umriss liegt in blasengrafik.js.
 import * as THREE from 'three';
 import { turm, materialien } from '../schiff/bauteile.js';
 import { LAFETTEN } from '../../sim/waffen/lafetten.js';
 import { SONNE_RICHTUNG } from '../weltraum.js';
 import { zufall } from '../zufall.js';
 import { uPixel, spurMaterial, gluehMaterial, rauchMaterial, rauchBandMaterial } from './shader.js';
-import { SORTE_SCHROT } from '../../sim/waffen/flak.js';
+import { SORTE_SCHROT, SORTE_BLASE } from '../../sim/waffen/flak.js';
 
 // WARUM 384/2048: R10 je Detonation 1 + 4 Zusatz-Explosionen; 60 Det./s × (2,8 s + 4 × 2,0 s) ≈ 650 Wolken. R11 Regler am
 //        Anschlag (Leben × 2, 6 Zusatz): 60 × (5,6 + 6 × 4 s) ≈ 1780, gemessen bis 2048 voll → 3072 (Node-Messung R11). Glühen: Füll-Flak glüht
@@ -108,6 +113,11 @@ const BAND = { max: 2048, abstand: 20, leben: 0.7, b0: 1.2, bMax: 4, deckkraft: 
 const SCHROT = { spurBreite: 0.25, spurLaenge: 5, hell: 6, spurMax: 512, blitzM: 1.8, blitzS: 0.04, blitzKraft: 1.1, rauchJeder: 4,
   rueck: 0.3, rueckZeit: 0.12, kernM: 2.2, kernS: 0.15, kernKraft: 0.75, wolkeR: 13, wolkeLeben: 1.0, kuehl: 0.7, funken: 6,
   wolkenRate: 150, wolkenDeckel: 20 };
+// R42 Blase (Sorte 10): Wirkradius 12 m, Splitter 70 m. Sichtgröße bewusst über dem Wirkradius (wolkeR 20) — WARUM: die
+// Blase soll aus Kameraentfernung (300–800 m) „voll“ aussehen; bei 130/s (R 250, Dichte 1) und 1,2 s Leben ≈ 160 Wolken.
+// wolkenRate 200/s (Deckel 24): bis ~200 Det./s bekommt jede eine Wolke, darüber (große Blase, hohe Dichte) nur Kern +
+// Funken (Rauch-Vorrat ≤ 240 Wolken + Reserve der Füll-Flak bleiben frei).
+const BLASE = { kernM: 3.2, kernS: 0.2, kernKraft: 0.9, wolkeR: 20, wolkeLeben: 1.2, kuehl: 0.8, funken: 4, wolkenRate: 200, wolkenDeckel: 24 };
 // Rumpf warm (R40): Glut-Gewicht T² · r² / max(d², NAH²) je Wolke/Kern um die Schiffsmitte, × RUMPF.k, geglättet über
 // RUMPF.tau s. WARUM geglättet: einzelne Kerne würden die Halbkugel-Leuchte sonst flackern lassen.
 // k 60: eine einzelne Hauptwolke in ~280 m ergibt ~0,08 (kaum sichtbar), eine Sperre nahe am Schiff sättigt bei 1.
@@ -289,6 +299,8 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   const lebend = new Float32Array(SCHWER_SPUR.max * 6); // lebende Kopf-Segmente dieses Bildes (a, b)
   const rndQ = zufall(8123); // R41 eigener Zufall der Schrot-Effekte (die rnd-Folge der übrigen Effekte bleibt gleich)
   let schrotKonto = SCHROT.wolkenDeckel; // Wolken-Konto der Schrot-Detonationen (füllt sich mit wolkenRate/s)
+  const rndB = zufall(9421); // R42 eigener Zufall der Blasen-Effekte
+  let blaseKonto = BLASE.wolkenDeckel; // R42 Wolken-Konto der Blase (eigenes, nimmt Schrot nichts weg)
 
   // Glühen: art 0 = Mündungsblitz, 1 = Detonationskern (Granate), 2 = Abschuss-Kern (ohne Budget)
   // vel: Treiben (R14, Mündungsblitz fährt mit dem Schiff; sonst 0)
@@ -307,7 +319,8 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   // ueberschrieben: Effekte, die der volle Ring ersetzt hat, obwohl sie noch lebten/warteten (soll 0 bleiben)
   const zaehler = { spuren: 0, gluehen: 0, wolken: 0, ueberschrieben: 0, fuellVerworfen: 0, fuellGesetzt: 0, belegt: 0, // belegt: lebende + wartende Wolken (letztes Bild)
     funken: 0, funkenVerdraengt: 0, teilSpuren: 0, zerlegungen: 0, rumpfLicht: 0, // R40
-    schwerSpuren: 0, schrotSpuren: 0, schrotVerworfen: 0, baender: 0, bandUeberschrieben: 0, schrotDetonationen: 0, schrotOhneWolke: 0 }; // R41
+    schwerSpuren: 0, schrotSpuren: 0, schrotVerworfen: 0, baender: 0, bandUeberschrieben: 0, schrotDetonationen: 0, schrotOhneWolke: 0, // R41
+    blaseDetonationen: 0, blaseOhneWolke: 0 }; // R42
 
   /** Nächster freier Platz ab dem Ring-Zeiger. WARUM Suche (R9): kurze (Mündungsrauch 0,3 s) und lange Effekte
    *  (Abschuss 5 s) mischen sich — ein reiner Ring ersetzte lebende Wolken, obwohl der Vorrat nur halb voll war.
@@ -431,6 +444,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     for (const d of e.detonationen) {
       // R41 Schrot: eigener Zweig, NICHT in den Detonations-Ring der Füll-Flak (sonst lägen deren Paare dauernd am Schiff)
       if (d.sorte === SORTE_SCHROT) { schrotDetonation(d.pos, dauer, deck, jung, kuehl, fn); continue; }
+      if (d.sorte === SORTE_BLASE) { blasenDetonation(d.pos, d.vel, dauer, deck, jung, kuehl, fn); continue; } // R42
       // R23: gewicht (fehlt = 1 → wie bisher) skaliert Kern und Hauptwolke; kleine Detonationen (Gatling) bekommen
       // anteilig Zusatz-Explosionen. WARUM: ~3× mehr Detonationen dürfen Rauch-/Glut-Vorrat und Kern-Budget nicht sprengen.
       const gw = d.gewicht ?? 1, gk = gw === 1 ? 1 : gw < 1 ? 0.7 : 1.5, gwW = gw === 1 ? 1 : gw < 1 ? 0.75 : 1.6;
@@ -472,6 +486,20 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
         SCHROT.wolkeLeben * rw('lebenFaktor') / GRAFIK_REGLER.lebenFaktor.standard, 0, 0, 0, 1, deck, 0, true, jung, kuehl * SCHROT.kuehl);
     } else zaehler.schrotOhneWolke++;
     funkenBuendel(p.x, p.y, p.z, SCHROT.funken * fn);
+  }
+
+  /** R42 Blasen-Detonation: Kern + (über das eigene Konto) eine Glutwolke + Funken, alles treibt mit dem Schiff (v). */
+  function blasenDetonation(p, v, dauer, deck, jung, kuehl, fn) {
+    zaehler.blaseDetonationen++;
+    const hellR = rw('explosionHell') / GRAFIK_REGLER.explosionHell.standard;
+    const vx = v ? v.x : 0, vy = v ? v.y : 0, vz = v ? v.z : 0;
+    neuesGluehen(p.x, p.y, p.z, BLASE.kernM * (0.8 + 0.2 * hellR), BLASE.kernS * dauer / GRAFIK_REGLER.explosionDauer.standard, BLASE.kernKraft * hellR, 1, 0, vx, vy, vz);
+    if (blaseKonto >= 1) {
+      blaseKonto -= 1;
+      setzeWolke(freierPlatz(W, MAX_RAUCH), rndB, p.x, p.y, p.z, 2, BLASE.wolkeR * rw('rauchGroesse') / GRAFIK_REGLER.rauchGroesse.standard,
+        BLASE.wolkeLeben * rw('lebenFaktor') / GRAFIK_REGLER.lebenFaktor.standard, vx, vy, vz, 1, deck, 0, true, jung, kuehl * BLASE.kuehl);
+    } else zaehler.blaseOhneWolke++;
+    funkenBuendel(p.x, p.y, p.z, BLASE.funken * fn, 0, 0, 0, 0, 0, vx, vy, vz);
   }
 
   /** R40 Zerlegung (Ereignis { pos, richtung, vel?, turmIndex }): kleiner Blitz, kleiner Glutpuff, Funkenkegel nach vorn —
@@ -691,6 +719,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   function aktualisiere(flak, alpha, dt, zeit, lage) {
     uhr += dt;
     if (dt > 0) schrotKonto = Math.min(SCHROT.wolkenDeckel, schrotKonto + SCHROT.wolkenRate * dt); // R41 Wolken-Konto Schrot
+    if (dt > 0) blaseKonto = Math.min(BLASE.wolkenDeckel, blaseKonto + BLASE.wolkenRate * dt); // R42 Wolken-Konto Blase
     fuellFlak(dt, lage, flak);
     camera.updateMatrixWorld();
     camera.getWorldPosition(kamPos); camera.getWorldDirection(kamDir);

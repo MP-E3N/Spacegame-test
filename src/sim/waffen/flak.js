@@ -77,6 +77,16 @@
 //        alle anderen Schüsse kugeln 1, `radius` = Blasenradius); jede Kugel zündet eine normale Detonation (sorte 9,
 //        gewicht WAFFEN_TYP.schrot.gewicht, alle Kugeln einer Ladung dieselbe `gruppe`). Zähler geschosse.schrot
 //        (Kugeln seit Start), .schrotLadungen, .schrotOhneBand (Strahl fand kein Band → Kugel nicht verschossen).
+// R42 (Nutzer: „der ganze Raum der Blase mit Flak-Explosionen gefüllt – ohne zusätzliche Türme … richten trotzdem Schaden
+//        an allem in der Blase an“; Test-Schalter): flak.setzeBlase({ an?, radius?, dichte? }) (Teilbefehl, geklemmt nach
+//        FLAK_BLASE) VOR schritt(); Lesefeld flak.blase { an, radius, dichte, volumen, proSekunde, gezuendet, gedeckelt,
+//        verworfen }. Je Schritt (nach den Geschossen, vor den Türmen) proSekunde · dt Explosionen (Konto), Zündort
+//        gleichverteilt im Band Rumpfabstand [FLAK_BLASE.innen, radius] (Schiffs-Lokal, über den Rahmen in die Welt),
+//        normale Detonation über detoniere(): sorte 10 (SORTE_BLASE), art 'blase', gewicht FLAK_BLASE.gewicht, vel =
+//        Schiffstempo, eigene gruppe; Schaden + Splitterwolke an `ziele` (Jäger + Raketen, nie das eigene Schiff).
+//        Splitterwolken der Blase in einem eigenen Ring (FLAK_BLASE.ring, flak.splitter der Türme bleibt unberührt).
+//        Deckel: FLAK_BLASE.jeSchritt, belegter Ringplatz (die Blase ersetzt nie eine lebende Wolke). blase.wolken = lebende.
+//        Eigener Zufallsstrom; aus = kein Zufall, keine Ereignisse, Prüfsumme mischt die Blase erst nach Benutzung.
 import { zufall } from '../zufall.js';
 import { LAFETTEN } from './lafetten.js';
 import { TURM } from '../schiffe/turm.js';
@@ -302,6 +312,28 @@ export function schrotRadiusWert(r, standard = SCHROT_RADIUS.standard) {
 }
 /** R41: Sorten-Nummer der Schrot-Kugel (geschosse.sorte, Ereignis-`sorte`). */
 export const SORTE_SCHROT = 9;
+/** R42: Sorten-Nummer der Blasen-Detonation (nur Ereignis-`sorte` und Splitterwolke, kein Geschoss). */
+export const SORTE_BLASE = 10;
+/** R42 Explosions-Blase (Test-Schalter im Gefechtstest, Nutzer: „der ganze Raum der Blase mit Flak-Explosionen gefüllt –
+ *  ohne zusätzliche Türme“). EINE Quelle für Waffe, Zentrale, Seite (Regler) und Tests.
+ *  radius: Rumpfabstand außen (m, wie SCHROT_RADIUS, eigener Regler) · dichte: Explosionen je s je Mio m³ Bandvolumen
+ *  (Band = Rumpfabstand innen … radius). WARUM je Volumen: derselbe Reglerwert sieht bei 50 und 400 m gleich „voll“ aus.
+ *  WARUM Standard 1,0: eine Wolke (70 m, 0,4 s) deckt im Mittel ~0,57 Mio m³ ab → gut die Hälfte des Bandes wirkt.
+ *  jeSchritt: harter Deckel (480/s → ≤ 192 lebende Wolken). ring: EIGENER Splitter-Ring der Blase (Plätze) — WARUM nicht
+ *  im Ring der Türme: die Blase ließe ihn schneller umlaufen, dann ersetzen die Türme ihre eigenen lebenden Wolken
+ *  (gemessen R42: ueberschrieben 0 → 10 in 30 s Volllast, obwohl die Blase selbst nie einen lebenden Platz nahm).
+ *  versuche: Zündort-Ziehungen je Explosion (Verwerfen im Kasten), danach zählt `verworfen`.
+ *  sorte: Wirkwerte wie die Schrot-Detonation (R41: 70-m-Wolke · 420 HP/s), eigene Kopie, damit Schrot-Abgleich sie
+ *  nicht mitverstellt. innen = SCHROT_RADIUS.sicher (kein Zündort näher am Rumpf). */
+export const FLAK_BLASE = {
+  radius: Object.freeze({ min: SCHROT_RADIUS.min, standard: SCHROT_RADIUS.standard, max: SCHROT_RADIUS.max, schritt: 10 }),
+  dichte: Object.freeze({ min: 0.1, standard: 1.0, max: 4, schritt: 0.1, einheit: 'Explosionen/s je Mio m³' }),
+  innen: SCHROT_RADIUS.sicher, jeSchritt: 8, ring: 256, versuche: 16,
+  sorte: { wirkRadius: 12, vollRadius: 3, schaden: 4, splitterRadius: 70, splitterDauer: 24, splitterDps: 420 },
+  gewicht: 0.25,
+};
+/** R42: Wert für den Regler geklemmt; fehlt/NaN → standard. */
+function klemmeWert(v, g) { const x = Number(v); return Number.isFinite(x) ? Math.min(g.max, Math.max(g.min, x)) : g.standard; }
 
 /**
  * R40: Fächer der Zerleger-Granate für die Turm-KI (EINE Quelle, nicht doppelt führen). v0 = Granatentempo (m/s).
@@ -327,13 +359,13 @@ export const TEILE_ANZAHL = WAFFEN_TYP.zerleger.teil.anzahl;
 /** Wirkwerte der Sorte k (0..4, 8). WARUM live aus FLAK/WAFFEN_TYP gelesen: Tests und Labor stellen Werte zur Laufzeit um.
  *  Sorte 7 (Zerleger-Granate) detoniert nie — sie zerlegt sich (eigener Zweig in geschosseSchritt). */
 const sorteVon = (k) => (k < 2 ? FLAK.sorte[k] : k < 4 ? FLAK.sorte[k - 2] : k === SORTE_TEIL ? WAFFEN_TYP.zerleger.sorte
-  : k === SORTE_SCHROT ? WAFFEN_TYP.schrot.sorte : WAFFEN_TYP.schwer.flak.sorte); // R41: Sorte 9 eigener Zweig
+  : k === SORTE_SCHROT ? WAFFEN_TYP.schrot.sorte : k === SORTE_BLASE ? FLAK_BLASE.sorte : WAFFEN_TYP.schwer.flak.sorte); // R41: Sorte 9, R42: 10
 /** Schadensfaktor der Sorte (R41: Schrot 9 = 1, Wirkung steckt in WAFFEN_TYP.schrot.sorte): Gatling-Granaten (2/3) schwächer, sonst 1 (× 1 ist in Gleitkomma exakt → Prüfstand bitgleich). */
 const faktorVon = (k) => (k === 2 || k === 3 ? WAFFEN_TYP.flak.schadenFaktor : 1);
 /** Größe der Detonation für die Grafik (Ereignisfeld gewicht): Gatling klein, Großgranate groß. WARUM: ~3× mehr
  *  Detonationen dürfen das Rauch-/Glut-Budget der Grafik nicht sprengen (Wolken je Detonation ∝ gewicht). */
 const gewichtVon = (k) => (k === 2 || k === 3 ? 0.35 : k === 4 ? 2.2 : k === SORTE_TEIL ? WAFFEN_TYP.zerleger.gewicht
-  : k === SORTE_SCHROT ? WAFFEN_TYP.schrot.gewicht : 1);
+  : k === SORTE_SCHROT ? WAFFEN_TYP.schrot.gewicht : k === SORTE_BLASE ? FLAK_BLASE.gewicht : 1);
 const PANZER = 5;
 const WUCHT = 6; // R37: Gatling-Vollgeschoss (Munition NORMAL)
 
@@ -498,11 +530,22 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   // R41: Rumpfkugeln (Schiffs-Lokal) für die Schrot-Blase, Volumen-Tabelle, Standard-Radius des Schiffs
   const schrotDa = tuerme.some((t) => t.typ === 'schrot');
   const rk = amSchiff && schiff.kugeln?.length ? Float64Array.from(schiff.kugeln.flatMap((k) => [k.x, k.y, k.z, k.r])) : null;
-  const VOL_SCHRITT = 2, volTab = schrotDa && rk ? schrotVolumen(rk, SCHROT_RADIUS.max, VOL_SCHRITT) : null;
+  // R42: let — die Explosions-Blase baut die Tabelle beim ersten Einschalten auch ohne Schrot-Turm (einmal ~15 ms)
+  const VOL_SCHRITT = 2;
+  let volTab = schrotDa && rk ? schrotVolumen(rk, SCHROT_RADIUS.max, VOL_SCHRITT) : null;
   const schrotStandard = schrotRadiusWert(schiff?.schrotRadius);
   const splitter = { max: NS, anzahlAktiv: 0, pos: new Float64Array(NS * 3), rest: new Uint16Array(NS), sorte: new Uint8Array(NS), zeiger: 0, ueberschrieben: 0 };
   // Montage-Rahmen (R14): Lage des Schiffs nach dem Schiffsschritt + die des vorigen Schritts (Interpolation der Granaten)
   const rahmen = { aktiv: false, pos: v3(), rot: { x: 0, y: 0, z: 0, w: 1 }, vel: v3(), vorPos: v3(), vorRot: { x: 0, y: 0, z: 0, w: 1 } };
+  // R42 Explosions-Blase: Einstellung (setzeBlase) + Zähler, NUR hier (nicht in Feldern, die gefecht.zaehler speisen —
+  // tests/gefecht.mjs hasht deren Schlüssel). volumen = Bandvolumen (m³), proSekunde = Soll-Explosionen/s (vor Deckel).
+  // gezuendet/gedeckelt/verworfen: Explosionen seit Start · vom Deckel (je Schritt, Splitter-Reserve, belegter Ringplatz)
+  // gestrichen · ohne Zündort nach FLAK_BLASE.versuche Ziehungen · lebende Wolken im eigenen Ring. Eigener Zufallsstrom.
+  const blase = { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard, volumen: 0, proSekunde: 0,
+    gezuendet: 0, gedeckelt: 0, verworfen: 0, wolken: 0 };
+  const NB = FLAK_BLASE.ring, blaseRing = { pos: new Float64Array(NB * 3), rest: new Uint16Array(NB), zeiger: 0 };
+  const blaseIntern = { rnd: null, konto: 0, kasten: new Float64Array(6), kastenR: -1,
+    kugeln: rk ?? Float64Array.from([schiffMitte.x, schiffMitte.y, schiffMitte.z, 0]) };
   // Nachbar-Sperrzonen je Turm: { gier, halb, nickMin } aus der Hindernis-Tabelle (einmal berechnet). Am Schiff (R14) nur
   // Nachbarn auf derselben Rumpfseite (die andere Seite verdeckt der Rumpf), Lage im Turm-Rahmen (unten: x gespiegelt),
   // Höhe aus Größe, Sockel und Fußhöhe des Nachbarn. WARUM die Umrechnung über Differenzen zum Bezug (s 1, Sockel 1,4):
@@ -605,6 +648,11 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     einstellung.reichweite = FLAK_REICHWEITE.standard; // R34, vor ladeWerte()
     splitter.rest.fill(0); splitter.anzahlAktiv = 0; splitter.zeiger = 0; splitter.pos.fill(0); splitter.sorte.fill(0); splitter.ueberschrieben = 0;
     zeiger = 0; schrittNr = 0;
+    // R42: Blase aus, Standardwerte, Zufall/Konto/Zähler frisch (Neustart = frisch, Lehre R22)
+    blase.an = false; blase.radius = FLAK_BLASE.radius.standard; blase.dichte = FLAK_BLASE.dichte.standard;
+    blase.gezuendet = blase.gedeckelt = blase.verworfen = blase.wolken = 0; blaseRechnen();
+    blaseRing.pos.fill(0); blaseRing.rest.fill(0); blaseRing.zeiger = 0;
+    blaseIntern.rnd = zufall((startwert ^ 0x5b1a5e42) >>> 0); blaseIntern.konto = 0; blaseIntern.kastenR = -1;
     for (const t of tuerme) {
       t.leuchtZaehler = 0; // Umschalter mit zurücksetzen (Befund Prüfer R8)
       t.munition = t.nachladeZiel = 'flak'; t.nachladeRest = 0; t.nachladen = 0; t.spin = 0; t.konto = 0; // R23
@@ -643,8 +691,13 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     const S = sorteVon(sorte), W = S.wirkRadius, V = S.vollRadius, fk = faktorVon(sorte);
     const d = ereignisse.detonationen.neu();
     d.pos.x = x; d.pos.y = y; d.pos.z = z; d.radius = W; d.art = art; d.streu = streu; d.sorte = sorte; d.gewicht = gewichtVon(sorte);
-    const gj = gi * 3;
-    d.vel.x = geschosse.vel[gj]; d.vel.y = geschosse.vel[gj + 1]; d.vel.z = geschosse.vel[gj + 2]; d.gruppe = geschosse.gruppe[gi];
+    if (gi >= 0) {
+      const gj = gi * 3;
+      d.vel.x = geschosse.vel[gj]; d.vel.y = geschosse.vel[gj + 1]; d.vel.z = geschosse.vel[gj + 2]; d.gruppe = geschosse.gruppe[gi];
+    } else { // R42 Blase: kein Geschoss → die Wolke treibt mit dem Schiff, eigene Kennung je Detonation
+      d.vel.x = rahmen.vel.x; d.vel.y = rahmen.vel.y; d.vel.z = rahmen.vel.z;
+      gruppeZaehler = (gruppeZaehler + 1) >>> 0; d.gruppe = gruppeZaehler;
+    }
     for (let k = 0; k < ziele.length; k++) {
       const ziel = ziele[k];
       if (!ziel.aktiv) continue;
@@ -652,6 +705,11 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       if (ab >= W) continue;
       const f = ab <= V ? 1 : (1 - (ab - V) / (W - V)) ** 2; // voll bis V, dann quadratisch auf 0 am Wirkradius
       treffe(ziel, gepanzert(ziel, S.schaden * fk * f));
+    }
+    if (gi < 0) { // R42 Blase: eigener Ring (blasenSchritt hat den Platz frei geprüft)
+      const b = blaseRing.zeiger; blaseRing.zeiger = (b + 1) % NB; blase.wolken++;
+      blaseRing.pos[b * 3] = x; blaseRing.pos[b * 3 + 1] = y; blaseRing.pos[b * 3 + 2] = z; blaseRing.rest[b] = S.splitterDauer;
+      return;
     }
     // Splitterwolke: Ring fester Größe, ist er voll, wird die älteste ersetzt (deterministisch)
     const i = splitter.zeiger; splitter.zeiger = (i + 1) % NS;
@@ -1260,15 +1318,98 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     return true;
   }
 
+  // ---------- R42 Explosions-Blase ----------
+  /** Volumen mit Rumpfabstand ≤ h (m³): Tabelle aus den Rumpfkugeln, ohne Kugeln Kugel um die Mitte. */
+  function volumenBis(h) {
+    if (!rk) return 4 / 3 * Math.PI * h * h * h;
+    const x = h / VOL_SCHRITT, j = Math.min(volTab.length - 2, Math.floor(x));
+    return volTab[j] + (volTab[j + 1] - volTab[j]) * (x - j);
+  }
+  /** Bandvolumen und Soll-Rate neu (nur mit Tabelle — die entsteht beim ersten Einschalten). */
+  function blaseRechnen() {
+    if (rk && !volTab) { blase.volumen = 0; blase.proSekunde = 0; return; }
+    blase.volumen = Math.max(0, volumenBis(blase.radius) - volumenBis(FLAK_BLASE.innen));
+    blase.proSekunde = blase.dichte * blase.volumen / 1e6;
+  }
+  /** Teilbefehl: nur übergebene Felder ändern sich; Radius/Dichte geklemmt (NaN → Standard). Kostet nichts, wenn sich
+   *  nichts ändert (die Gefecht-Welt ruft je Schritt VOR schritt()). */
+  function setzeBlase(e) {
+    if (!e) return blase;
+    if (e.an !== undefined) blase.an = !!e.an;
+    if (e.radius !== undefined) blase.radius = klemmeWert(e.radius, FLAK_BLASE.radius);
+    if (e.dichte !== undefined) blase.dichte = klemmeWert(e.dichte, FLAK_BLASE.dichte);
+    // WARUM erst beim Einschalten: die Tabelle kostet einmal ~15 ms — Gefechte ohne Blase sollen sie nicht bezahlen
+    if (blase.an && rk && !volTab) volTab = schrotVolumen(rk, SCHROT_RADIUS.max, VOL_SCHRITT);
+    blaseRechnen();
+    return blase;
+  }
+  /** Zündort gleichverteilt im Band [innen, radius] (Schiffs-Lokal) → aus; false = keiner nach `versuche` Ziehungen.
+   *  WARUM Verwerfen im Kasten: exakt gleichmäßig im Volumen, egal welche Rumpfform (Strahl + Tabelle wäre es nicht). */
+  function blasenOrt(aus) {
+    const B = blaseIntern, R = blase.radius, k = B.kasten;
+    if (B.kastenR !== R) {
+      k[0] = k[1] = k[2] = Infinity; k[3] = k[4] = k[5] = -Infinity;
+      for (let q = 0; q < B.kugeln.length; q += 4) for (let a = 0; a < 3; a++) {
+        const r = B.kugeln[q + 3] + R;
+        k[a] = Math.min(k[a], B.kugeln[q + a] - r); k[a + 3] = Math.max(k[a + 3], B.kugeln[q + a] + r);
+      }
+      B.kastenR = R;
+    }
+    for (let v = 0; v < FLAK_BLASE.versuche; v++) {
+      const x = k[0] + (k[3] - k[0]) * B.rnd(), y = k[1] + (k[4] - k[1]) * B.rnd(), z = k[2] + (k[5] - k[2]) * B.rnd();
+      const h = rumpfAbstand(x, y, z);
+      if (h >= FLAK_BLASE.innen && h <= R) { aus.x = x; aus.y = y; aus.z = z; return true; }
+    }
+    return false;
+  }
+  /** Explosionen dieses Schritts: Konto (Rate · dt, ganze Explosionen, kein Zufall bei der Zahl), Deckel je Schritt,
+   *  freier Platz im eigenen Ring, dann normale Detonation Sorte 10 über detoniere() (Schaden + Splitter an `ziele`). */
+  function blasenSchritt(dt, ziele) {
+    const B = blaseIntern;
+    B.konto += blase.proSekunde * dt;
+    let n = Math.floor(B.konto); B.konto -= n;
+    if (n > FLAK_BLASE.jeSchritt) { blase.gedeckelt += n - FLAK_BLASE.jeSchritt; n = FLAK_BLASE.jeSchritt; }
+    for (let e = 0; e < n; e++) {
+      // WARUM nie einen lebenden Platz nehmen: sonst stiller Schadensverlust (R40 ueberschrieben)
+      if (blaseRing.rest[blaseRing.zeiger] !== 0) { blase.gedeckelt++; continue; }
+      if (!blasenOrt(tmp)) { blase.verworfen++; continue; }
+      let x = tmp.x, y = tmp.y, z = tmp.z;
+      if (rahmen.aktiv) { drehe(rahmen.rot, x, y, z, tv2); x = tv2.x + rahmen.pos.x; y = tv2.y + rahmen.pos.y; z = tv2.z + rahmen.pos.z; }
+      detoniere(x, y, z, 'blase', ziele, SORTE_BLASE, 0, -1);
+      blase.gezuendet++;
+    }
+  }
+
+  /** Splitterwolken der Blase wirken nach (wie splitterSchritt, Werte FLAK_BLASE.sorte). WARUM eigene Schleife mit
+   *  Quadrat-Vortest statt hypot: bei 192 Wolken × 150 Zielen kostete hypot > 1 ms je Schritt (Ziel ≤ 0,5 ms). */
+  function blasenSplitterSchritt(dt, ziele) {
+    const S = FLAK_BLASE.sorte, R = S.splitterRadius, k0 = S.splitterDps * dt / S.splitterDauer, pos = blaseRing.pos, rest = blaseRing.rest;
+    for (let i = 0; i < NB; i++) {
+      if (!rest[i]) continue;
+      const sx = pos[i * 3], sy = pos[i * 3 + 1], sz = pos[i * 3 + 2], k = k0 * rest[i];
+      for (let j = 0; j < ziele.length; j++) {
+        const ziel = ziele[j];
+        if (!ziel.aktiv) continue;
+        const dx = ziel.pos.x - sx, dy = ziel.pos.y - sy, dz = ziel.pos.z - sz, g = R + ziel.r, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= g * g) continue;
+        const ab = Math.sqrt(d2) - ziel.r;
+        treffe(ziel, gepanzert(ziel, k * (1 - Math.max(0, ab) / R * 0.5)));
+      }
+      if (--rest[i] === 0) blase.wolken--;
+    }
+  }
+
   /** befehle[i] gehört zu tuerme[i] (Turm-Reihenfolge); fehlt er, hält der Turm still. */
   function schritt(dt, befehle, ziele) {
     schrittNr++;
     ereignisse.schuesse.leeren(); ereignisse.detonationen.leeren(); ereignisse.treffer.leeren(); ereignisse.einschlaege.leeren();
     ereignisse.zerlegungen.leeren(); // R40
     splitterSchritt(dt, ziele);           // Nachwirkung älterer Detonationen (die neue wirkt in diesem Schritt sofort)
+    if (blase.wolken > 0) blasenSplitterSchritt(dt, ziele); // R42 (läuft nach dem Ausschalten aus)
     if (wuchtAktiv > 0) { if (WAFFEN_TYP.flak.normal.raster) rasterBauen(dt, ziele); else rasterVoll = true; } // R37: nur mit Vollgeschossen im Flug
     geschosseSchritt(dt, ziele);          // erst fliegen (neue Geschosse starten an der Mündung, sichtbar ab diesem Bild)
     teileAnlegen(dt);                     // R40: Teile der Zerlegungen dieses Schritts (vor den neuen Schüssen der Türme)
+    if (blase.an) blasenSchritt(dt, ziele); // R42: Explosions-Blase (aus → kein Zufall, keine Ereignisse)
     for (let i = 0; i < tuerme.length; i++) turmSchritt(tuerme[i], dt, befehle ? befehle[i] : null);
     for (let i = 0; i < tuerme.length; i++) weltMuendung(tuerme[i]); // auch stillstehende Türme fahren mit dem Schiff
   }
@@ -1287,6 +1428,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     // R40: Labor-Gatling (ohne Schiff) wie am Schiff; Zerlegungen nur, wenn es welche gab (WARUM: Prüfstand bitgleich)
     if (!amSchiff) for (const t of tuerme) if (t.gatling) { mische(t.spin); mische(t.konto); }
     if (geschosse.zerlegungen > 0) { mische(geschosse.zerlegungen); mische(geschosse.teile); }
+    // R42: Blase erst, sobald sie etwas tat (WARUM: aus = bitgleich zu R41)
+    if (blase.gezuendet + blase.gedeckelt + blase.verworfen > 0) { mische(blase.gezuendet); mische(blase.gedeckelt); mische(blase.verworfen); mische(blase.wolken); }
     if (geschosse.schrotLadungen > 0) {
       mische(geschosse.schrot); mische(geschosse.schrotLadungen); mische(geschosse.schrotOhneBand);
       for (const t of tuerme) if (t.typ === 'schrot') { mische(t.gier); mische(t.nick); mische(t.schuesse); mische(t.abklingen); }
@@ -1303,5 +1446,5 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   function fremdTreffer(ziel, schaden) { if (schaden > 0) treffe(ziel, schaden); }
 
   return { tuerme, geschosse, splitter, ereignisse, schritt, zuruecksetzen, pruefsumme, einstellen, einstellung, setzeRahmen, rahmen, setzeReichweite,
-    erreichbar, amSchiff, fremdTreffer, setzeGatlingMunition, get gatlingWahl() { return gatlingWahl; }, get schrittNr() { return schrittNr; } };
+    erreichbar, amSchiff, fremdTreffer, setzeGatlingMunition, setzeBlase, blase, get gatlingWahl() { return gatlingWahl; }, get schrittNr() { return schrittNr; } };
 }
