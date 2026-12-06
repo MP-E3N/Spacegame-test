@@ -37,12 +37,25 @@
 //          vel/gruppe) OHNE Zusatz-Explosionen (≤ 7 Wolken je Granate). Zerleger-Effekte mit eigenem Zufall.
 //        Neue Regler: ballenDeckkraft, glutDauer, klumpen, funken, lichthof, rumpfLicht (Standard = neuer Look).
 //        zaehler.funken / funkenVerdraengt (lebende Funken, die der volle Ring ersetzt hat), zaehler.rumpfLicht.
+// R41 (Nutzer: „Geschosse von Artillerie und Zerleger größer und mit dünnem Rauchschweif … Gatlings nicht ändern“ +
+//        neue Schrotflinte „viele kleine Geschosse sprühen heraus und explodieren verteilt in der Blase“; E-R41-6):
+//        · Sorten 4/5/7 eigenes Netz 'flak-spur-schwer' (Breite 0,7 m statt 0,35, mind. 2 px, IMMER sichtbar — auch ohne
+//          spurImmer/Leuchtspur; Länge 4/7 25 m, Panzergranate 5 18 m statt 9) + Rauchschweif 'flak-rauchschweif' aus
+//          stehenden Band-Segmenten (Ring BAND.max, zaehler.bandUeberschrieben).
+//        · Sorte 9 (Schrot-Kugel) eigenes Netz 'flak-spur-schrot' (0,25 m, 5 m, Vorrat SCHROT.spurMax), Schuss je LADUNG
+//          (kleiner Blitz, selten ein Hauch, Rückstoß typ 'schrot'), Detonation eigener Zweig mit eigenem Zufall (kleiner
+//          Kern, eine kleine Glutwolke, Funken, KEINE Zusatz-Explosionen), Wolken über ein Konto (SCHROT.wolkenRate/s)
+//          ausgedünnt. Schrot weckt die Füll-Flak nicht und füllt ihren Detonations-Ring nicht.
+//        · Gatling-Spuren (2/3/6) und Teile (8) laufen unverändert durch den Hauptvorrat 'flak-spur'.
+//        Effekt-Draw-Calls 4 → 7. zaehler: schwerSpuren, schrotSpuren, schrotVerworfen, baender, bandUeberschrieben,
+//        schrotDetonationen, schrotOhneWolke.
 import * as THREE from 'three';
 import { turm, materialien } from '../schiff/bauteile.js';
 import { LAFETTEN } from '../../sim/waffen/lafetten.js';
 import { SONNE_RICHTUNG } from '../weltraum.js';
 import { zufall } from '../zufall.js';
-import { uPixel, spurMaterial, gluehMaterial, rauchMaterial } from './shader.js';
+import { uPixel, spurMaterial, gluehMaterial, rauchMaterial, rauchBandMaterial } from './shader.js';
+import { SORTE_SCHROT } from '../../sim/waffen/flak.js';
 
 // WARUM 384/2048: R10 je Detonation 1 + 4 Zusatz-Explosionen; 60 Det./s × (2,8 s + 4 × 2,0 s) ≈ 650 Wolken. R11 Regler am
 //        Anschlag (Leben × 2, 6 Zusatz): 60 × (5,6 + 6 × 4 s) ≈ 1780, gemessen bis 2048 voll → 3072 (Node-Messung R11). Glühen: Füll-Flak glüht
@@ -76,6 +89,25 @@ const BALLEN = { kernAnteil: 0.32, kernKraft: 0.55, kernDauer: 0.5, zusatzGlut: 
 const ZERLEGER = { blitzM: 3.2, blitzS: 0.06, rauchJeder: 2, rueck: 1.0, rueckZeit: 0.28,
   zerlegBlitz: 7, zerlegBlitzS: 0.09, zerlegKraft: 0.9, puffR: 10, puffLeben: 1.2, funken: 10, kegel: 0.45, funkenV: 0.35 };
 const TEIL_SPUR = { laenge: 9, hell: 6 };
+// R41 schwere Granaten (Sorten 4/5/7, Nutzer: „etwa doppelt so groß“): Breite 0,35 → 0,7 m, mindestens 2 px (shader.js),
+// Helligkeit wie bisher (Großgranate/Zerleger 4, Panzer 10 — die doppelte Fläche macht sie schon doppelt so kräftig).
+// Länge 25 m bleibt bei 4/7 (Perlenkette, siehe SPUR_LAENGE); Panzer 9 → 18 m. max = Vorrat (Bollwerk: 3 Hauptbatterien
+// + Zerleger ≈ 25 gleichzeitig im Flug).
+const SCHWER_SPUR = { breite: 0.7, minPx: 2, laenge: 25, panzerLaenge: 18, max: 256 };
+// R41 Rauchschweif: alle `abstand` m Flugweg (WELT) ein stehendes Band-Segment, dazu je Granate ein lebendes Segment vom
+// letzten Punkt bis zum Kopf. Breite b0 → bMax (wächst in ~0,4 s), Deckkraft deckkraft · (1 − u)^1,5 über `leben` s.
+// WARUM Band statt Puffs (raketengrafik): ein dünner Puff-Schweif (r ~2 m) bräuchte ~3 m Abstand = ~300 Puffs/s je
+// Granate; das Band braucht bei 20 m ~50 Segmente/s. Vorrat 2048: ~25 Granaten × 1600/20 Seg./s × 0,7 s ≈ 1400 (Panzer
+// am schnellsten, Messung tests/flakgrafik.mjs). Länge des sichtbaren Schweifs ≈ Tempo × leben ≈ 650 m.
+const BAND = { max: 2048, abstand: 20, leben: 0.7, b0: 1.2, bMax: 4, deckkraft: 0.42, minPx: 1.5 };
+// R41 Schrot (Sorte 9): kleine helle Leuchtpunkte (5-m-Spur, 0,25 m), Vorrat 512 (4 Türme × 16 Kugeln × 4 Ladungen/s ×
+// 0,7 s ≈ 180 im Flug). Ladung: kleiner Blitz, alle `rauchJeder` Ladungen ein Hauch, Rückstoß rueck m.
+// Detonation (Wirkradius 12 m): Kern kernM m / kernS s, eine Glutwolke wolkeR m (≈ Wirkradius, wie Runde 7: Sichtgröße ≈
+// Wirkradius), funken je Detonation. Wolken-Konto: wolkenRate/s, Deckel wolkenDeckel — WARUM: bei 256 Det./s (4 Türme
+// Dauerfeuer) bekommen nur ~150/s eine Wolke, der Rest Kern + Funken (der Rauch-Vorrat bleibt für die übrige Flak).
+const SCHROT = { spurBreite: 0.25, spurLaenge: 5, hell: 6, spurMax: 512, blitzM: 1.8, blitzS: 0.04, blitzKraft: 1.1, rauchJeder: 4,
+  rueck: 0.3, rueckZeit: 0.12, kernM: 2.2, kernS: 0.15, kernKraft: 0.75, wolkeR: 13, wolkeLeben: 1.0, kuehl: 0.7, funken: 6,
+  wolkenRate: 150, wolkenDeckel: 20 };
 // Rumpf warm (R40): Glut-Gewicht T² · r² / max(d², NAH²) je Wolke/Kern um die Schiffsmitte, × RUMPF.k, geglättet über
 // RUMPF.tau s. WARUM geglättet: einzelne Kerne würden die Halbkugel-Leuchte sonst flackern lassen.
 // k 60: eine einzelne Hauptwolke in ~280 m ergibt ~0,08 (kaum sichtbar), eine Sperre nahe am Schiff sättigt bei 1.
@@ -241,6 +273,22 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   effektNetz(scene, glueh.g, gluehMat, 'flak-gluehen', 11);
   effektNetz(scene, funk.g, spurMaterial({ breite: FUNKEN.breite, farbeRand: [1.0, 0.62, 0.25], farbeKern: [1.0, 0.95, 0.8] }), 'flak-funken', 11);
   effektNetz(scene, spur.g, spurMaterial({ bruecke: GATLING_SPUR.bruecke }), 'flak-spur', 12);
+  // R41: schwere Granaten, Schrot-Kugeln (beide Shader-Code der Leuchtspur ohne Brücke → kein neues Programm) und der
+  // Rauchschweif (rauchBandMaterial, 1 neues Programm beim Start). Band hinter dem übrigen Rauch (gleiche Reihe 10).
+  const schwerSpur = quadGeometrie({ aKopf: 3, aSchweif: 3, aHell: 1 }, SCHWER_SPUR.max, true);
+  const schrotSpur = quadGeometrie({ aKopf: 3, aSchweif: 3, aHell: 1 }, SCHROT.spurMax, true);
+  const band = quadGeometrie({ aA: 3, aB: 3, aBreite: 1, aAlpha: 1 }, BAND.max + SCHWER_SPUR.max, true);
+  const schwerListe = Object.values(schwerSpur.puffer), schrotListe = Object.values(schrotSpur.puffer), bandListe = Object.values(band.puffer);
+  effektNetz(scene, band.g, rauchBandMaterial({ minPx: BAND.minPx }), 'flak-rauchschweif', 10);
+  effektNetz(scene, schwerSpur.g, spurMaterial({ breite: SCHWER_SPUR.breite, minPx: SCHWER_SPUR.minPx }), 'flak-spur-schwer', 12);
+  effektNetz(scene, schrotSpur.g, spurMaterial({ breite: SCHROT.spurBreite, farbeRand: [1.0, 0.55, 0.18], farbeKern: [1.0, 0.92, 0.7] }), 'flak-spur-schrot', 12);
+  // Band-Ring: Segment von a nach b (WELT), Alter (s; ≥ leben = frei). Je Pool-Platz (lazy, Größe gs.max): letzter
+  // Band-Punkt, Alter der Granate im letzten Bild (Platz neu belegt = Alter kleiner), ob dort ein Schweif läuft.
+  const BR = { a: new Float32Array(BAND.max * 3), b: new Float32Array(BAND.max * 3), alter: new Float32Array(BAND.max).fill(99), zeiger: 0 };
+  let BS = null;
+  const lebend = new Float32Array(SCHWER_SPUR.max * 6); // lebende Kopf-Segmente dieses Bildes (a, b)
+  const rndQ = zufall(8123); // R41 eigener Zufall der Schrot-Effekte (die rnd-Folge der übrigen Effekte bleibt gleich)
+  let schrotKonto = SCHROT.wolkenDeckel; // Wolken-Konto der Schrot-Detonationen (füllt sich mit wolkenRate/s)
 
   // Glühen: art 0 = Mündungsblitz, 1 = Detonationskern (Granate), 2 = Abschuss-Kern (ohne Budget)
   // vel: Treiben (R14, Mündungsblitz fährt mit dem Schiff; sonst 0)
@@ -258,7 +306,8 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   let wuchtZaehler = 0; // R37: nur jeder WUCHT.jeder-te Vollgeschoss-Treffer sprüht
   // ueberschrieben: Effekte, die der volle Ring ersetzt hat, obwohl sie noch lebten/warteten (soll 0 bleiben)
   const zaehler = { spuren: 0, gluehen: 0, wolken: 0, ueberschrieben: 0, fuellVerworfen: 0, fuellGesetzt: 0, belegt: 0, // belegt: lebende + wartende Wolken (letztes Bild)
-    funken: 0, funkenVerdraengt: 0, teilSpuren: 0, zerlegungen: 0, rumpfLicht: 0 }; // R40
+    funken: 0, funkenVerdraengt: 0, teilSpuren: 0, zerlegungen: 0, rumpfLicht: 0, // R40
+    schwerSpuren: 0, schrotSpuren: 0, schrotVerworfen: 0, baender: 0, bandUeberschrieben: 0, schrotDetonationen: 0, schrotOhneWolke: 0 }; // R41
 
   /** Nächster freier Platz ab dem Ring-Zeiger. WARUM Suche (R9): kurze (Mündungsrauch 0,3 s) und lange Effekte
    *  (Abschuss 5 s) mischen sich — ein reiner Ring ersetzte lebende Wolken, obwohl der Vorrat nur halb voll war.
@@ -293,12 +342,26 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   /** Nach JEDEM flak.schritt aufrufen: Ereignisse des Schritts in die Effekt-Vorräte übernehmen. */
   function nachSchritt(flak) {
     const e = flak.ereignisse;
-    if (e.schuesse.length) schussUhr = uhr;
     for (const s of e.schuesse) {
       // WARUM vorPos und Tempo (R14): das Schiffsmodell wird zwischen vorigem und aktuellem Schritt gezeichnet — an der
       // Mündung des vorigen Rahmens beginnend und mit dem Schiff treibend bleibt der Blitz am Rohr (Prüfstand: vorPos = pos, vel 0).
       const p = s.vorPos ?? s.pos, v = s.vel, vx = v ? v.x : 0, vy = v ? v.y : 0, vz = v ? v.z : 0, k = s.turmIndex ?? s.turmId;
       const so = s.sorte ?? 0;
+      // R41: Schrot weckt die Füll-Flak nicht — WARUM: die Nahverteidigung feuert dauernd, die Füll-Flak legte sonst
+      // große Wolken um das Schiff, die keine Sperre der übrigen Türme sind
+      if (so === SORTE_SCHROT) {
+        // Ladung (EIN Ereignis je Ladung): kleiner Blitz, alle rauchJeder Ladungen ein Hauch, kurzer Rückstoß.
+        // WARUM vor dem Zweig „so >= 4“: der würde Sorte 9 sonst als Hauptbatterie zeichnen
+        neuesGluehen(p.x + s.richtung.x * 1.5, p.y + s.richtung.y * 1.5, p.z + s.richtung.z * 1.5, SCHROT.blitzM, SCHROT.blitzS, SCHROT.blitzKraft, 0, 0, vx, vy, vz);
+        if (k < NT && ++mRauchZaehler[k] >= SCHROT.rauchJeder) {
+          mRauchZaehler[k] = 0;
+          setzeWolke(freierPlatz(W, MAX_RAUCH), rndQ, p.x + s.richtung.x * 2.5, p.y + s.richtung.y * 2.5, p.z + s.richtung.z * 2.5, 0.6, 2, 0.3,
+            s.richtung.x * 6 + vx, s.richtung.y * 6 + vy, s.richtung.z * 6 + vz, 0, MRAUCH_DECKKRAFT, 0, true);
+        }
+        if (k < NT) rueck[k * 2 + ((s.rohr ?? 0) & 1)] = 0;
+        continue;
+      }
+      schussUhr = uhr;
       if (so === 2 || so === 3 || so === 6) { // Gatling (R23; 6 = Vollgeschoss R37)
         neuesGluehen(p.x + s.richtung.x * 1.2, p.y + s.richtung.y * 1.2, p.z + s.richtung.z * 1.2, GATLING.blitzM, GATLING.blitzS, 1, 0, 0, vx, vy, vz);
         if (k < NT && ++mRauchZaehler[k] >= GATLING.rauchJeder) {
@@ -366,6 +429,8 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     const kernGr = (0.8 + 0.2 * hell) * BALLEN.kernAnteil; // Glut wächst etwas mit (R13); R40: Kern-Fleck kleiner, der Ballen glüht selbst
     const jung = rw('ballenDeckkraft'), kuehl = rw('glutDauer'), fn = rw('funken');
     for (const d of e.detonationen) {
+      // R41 Schrot: eigener Zweig, NICHT in den Detonations-Ring der Füll-Flak (sonst lägen deren Paare dauernd am Schiff)
+      if (d.sorte === SORTE_SCHROT) { schrotDetonation(d.pos, dauer, deck, jung, kuehl, fn); continue; }
       // R23: gewicht (fehlt = 1 → wie bisher) skaliert Kern und Hauptwolke; kleine Detonationen (Gatling) bekommen
       // anteilig Zusatz-Explosionen. WARUM: ~3× mehr Detonationen dürfen Rauch-/Glut-Vorrat und Kern-Budget nicht sprengen.
       const gw = d.gewicht ?? 1, gk = gw === 1 ? 1 : gw < 1 ? 0.7 : 1.5, gwW = gw === 1 ? 1 : gw < 1 ? 0.75 : 1.6;
@@ -392,6 +457,21 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       const j = detRing.zeiger; detRing.zeiger = (j + 1) % FUELL_RING;
       detRing.pos[j * 3] = d.pos.x; detRing.pos[j * 3 + 1] = d.pos.y; detRing.pos[j * 3 + 2] = d.pos.z; detRing.zeit[j] = uhr;
     }
+  }
+
+  /** R41 Schrot-Detonation (Sorte 9): kleiner Kern (art 1, zählt ins Kern-Budget), eine kleine Glutwolke im R40-Look
+   *  (solange das Wolken-Konto reicht), Funken; KEINE Zusatz-Explosionen. Eigener Zufall rndQ. Regler wirken relativ zu
+   *  ihrem Standard (beim Standard gelten genau die SCHROT-Werte). */
+  function schrotDetonation(p, dauer, deck, jung, kuehl, fn) {
+    zaehler.schrotDetonationen++;
+    const hellR = rw('explosionHell') / GRAFIK_REGLER.explosionHell.standard;
+    neuesGluehen(p.x, p.y, p.z, SCHROT.kernM * (0.8 + 0.2 * hellR), SCHROT.kernS * dauer / GRAFIK_REGLER.explosionDauer.standard, SCHROT.kernKraft * hellR, 1);
+    if (schrotKonto >= 1) {
+      schrotKonto -= 1;
+      setzeWolke(freierPlatz(W, MAX_RAUCH), rndQ, p.x, p.y, p.z, 2, SCHROT.wolkeR * rw('rauchGroesse') / GRAFIK_REGLER.rauchGroesse.standard,
+        SCHROT.wolkeLeben * rw('lebenFaktor') / GRAFIK_REGLER.lebenFaktor.standard, 0, 0, 0, 1, deck, 0, true, jung, kuehl * SCHROT.kuehl);
+    } else zaehler.schrotOhneWolke++;
+    funkenBuendel(p.x, p.y, p.z, SCHROT.funken * fn);
   }
 
   /** R40 Zerlegung (Ereignis { pos, richtung, vel?, turmIndex }): kleiner Blitz, kleiner Glutpuff, Funkenkegel nach vorn —
@@ -544,6 +624,64 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     }
   }
 
+  // ---------- R41: schwere Granaten (Spur + Rauchschweif) und Schrot-Kugeln ----------
+  let cS = 0, cQ = 0, cL = 0; // geschriebene schwere Spuren / Schrot-Spuren / lebende Kopf-Segmente in diesem Bild
+  /** Schwere Granate (Sorte 4/5/7) im Pool-Platz i: Spur in 'flak-spur-schwer' + Rauchschweif. Immer sichtbar; Granaten
+   *  ohne Leuchtspur-Befehl (4/7) erst ab SPUR_EIN_AB m eingeblendet (Entscheidung R14/5: schiefer Abgang neben dem Rohr),
+   *  ihr Schweif beginnt dort ebenfalls. Panzergranate (5) gerade ab der Mündung. */
+  function schwereSpur(gs, i, so, alpha, sx, sy, sz) {
+    const j = i * 3, panzer = so === 5, echt = gs.leucht[i] === 1;
+    const vx = gs.vel[j] - sx, vy = gs.vel[j + 1] - sy, vz = gs.vel[j + 2] - sz, v = Math.hypot(vx, vy, vz) || 1;
+    const strecke = (gs.alter[i] + alpha) * v * SIM_DT;
+    let hell = panzer ? PANZER_SPUR.hell : 4;
+    if (!panzer && !echt) {
+      if (strecke <= SPUR_EIN_AB) { BS.an[i] = 0; return; }
+      hell = 4 * Math.min(1, (strecke - SPUR_EIN_AB) / SPUR_EIN_WEG);
+    }
+    const x = gs.vorPos[j] + (gs.pos[j] - gs.vorPos[j]) * alpha, y = gs.vorPos[j + 1] + (gs.pos[j + 1] - gs.vorPos[j + 1]) * alpha,
+      z = gs.vorPos[j + 2] + (gs.pos[j + 2] - gs.vorPos[j + 2]) * alpha;
+    const l = Math.min(panzer ? SCHWER_SPUR.panzerLaenge : SCHWER_SPUR.laenge, strecke) / v;
+    const K = schwerSpur.puffer.aKopf.array, S = schwerSpur.puffer.aSchweif.array, n = cS;
+    K[n * 3] = x; K[n * 3 + 1] = y; K[n * 3 + 2] = z;
+    S[n * 3] = x - vx * l; S[n * 3 + 1] = y - vy * l; S[n * 3 + 2] = z - vz * l;
+    schwerSpur.puffer.aHell.array[n] = hell; cS++;
+    // Rauchschweif (WELT): neuer Schweif, wenn der Platz vorher leer war oder neu belegt ist (Alter kleiner als zuletzt)
+    const L = BS.letzt;
+    if (!BS.an[i] || gs.alter[i] < BS.alter[i]) { L[j] = x; L[j + 1] = y; L[j + 2] = z; BS.an[i] = 1; }
+    BS.alter[i] = gs.alter[i];
+    const lx = L[j], ly = L[j + 1], lz = L[j + 2], dx = x - lx, dy = y - ly, dz = z - lz, weg = Math.hypot(dx, dy, dz);
+    if (weg >= BAND.abstand) {
+      // Deckel 16 je Bild: ein Bildsprung (Pause, Tab im Hintergrund) erzeugt keine Segment-Lawine
+      const k = Math.min(16, Math.floor(weg / BAND.abstand));
+      let ax = lx, ay = ly, az = lz;
+      for (let m = 1; m <= k; m++) {
+        const t = m * BAND.abstand / weg, bx = lx + dx * t, by = ly + dy * t, bz = lz + dz * t;
+        neuesSegment(ax, ay, az, bx, by, bz); ax = bx; ay = by; az = bz;
+      }
+      if (k === 16) { ax = x; ay = y; az = z; }
+      L[j] = ax; L[j + 1] = ay; L[j + 2] = az;
+    }
+    if (cL < SCHWER_SPUR.max) { const q = cL * 6; lebend[q] = L[j]; lebend[q + 1] = L[j + 1]; lebend[q + 2] = L[j + 2]; lebend[q + 3] = x; lebend[q + 4] = y; lebend[q + 5] = z; cL++; }
+  }
+  function neuesSegment(ax, ay, az, bx, by, bz) {
+    const k = BR.zeiger; BR.zeiger = (k + 1) % BAND.max;
+    if (BR.alter[k] < BAND.leben) zaehler.bandUeberschrieben++;
+    const k3 = k * 3;
+    BR.a[k3] = ax; BR.a[k3 + 1] = ay; BR.a[k3 + 2] = az; BR.b[k3] = bx; BR.b[k3 + 1] = by; BR.b[k3 + 2] = bz; BR.alter[k] = 0;
+  }
+  /** Schrot-Kugel (Sorte 9): kurzer heller Leuchtpunkt (5 m), immer sichtbar, kein Rauchschweif. */
+  function schrotKugel(gs, i, alpha, sx, sy, sz) {
+    const j = i * 3;
+    const vx = gs.vel[j] - sx, vy = gs.vel[j + 1] - sy, vz = gs.vel[j + 2] - sz, v = Math.hypot(vx, vy, vz) || 1;
+    const l = Math.min(SCHROT.spurLaenge, (gs.alter[i] + alpha) * v * SIM_DT) / v;
+    const x = gs.vorPos[j] + (gs.pos[j] - gs.vorPos[j]) * alpha, y = gs.vorPos[j + 1] + (gs.pos[j + 1] - gs.vorPos[j + 1]) * alpha,
+      z = gs.vorPos[j + 2] + (gs.pos[j + 2] - gs.vorPos[j + 2]) * alpha;
+    const K = schrotSpur.puffer.aKopf.array, S = schrotSpur.puffer.aSchweif.array, n = cQ;
+    K[n * 3] = x; K[n * 3 + 1] = y; K[n * 3 + 2] = z;
+    S[n * 3] = x - vx * l; S[n * 3 + 1] = y - vy * l; S[n * 3 + 2] = z - vz * l;
+    schrotSpur.puffer.aHell.array[n] = SCHROT.hell; cQ++;
+  }
+
   // ---------- pro Bild ----------
   const kamPos = new THREE.Vector3(), kamDir = new THREE.Vector3();
   const tiefe = new Float32Array(MAX_RAUCH), reihe = [];
@@ -552,6 +690,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
 
   function aktualisiere(flak, alpha, dt, zeit, lage) {
     uhr += dt;
+    if (dt > 0) schrotKonto = Math.min(SCHROT.wolkenDeckel, schrotKonto + SCHROT.wolkenRate * dt); // R41 Wolken-Konto Schrot
     fuellFlak(dt, lage, flak);
     camera.updateMatrixWorld();
     camera.getWorldPosition(kamPos); camera.getWorldDirection(kamDir);
@@ -574,6 +713,13 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       m.wiege.rotation.x = -(t.vorNick + (t.nick - t.vorNick) * alpha);
       // R23: Gatling-Bündel drehen mit t.spin (Turmmodell liefert buendel, sonst nichts tun) — kein Rückstoß.
       // WARUM das zweite Bündel um 0,5 rad versetzt: beide drehen gleich schnell und sähen sonst starr gespiegelt aus.
+      // R41 Schrot: kurzer Rückstoß des Rohrbündels (Modell vom Schiffbauer: rohre[0] oder buendel[0], Ursprung in der
+      // Wiege, position.z = Rückstoß). WARUM vor dem Gatling-Zweig: ein buendel-Feld darf hier nicht drehen.
+      if (t.typ === 'schrot') {
+        const z = (rueck[i * 2] += dt), ziel = (m.rohre && m.rohre[0]) || (m.buendel && m.buendel[0]);
+        if (ziel) ziel.position.z = z < 0.03 ? -SCHROT.rueck * z / 0.03 : -SCHROT.rueck * Math.max(0, 1 - (z - 0.03) / (SCHROT.rueckZeit - 0.03)) ** 2;
+        continue;
+      }
       const B = m.buendel;
       if (B && B.length) {
         drehPhase[i] = (drehPhase[i] + (t.spin ?? 0) * GATLING.drehzahl * dt) % ZWEI_PI;
@@ -597,10 +743,23 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     const fr = flak.rahmen && flak.rahmen.aktiv ? flak.rahmen.vel : null;
     const sx = fr ? fr.x : 0, sy = fr ? fr.y : 0, sz = fr ? fr.z : 0;
     let n = 0;
-    for (let i = 0; i < gs.max && n < MAX_SPUR - TEIL_RESERVE; i++) {
+    // R41: Platz-Gedächtnis des Rauchschweifs einmal anlegen (Größe des Pools; keine neuen Objekte pro Bild)
+    if (!BS || BS.n !== gs.max) BS = { n: gs.max, letzt: new Float64Array(gs.max * 3), alter: new Float32Array(gs.max), an: new Uint8Array(gs.max) };
+    cS = 0; cQ = 0; cL = 0;
+    let schrotVoll = 0;
+    // R41: die Schleife läuft über den ganzen Pool (vorher Abbruch bei vollem Hauptvorrat) — WARUM: schwere Granaten und
+    // Schrot haben eigene Vorräte und dürfen nicht hinter ~900 Gatling-Spuren verloren gehen. Für die Hauptspur gilt der
+    // Deckel weiter (gleiche Spuren wie R40, nur ohne die Sorten 4/5/7/9).
+    for (let i = 0; i < gs.max; i++) {
+      if (!gs.aktiv[i]) { BS.an[i] = 0; continue; }
+      const so = gs.sorte ? gs.sorte[i] : 0;
+      if (so === 4 || so === 5 || so === 7) { if (cS < SCHWER_SPUR.max) schwereSpur(gs, i, so, alpha, sx, sy, sz); continue; }
+      BS.an[i] = 0;
+      if (so === SORTE_SCHROT) { if (cQ < SCHROT.spurMax) schrotKugel(gs, i, alpha, sx, sy, sz); else schrotVoll++; continue; }
+      if (n >= MAX_SPUR - TEIL_RESERVE) continue;
       // Spur nur für Leuchtspur-Granaten (Runde 7) — außer regler.spurImmer (R13, Knopf „Leuchtspur dauerhaft“, nur Optik)
-      const echt = gs.leucht[i] === 1, so = gs.sorte ? gs.sorte[i] : 0, panzer = so === 5, gatling = so === 2 || so === 3 || so === 6;
-      if (!gs.aktiv[i] || so === 8 || (!echt && !panzer && !regler.spurImmer)) continue; // R40: Teile (8) im 2. Durchlauf
+      const echt = gs.leucht[i] === 1, panzer = so === 5, gatling = so === 2 || so === 3 || so === 6;
+      if (so === 8 || (!echt && !panzer && !regler.spurImmer)) continue; // R40: Teile (8) im 2. Durchlauf
       // R23: Gatling-Granaten ohne Leuchtspur-Befehl nur jede 3. als Dauerspur (Vorrat 640 bei ~1000 Granaten im Flug)
       // Echte Leuchtspur der Gatling (KI im Nahbereich: alle Türme) jede 2. — WARUM: sonst 563 von 640 Spuren belegt
       // (Messung R23 nach KI-Merge); auch echte Gatlings tragen Leuchtspur nur in jeder n-ten Patrone.
@@ -643,7 +802,34 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     zaehler.teilSpuren = teile;
     spur.g.instanceCount = zaehler.spuren = n;
     spur.puffer.aKopf.needsUpdate = spur.puffer.aSchweif.needsUpdate = spur.puffer.aHell.needsUpdate = spur.puffer.aAnteil.needsUpdate = true;
-   
+    // R41: schwere Spuren, Schrot-Kugeln (in der Schleife oben geschrieben)
+    schwerSpur.g.instanceCount = zaehler.schwerSpuren = cS;
+    schrotSpur.g.instanceCount = zaehler.schrotSpuren = cQ;
+    zaehler.schrotVerworfen += schrotVoll;
+    for (const a of schwerListe) a.needsUpdate = cS > 0;
+    for (const a of schrotListe) a.needsUpdate = cQ > 0;
+    // R41 Rauchschweif: stehende Segmente altern lassen und dicht schreiben, danach die lebenden Kopf-Segmente
+    const BA = band.puffer.aA.array, BB = band.puffer.aB.array, BW = band.puffer.aBreite.array, BL = band.puffer.aAlpha.array;
+    let nb = 0;
+    for (let k = 0; k < BAND.max; k++) {
+      const a = BR.alter[k];
+      if (a >= BAND.leben) continue;
+      BR.alter[k] = a + dt;
+      const k3 = k * 3, b3 = nb * 3;
+      BA[b3] = BR.a[k3]; BA[b3 + 1] = BR.a[k3 + 1]; BA[b3 + 2] = BR.a[k3 + 2];
+      BB[b3] = BR.b[k3]; BB[b3 + 1] = BR.b[k3 + 1]; BB[b3 + 2] = BR.b[k3 + 2];
+      BW[nb] = BAND.b0 + (BAND.bMax - BAND.b0) * (1 - Math.exp(-a / 0.4));
+      BL[nb] = BAND.deckkraft * (1 - a / BAND.leben) ** 1.5;
+      nb++;
+    }
+    for (let m = 0; m < cL; m++) {
+      const q = m * 6, b3 = nb * 3;
+      BA[b3] = lebend[q]; BA[b3 + 1] = lebend[q + 1]; BA[b3 + 2] = lebend[q + 2];
+      BB[b3] = lebend[q + 3]; BB[b3 + 1] = lebend[q + 4]; BB[b3 + 2] = lebend[q + 5];
+      BW[nb] = BAND.b0; BL[nb] = BAND.deckkraft; nb++;
+    }
+    band.g.instanceCount = zaehler.baender = nb;
+    for (const a of bandListe) a.needsUpdate = nb > 0;
 
     // Glühen altern lassen
     const GP = glueh.puffer.aPos.array, GG = glueh.puffer.aGroesse.array, GF = glueh.puffer.aFarbe.array;
