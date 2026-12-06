@@ -51,6 +51,12 @@ export const LABOR_LAFETTEN = [
 ];
 /** Labor-Typschalter (S4): Schlüssel von befehl.typen = Werte von lafette.art. */
 export const LABOR_ARTEN = ['zwilling', 'gatling', 'schwer', 'zerleger'];
+/**
+ * R40: Pool-Größen für LABOR_LAFETTEN → erstelleFlak({ vorrat: LABOR_VORRAT }). WARUM größer als der Prüfstand (256/96):
+ * 2 Labor-Gatlings (36 Schuss/s) + Zerleger-Teile passen dort nicht hinein — verworfene Granaten und überschriebene
+ * Splitterwolken wären stiller Schadensverlust. Spitzen gemessen in tests/zerleger.mjs (6), Ziel ≤ 75 % belegt.
+ */
+export const LABOR_VORRAT = Object.freeze({ geschosse: 1024, splitter: 512 });
 
 /** Bezugspunkt für Schirmabstand und Abstandsband der Drohnen (Welt, m). */
 export const BATTERIE_MITTE = { x: 0, y: 4, z: 0 };

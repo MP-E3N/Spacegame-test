@@ -1,9 +1,10 @@
 // ZWECK: Flak-Simulation der Prüfstand-Batterie: Türme richten (Grenzen, Richtgeschwindigkeit), Zwillingsrohre im
 //        Wechsel feuern, Streuung mit festem Startwert, Streukugel je Granate (Runde 8), Geschoss-Pool, Zeitzünder
 //        (Annäherungszünder abschaltbar), Flächenschaden + Splitterwolke an ALLEN Zielen im Wirkradius.
-// LIEFERT: FLAK (Zahlen) · erstelleFlak({ startwert, lafetten, schiff? }) → { tuerme, geschosse, splitter, ereignisse, schritt(dt, befehle, ziele),
+// LIEFERT: FLAK (Zahlen) · erstelleFlak({ startwert, lafetten, schiff?, vorrat? }) → { tuerme, geschosse, splitter, ereignisse, schritt(dt, befehle, ziele),
 //          zuruecksetzen(), pruefsumme(), einstellen(waffe), einstellung, setzeRahmen(r), rahmen (nur lesen), erreichbar(i, g, n),
 //          setzeReichweite(m) (R34), fremdTreffer(ziel, schaden) (R36, Nahabwehr), setzeGatlingMunition(m) + gatlingWahl (R37) } · FLAK_REICHWEITE · reichweiteWert(befehl) (R34) — Felder siehe Protokoll Runde 6, Entscheidung 3.
+//          R40: WAFFEN_TYP.zerleger · zerlegerFaecher(v0) · SORTE_ZERLEGER (7) · SORTE_TEIL (8) · TEILE_ANZAHL · ereignisse.zerlegungen
 //          WAFFEN_REGLER (Export, R11): { deckelQuer, deckelTiefe: { min, max, standard, schritt, text } } — die Seite setzt
 //          befehl.waffe, flaklabor.js ruft je Takt flak.einstellen(befehl.waffe) (fehlt/NaN → Standard aus FLAK, geklemmt).
 // REGEL: fester Schritt 1/60 s, kein Math.random (zufall je Turm), keine neuen Objekte im Schritt (Pools, Ereignis-Vorrat).
@@ -47,6 +48,22 @@
 //        Zündergrenze am Schiff je Turm max(FLAK.zuenderMax, t.reichweite / t.v0 · 1,05) (beim Standard = 4 s → bitgleich).
 //        flak.einstellung.reichweite = eingestellter Wert. Prüfstand (ohne schiff): Zündergrenze bleibt FLAK.zuenderMax.
 //        · Ereignisse tragen zusätzlich `sorte` (Schuss, Detonation) und `gewicht` (Detonation: Größe für die Grafik).
+// R40 (Nutzer: „Autogeschütz … Geschoss explodiert vor oder in der Nähe des Ziels und löst ~6 Explosionen aus, die auf
+//        größerer Fläche Schaden machen — so gibt es weniger Explosionen“; Protokoll R40 E-R40-1/2):
+//        · t.typ ∈ 'flak' | 'schwer' | 'zerleger', t.gatling (am Schiff = typ 'flak', ohne Schiff = lafette.gatling —
+//          Labor-Gatling). Rohrwechsel (rohr + 1) % muendungen.length (Zerleger: Einzelrohr).
+//        · Zerleger feuert Sorte 7 (alle WAFFEN_TYP.zerleger.schussAbstand Schritte, Mindestzündstrecke 200 m). Am Zünder
+//          detoniert sie NICHT, sondern zerlegt sich: Ereignis ereignisse.zerlegungen { pos, richtung, vel, turmIndex,
+//          turmId, gruppe } und NACH der Geschoss-Schleife teil.anzahl Teilgeschosse Sorte 8 im selben Pool (Fächer siehe
+//          zerlegerFaecher). Jedes Teil zündet nach seinem Teilzünder eine normale Detonation (Sorte 8, Flächenschaden +
+//          Splitter). Am Schiff liegt auch jeder Teil-Zündort ≥ mindestAbstand von der Schiffsmitte (Teilzünder angepasst).
+//        · Detonations-Ereignis zusätzlich `vel` (Geschosstempo beim Zünden, Welt) und `gruppe` (Granaten-Kennung: alle
+//          Teile einer Zerleger-Granate tragen dieselbe; jede andere Granate eine eigene). geschosse.gruppe[i],
+//          geschosse.zuender[i] (Restzeit bis zum Zünder in s, Float32, nur Anzeige). splitter.ueberschrieben zählt
+//          lebende Splitterwolken, die ein voller Ring ersetzt hat (stiller Schadensverlust → Vorrat zu klein).
+//        · erstelleFlak({ vorrat: { geschosse, splitter } }) überschreibt die Pool-Größen (Labor mit allen Typen).
+//        · Zündergrenze max(4 s, rw/v0 · 1,05) gilt ohne Schiff auch für Hauptbatterie, Zerleger und Labor-Gatling
+//          (nicht für den alten Zwilling → Prüfstand bitgleich).
 import { zufall } from '../zufall.js';
 import { LAFETTEN } from './lafetten.js';
 import { TURM } from '../schiffe/turm.js';
@@ -157,7 +174,7 @@ export const WAFFEN_REGLER = {
  * Waffentypen am Schiff (R23, E2). Der Prüfstand (ohne schiff) nutzt nur FLAK (alter Zwilling).
  * Sorten-Nummern je Granate (geschosse.sorte): 0/1 Ziel-/Sperrgranate (Prüfstand), 2/3 dieselben als Gatling-Granate
  * (Schaden × schadenFaktor), 4 Großgranate der Hauptbatterie, 5 Panzergranate (kein Zünder), 6 Gatling-Vollgeschoss
- * „Wucht“ (R37, Munition NORMAL, kein Zünder).
+ * „Wucht“ (R37, Munition NORMAL, kein Zünder), 7 Zerleger-Granate (R40, zerlegt sich, kein Schaden), 8 Zerleger-Teil.
  */
 export const WAFFEN_TYP = {
   flak: {
@@ -220,7 +237,13 @@ export const WAFFEN_TYP = {
   zerleger: {
     v0: 950, schussAbstand: 20, richtGeschw: [45 * Math.PI / 180, 40 * Math.PI / 180], zuenderMinStrecke: 200,
     teil: { anzahl: 6, k: 0.45, kegelInnen: 12 * Math.PI / 180, kegelAussen: 25 * Math.PI / 180, schritte: [15, 18, 21] },
-    sorte: { wirkRadius: 40, vollRadius: 8, schaden: 8, splitterRadius: 60, splitterDauer: 36, splitterDps: 45 },
+    // Teil (Sorte 8): Wirkradius 40 m (voll bis 8 m), Splitterwolke 60 m · 0,6 s. WARUM schaden 10 / 65 HP/s (Grundlage
+    // 8 / 45): Ziel „1 Zerleger-Turm ≈ 1 Gatling-Turm im Sperrfeuer“ — gemessen als Wirkvolumen ∫ Schaden dV je Granate
+    // (tests/zerleger.mjs 8, Gitter 15 m): Gatling-Sperrgranate 8,2 Mio. HP·m³ × 36/s = 296; Zerleger 8/45: 67,9 × 3/s =
+    // 204 (0,69) · 10/65: 97,3 × 3 = 292 (0,99, gewählt) · 11/70: 1,06. So trägt der Zerleger dieselbe Sperrwirkung mit
+    // 18 statt 36 Detonationen/s je Turm (Nutzer: „weniger Explosionen“). Eine Granate mit dem Ziel in der Fächermitte:
+    // 89 HP (Rand 54, 100 m daneben 13). Die Abschuss-Balance im Labor/Gefecht misst die KI (R40 Teil B).
+    sorte: { wirkRadius: 40, vollRadius: 8, schaden: 10, splitterRadius: 60, splitterDauer: 36, splitterDps: 65 },
     gewicht: 0.8,
   },
 };
@@ -242,13 +265,18 @@ export function zerlegerFaecher(v0 = WAFFEN_TYP.zerleger.v0) {
   };
 }
 
-/** Wirkwerte der Sorte k (0..4). WARUM live aus FLAK/WAFFEN_TYP gelesen: Tests und Labor stellen Werte zur Laufzeit um. */
-const sorteVon = (k) => (k < 2 ? FLAK.sorte[k] : k < 4 ? FLAK.sorte[k - 2] : WAFFEN_TYP.schwer.flak.sorte);
+/** R40: Sorten-Nummern des Zerlegers (geschosse.sorte, Ereignis-`sorte`) und die Teilzahl je Granate (Grafik-Vorräte). */
+export const SORTE_ZERLEGER = 7, SORTE_TEIL = 8;
+export const TEILE_ANZAHL = WAFFEN_TYP.zerleger.teil.anzahl;
+
+/** Wirkwerte der Sorte k (0..4, 8). WARUM live aus FLAK/WAFFEN_TYP gelesen: Tests und Labor stellen Werte zur Laufzeit um.
+ *  Sorte 7 (Zerleger-Granate) detoniert nie — sie zerlegt sich (eigener Zweig in geschosseSchritt). */
+const sorteVon = (k) => (k < 2 ? FLAK.sorte[k] : k < 4 ? FLAK.sorte[k - 2] : k === SORTE_TEIL ? WAFFEN_TYP.zerleger.sorte : WAFFEN_TYP.schwer.flak.sorte);
 /** Schadensfaktor der Sorte: Gatling-Granaten (2/3) schwächer, sonst 1 (× 1 ist in Gleitkomma exakt → Prüfstand bitgleich). */
 const faktorVon = (k) => (k === 2 || k === 3 ? WAFFEN_TYP.flak.schadenFaktor : 1);
 /** Größe der Detonation für die Grafik (Ereignisfeld gewicht): Gatling klein, Großgranate groß. WARUM: ~3× mehr
  *  Detonationen dürfen das Rauch-/Glut-Budget der Grafik nicht sprengen (Wolken je Detonation ∝ gewicht). */
-const gewichtVon = (k) => (k === 2 || k === 3 ? 0.35 : k === 4 ? 2.2 : 1);
+const gewichtVon = (k) => (k === 2 || k === 3 ? 0.35 : k === 4 ? 2.2 : k === SORTE_TEIL ? WAFFEN_TYP.zerleger.gewicht : 1);
 const PANZER = 5;
 const WUCHT = 6; // R37: Gatling-Vollgeschoss (Munition NORMAL)
 
@@ -283,7 +311,7 @@ function turmZuSchiff(l, x, y, z, aus) {
   aus.z = z; return aus;
 }
 
-export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = null } = {}) {
+export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = null, vorrat = null } = {}) {
   // WARUM ein eigener Schalter: jede Schiffs-Regel (Granate in Grenzen klemmen, Schwenk-Schutz) ändert die Zufalls- bzw.
   // Bahnfolge — der Prüfstand muss ohne `schiff` bitgleich zu R13 bleiben.
   const amSchiff = !!schiff;
@@ -292,7 +320,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   const mindestAbstand = schiff?.mindestAbstand ?? FLAK.mindestAbstandSchiff;
   // WARUM größere Vorräte am Schiff: 14 Flaktürme × 10 Schuss/s × ~2 s Flug ≈ 280 Granaten > 256; Splitter 140/s × 0,9 s.
   // Der Prüfstand behält seine Größen (die Platzwahl geht in die Prüfsumme ein).
-  const N = amSchiff ? (schiff.poolGeschosse ?? FLAK.poolGeschosseSchiff) : FLAK.poolGeschosse;
+  // R40: vorrat.geschosse/.splitter (Labor mit allen Typen) — fehlt → wie bisher
+  const N = vorrat?.geschosse ?? (amSchiff ? (schiff.poolGeschosse ?? FLAK.poolGeschosseSchiff) : FLAK.poolGeschosse);
   const geschosse = {
     max: N, anzahlAktiv: 0, verworfen: 0,
     abstandVerlaengert: 0, // Granaten, deren Zünder der Mindestabstand zur Schiffsmitte verlängert hat (R14, nur Zähler)
@@ -311,22 +340,33 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     // Anteil des letzten Schritts bis zum Zünden (0..1]. WARUM: ganze Schritte wären bei 1000 m/s ±8 m ungenau;
     // so bleibt der Zähler ganzzahlig (Gleichlauf) und der Detonationsort trotzdem genau.
     bruch: new Float64Array(N),
+    // R40: Granaten-Kennung (Teile erben die ihrer Zerleger-Granate) · Restzeit bis zum Zünder (s, nur Anzeige) ·
+    // Fächer-Drehwinkel der Zerleger-Granate (1 Zufallswert je Granate, beim Abschuss gezogen)
+    gruppe: new Uint32Array(N), zuender: new Float32Array(N), phase: new Float64Array(N),
+    zerlegungen: 0, teile: 0, teileVerworfen: 0, teilAbstand: 0, // R40 Zähler (nur Anzeige/Prüfung)
   };
+  let gruppeZaehler = 0; // R40: fortlaufende Granaten-Kennung (nicht in der Prüfsumme)
   geschosse.sperr = geschosse.sorte; // alter Name (R22), gleiche Werte 0/1 auf dem Prüfstand
   const ereignisse = {
     // turmIndex = Platz in tuerme[] (Grafik-Felder), turmId = Schiffs-Turm-id. vorPos = Mündung im vorigen Rahmen
     // (= pos ohne Rahmen), richtung = Rohrrichtung in Welt (ohne Schiffstempo), vel = Schiffstempo (Blitz/Rauch treiben mit).
     // sorte (R23) = Granatsorte (siehe WAFFEN_TYP) — die Grafik wählt danach Blitz und Wolke
     schuesse: ereignisListe(FLAK.vorratEreignisse, () => ({ turmId: 0, turmIndex: 0, rohr: 0, sorte: 0, pos: v3(), vorPos: v3(), richtung: v3(), vel: v3() })),
-    detonationen: ereignisListe(FLAK.vorratEreignisse, () => ({ pos: v3(), radius: FLAK.sorte[1].wirkRadius, art: 'zeit', streu: 0, sorte: 1, gewicht: 1 })),
+    // R40: vel = Geschosstempo beim Zünden (Welt), gruppe = Granaten-Kennung (Teile einer Zerleger-Granate gleich)
+    detonationen: ereignisListe(FLAK.vorratEreignisse, () => ({ pos: v3(), radius: FLAK.sorte[1].wirkRadius, art: 'zeit', streu: 0, sorte: 1, gewicht: 1, vel: v3(), gruppe: 0 })),
+    // R40: Zerlegung einer Zerleger-Granate: pos = Zerlegepunkt, richtung = Flugrichtung (Einheit), vel = Granatentempo
+    // (Welt), turmIndex/turmId wie beim Schuss, gruppe = Kennung ihrer Teile. phase/bruch nur intern (Teile anlegen).
+    zerlegungen: ereignisListe(16, () => ({ pos: v3(), richtung: v3(), vel: v3(), turmIndex: 0, turmId: 0, gruppe: 0, phase: 0, bruch: 1 })),
     treffer: ereignisListe(FLAK.vorratEreignisse, () => ({ zielId: 0, schaden: 0, pos: v3() })),
     // Panzergranaten-Treffer (R23, E2): pos = Einschlagort (Welt), richtung = Flugrichtung (Einheit, Welt)
     // R37: sorte 5 Panzergranate | 6 Gatling-Vollgeschoss (die Grafik dünnt die Funken der 6 aus)
     einschlaege: ereignisListe(32, () => ({ zielId: 0, sorte: PANZER, pos: v3(), richtung: v3() })),
   };
-  const gatlingAn = amSchiff; // WARUM eigener Name: Gatling NUR am Schiff (E2) — der Prüfstand bleibt der alte Zwilling
+  // R40 (E-R40-2): Gatling am Schiff = jeder typ 'flak' (E2, R23); ohne Schiff nur Lafetten mit `gatling: true`
+  // (Labor-Gatling) — WARUM: LAFETTEN (Prüfstand) bleibt der alte Zwilling, bitgleich.
+  const typVon = (l) => (l.typ === 'schwer' ? 'schwer' : l.typ === 'zerleger' ? 'zerleger' : 'flak');
   const tuerme = lafetten.map((l, index) => ({
-    id: l.id, index, lafette: l, typ: l.typ === 'schwer' ? 'schwer' : 'flak',
+    id: l.id, index, lafette: l, typ: typVon(l), gatling: typVon(l) === 'flak' && (amSchiff || !!l.gatling),
     gier: 0, nick: 0, vorGier: 0, vorNick: 0, sollGier: 0, sollNick: 0,
     imBereich: false, ausgerichtet: false, bereit: true, gesperrt: false,
     v0: FLAK.v0, reichweite: FLAK.reichweite, muendung: v3(), muendungWelt: v3(),
@@ -349,11 +389,17 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       // Panzergranate nicht (Direktfeuer ohne Zünder)
       t.v0 = M.v0; t.reichweite = t.munition === 'flak' ? M.reichweite * einstellung.reichweite / FLAK_REICHWEITE.standard : M.reichweite;
       t.richtGeschw[0] = WAFFEN_TYP.schwer.richtGeschw[0]; t.richtGeschw[1] = WAFFEN_TYP.schwer.richtGeschw[1];
-    } else { t.v0 = gatlingAn ? WAFFEN_TYP.flak.v0 : FLAK.v0; t.reichweite = einstellung.reichweite; }
+    } else if (t.typ === 'zerleger') {
+      // R40: Zerleger — eigenes v0 und Richttempo, Reichweite = eingestellte Flak-Reichweite (Regler gilt)
+      const Z = WAFFEN_TYP.zerleger;
+      t.v0 = Z.v0; t.reichweite = einstellung.reichweite;
+      t.richtGeschw[0] = Z.richtGeschw[0]; t.richtGeschw[1] = Z.richtGeschw[1];
+    } else { t.v0 = t.gatling ? WAFFEN_TYP.flak.v0 : FLAK.v0; t.reichweite = einstellung.reichweite; }
   }
   let zeiger = 0, schrittNr = 0;
-  const NS = amSchiff ? (schiff.poolSplitter ?? FLAK.poolSplitterSchiff) : FLAK.poolSplitter;
-  const splitter = { max: NS, anzahlAktiv: 0, pos: new Float64Array(NS * 3), rest: new Uint16Array(NS), sorte: new Uint8Array(NS), zeiger: 0 };
+  const NS = vorrat?.splitter ?? (amSchiff ? (schiff.poolSplitter ?? FLAK.poolSplitterSchiff) : FLAK.poolSplitter);
+  // ueberschrieben (R40): lebende Wolken, die der volle Ring ersetzt hat (stiller Schadensverlust → Vorrat zu klein)
+  const splitter = { max: NS, anzahlAktiv: 0, pos: new Float64Array(NS * 3), rest: new Uint16Array(NS), sorte: new Uint8Array(NS), zeiger: 0, ueberschrieben: 0 };
   // Montage-Rahmen (R14): Lage des Schiffs nach dem Schiffsschritt + die des vorigen Schritts (Interpolation der Granaten)
   const rahmen = { aktiv: false, pos: v3(), rot: { x: 0, y: 0, z: 0, w: 1 }, vel: v3(), vorPos: v3(), vorRot: { x: 0, y: 0, z: 0, w: 1 } };
   // Nachbar-Sperrzonen je Turm: { gier, halb, nickMin } aus der Hindernis-Tabelle (einmal berechnet). Am Schiff (R14) nur
@@ -448,12 +494,14 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     // starten neu und vergleichen Zustände) — gelesen werden sie nur hinter `aktiv`, aber Prüfungen sehen sie.
     geschosse.turm.fill(0); geschosse.sorte.fill(0); geschosse.alter.fill(0); geschosse.rest.fill(0); geschosse.bruch.fill(0);
     geschosse.pos.fill(0); geschosse.vorPos.fill(0); geschosse.vel.fill(0);
+    geschosse.gruppe.fill(0); geschosse.zuender.fill(0); geschosse.phase.fill(0); gruppeZaehler = 0; // R40
+    geschosse.zerlegungen = geschosse.teile = geschosse.teileVerworfen = geschosse.teilAbstand = 0;
     rahmen.aktiv = false; // die Gefecht-Welt setzt ihn im nächsten Schritt neu
     for (const v of [rahmen.pos, rahmen.vel, rahmen.vorPos]) v.x = v.y = v.z = 0;
     for (const q of [rahmen.rot, rahmen.vorRot]) { q.x = q.y = q.z = 0; q.w = 1; }
     einstellung.deckelQuer = FLAK.deckelQuer; einstellung.deckelTiefe = FLAK.deckelTiefe; // Umschalter mit zurücksetzen (Lehre R8)
     einstellung.reichweite = FLAK_REICHWEITE.standard; // R34, vor ladeWerte()
-    splitter.rest.fill(0); splitter.anzahlAktiv = 0; splitter.zeiger = 0; splitter.pos.fill(0); splitter.sorte.fill(0);
+    splitter.rest.fill(0); splitter.anzahlAktiv = 0; splitter.zeiger = 0; splitter.pos.fill(0); splitter.sorte.fill(0); splitter.ueberschrieben = 0;
     zeiger = 0; schrittNr = 0;
     for (const t of tuerme) {
       t.leuchtZaehler = 0; // Umschalter mit zurücksetzen (Befund Prüfer R8)
@@ -468,6 +516,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       muendungLokal(t, -1, t.muendung); weltMuendung(t);
     }
     ereignisse.schuesse.leeren(); ereignisse.detonationen.leeren(); ereignisse.treffer.leeren(); ereignisse.einschlaege.leeren();
+    ereignisse.zerlegungen.leeren(); // R40
   }
 
   /** Mündung in Montage-Koord. (Prüfstand = Welt, am Schiff = Schiffs-Lokal; rohr −1 = Mitte zwischen beiden Rohren).
@@ -487,10 +536,13 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   // ---------- Detonation: Schaden mit Abfall auf alle aktiven Ziele ----------
   /** Panzerung (R23, E2): ziel.panzer 0..1 mindert Detonations- und Splitterschaden. Fehlt/0 → Wert unverändert. */
   const gepanzert = (ziel, schaden) => (ziel.panzer > 0 ? schaden * (1 - Math.min(1, ziel.panzer)) : schaden);
-  function detoniere(x, y, z, art, ziele, sorte, streu) {
+  /** gi = Index des zündenden Geschosses (R40: Ereignis-vel und -gruppe). */
+  function detoniere(x, y, z, art, ziele, sorte, streu, gi) {
     const S = sorteVon(sorte), W = S.wirkRadius, V = S.vollRadius, fk = faktorVon(sorte);
     const d = ereignisse.detonationen.neu();
     d.pos.x = x; d.pos.y = y; d.pos.z = z; d.radius = W; d.art = art; d.streu = streu; d.sorte = sorte; d.gewicht = gewichtVon(sorte);
+    const gj = gi * 3;
+    d.vel.x = geschosse.vel[gj]; d.vel.y = geschosse.vel[gj + 1]; d.vel.z = geschosse.vel[gj + 2]; d.gruppe = geschosse.gruppe[gi];
     for (let k = 0; k < ziele.length; k++) {
       const ziel = ziele[k];
       if (!ziel.aktiv) continue;
@@ -501,7 +553,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     }
     // Splitterwolke: Ring fester Größe, ist er voll, wird die älteste ersetzt (deterministisch)
     const i = splitter.zeiger; splitter.zeiger = (i + 1) % NS;
-    if (splitter.rest[i] === 0) splitter.anzahlAktiv++;
+    if (splitter.rest[i] === 0) splitter.anzahlAktiv++; else splitter.ueberschrieben++;
     splitter.pos[i * 3] = x; splitter.pos[i * 3 + 1] = y; splitter.pos[i * 3 + 2] = z;
     splitter.sorte[i] = sorte; splitter.rest[i] = S.splitterDauer;
   }
@@ -566,11 +618,88 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       }
       if (bestZiel >= 0) {
         aktiv[i] = 0; geschosse.anzahlAktiv--; geschosse.anzahlLeucht -= geschosse.leucht[i];
-        detoniere(x0 + dx * bestS, y0 + dy * bestS, z0 + dz * bestS, 'nah', ziele, geschosse.sorte[i], geschosse.streu[i]);
+        if (so === SORTE_ZERLEGER) zerlege(i, x0 + dx * bestS, y0 + dy * bestS, z0 + dz * bestS, bestS);
+        else detoniere(x0 + dx * bestS, y0 + dy * bestS, z0 + dz * bestS, 'nah', ziele, so, geschosse.streu[i], i);
       } else if (--rest[i] === 0) {
         aktiv[i] = 0; geschosse.anzahlAktiv--; geschosse.anzahlLeucht -= geschosse.leucht[i];
         const b = geschosse.bruch[i]; // genauer Zündort innerhalb des letzten Schritts
-        detoniere(x0 + dx * b, y0 + dy * b, z0 + dz * b, 'zeit', ziele, geschosse.sorte[i], geschosse.streu[i]);
+        // R40: die Zerleger-Granate detoniert nicht, sie zerlegt sich (Teile entstehen NACH dieser Schleife)
+        if (so === SORTE_ZERLEGER) zerlege(i, x0 + dx * b, y0 + dy * b, z0 + dz * b, b);
+        else detoniere(x0 + dx * b, y0 + dy * b, z0 + dz * b, 'zeit', ziele, so, geschosse.streu[i], i);
+      } else geschosse.zuender[i] = (rest[i] - 1 + geschosse.bruch[i]) * dt; // R40: Restzeit (Anzeige)
+    }
+  }
+
+  // ---------- R40: Zerleger — Zerlegung merken, Teile nach der Geschoss-Schleife anlegen ----------
+  /** Zerlegung der Granate i am Punkt (x, y, z); b = Anteil des Schritts bis dorthin (0..1]. Nur Ereignis — WARUM Teile
+   *  erst später: ein freier Platz hinter i würde sonst noch in DIESEM Schritt bewegt (Reihenfolge-Fehler). */
+  function zerlege(i, x, y, z, b) {
+    const e = ereignisse.zerlegungen.neu(), j = i * 3;
+    const vx = geschosse.vel[j], vy = geschosse.vel[j + 1], vz = geschosse.vel[j + 2], v = Math.hypot(vx, vy, vz) || 1;
+    e.pos.x = x; e.pos.y = y; e.pos.z = z;
+    e.vel.x = vx; e.vel.y = vy; e.vel.z = vz;
+    e.richtung.x = vx / v; e.richtung.y = vy / v; e.richtung.z = vz / v;
+    const id = geschosse.turm[i]; let ti = 0;
+    for (let k = 0; k < tuerme.length; k++) if (tuerme[k].id === id) { ti = k; break; }
+    e.turmIndex = ti; e.turmId = id; e.gruppe = geschosse.gruppe[i]; e.phase = geschosse.phase[i]; e.bruch = b;
+    geschosse.zerlegungen++;
+  }
+  /** Teile aller Zerlegungen dieses Schritts anlegen (nach geschosseSchritt). Fächer: Teil n fliegt mit k × Granatentempo
+   *  auf einem Kegel um die Flugrichtung (n gerade = innen, ungerade = außen), Azimut phase + n · 2π/anzahl, Teilzünder
+   *  schritte[n % len]. Start am Zerlegepunkt, um den Rest (1 − b) des Schritts vorgerückt → Zündzeit ab der Zerlegung
+   *  exakt schritte · dt (rest = schritte, bruch = b). Kein Zufall (phase wurde beim Abschuss gezogen).
+   *  WARUM k × Granatentempo (Welt) statt Schiffstempo + k · v0: dann braucht die Granate kein gespeichertes
+   *  Schiffstempo; der Fehler am Schiff ist ≈ k · |v_Schiff| · 0,3 s ≈ 13 m bei 100 m/s — klein gegen den Fächer (~110 m). */
+  function teileAnlegen(dt) {
+    const Z = ereignisse.zerlegungen;
+    if (!Z.length) return;
+    const T = WAFFEN_TYP.zerleger.teil, nT = T.anzahl, S = T.schritte;
+    const ci = Math.cos(T.kegelInnen), si = Math.sin(T.kegelInnen), ca = Math.cos(T.kegelAussen), sa = Math.sin(T.kegelAussen);
+    let mx = 0, my = 0, mz = 0;
+    if (rahmen.aktiv) { // Schiffsmitte in Welt (Mindestabstand der Teil-Zündorte)
+      drehe(rahmen.rot, schiffMitte.x, schiffMitte.y, schiffMitte.z, tv2);
+      mx = tv2.x + rahmen.pos.x; my = tv2.y + rahmen.pos.y; mz = tv2.z + rahmen.pos.z;
+    }
+    for (let z = 0; z < Z.length; z++) {
+      const e = Z[z], f = e.richtung, b = e.bruch, vg = Math.hypot(e.vel.x, e.vel.y, e.vel.z) * T.k;
+      // Querbasis u, w ⊥ f (fest gewählt: Hilfsachse Y, bei steiler Flugrichtung X)
+      let ax = 0, ay = 1, az = 0;
+      if (Math.abs(f.y) > 0.9) { ax = 1; ay = 0; }
+      let ux = ay * f.z - az * f.y, uy = az * f.x - ax * f.z, uz = ax * f.y - ay * f.x;
+      const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+      const wx = f.y * uz - f.z * uy, wy = f.z * ux - f.x * uz, wz = f.x * uy - f.y * ux;
+      for (let n = 0; n < nT; n++) {
+        const i = freiesGeschoss();
+        if (i < 0) { geschosse.verworfen++; geschosse.teileVerworfen++; continue; }
+        const aussen = (n & 1) === 1, c = aussen ? ca : ci, s = aussen ? sa : si;
+        const az2 = e.phase + n * ZWEI_PI / nT, cq = Math.cos(az2) * s, sq = Math.sin(az2) * s;
+        const dx = f.x * c + ux * cq + wx * sq, dy = f.y * c + uy * cq + wy * sq, dz = f.z * c + uz * cq + wz * sq;
+        const vx = dx * vg, vy = dy * vg, vz = dz * vg, j = i * 3;
+        let zeit = S[n % S.length] * dt; // Teilzünder ab der Zerlegung (s)
+        if (rahmen.aktiv) {
+          // Mindestabstand (R14/5) auch für Teile: Zündort relativ zum Schiff (Schiffstempo abgezogen) ≥ mindestAbstand.
+          // Liegt er darin: Zerlegepunkt AUSSERHALB → Teil zündet früher, beim Eintritt in die Kugel (WARUM: ein nach innen
+          // gerichtetes Teil soll nicht über den Rumpf fliegen); Zerlegepunkt innen (Schiffsbewegung) → beim Austritt.
+          const rx = vx - rahmen.vel.x, ry = vy - rahmen.vel.y, rz = vz - rahmen.vel.z;
+          const qx = e.pos.x - mx, qy = e.pos.y - my, qz = e.pos.z - mz, R2 = mindestAbstand * mindestAbstand;
+          const px = qx + rx * zeit, py = qy + ry * zeit, pz = qz + rz * zeit;
+          if (px * px + py * py + pz * pz < R2) {
+            const a = rx * rx + ry * ry + rz * rz, bb = qx * rx + qy * ry + qz * rz, cc = qx * qx + qy * qy + qz * qz - R2;
+            const w = Math.sqrt(Math.max(0, bb * bb - a * cc));
+            if (a > 1e-9) { zeit = Math.max(0, (cc > 0 ? -bb - w : -bb + w) / a); geschosse.teilAbstand++; }
+          }
+        }
+        const vor = Math.min((1 - b) * dt, zeit); // Vorrücken bis zum Schrittende, nie über den Zündzeitpunkt
+        geschosse.aktiv[i] = 1; geschosse.anzahlAktiv++; geschosse.turm[i] = e.turmId; geschosse.sorte[i] = SORTE_TEIL;
+        geschosse.leucht[i] = 0; geschosse.streu[i] = 0; geschosse.gruppe[i] = e.gruppe; geschosse.alter[i] = 0; geschosse.phase[i] = 0;
+        geschosse.vorPos[j] = e.pos.x; geschosse.vorPos[j + 1] = e.pos.y; geschosse.vorPos[j + 2] = e.pos.z;
+        geschosse.pos[j] = e.pos.x + vx * vor; geschosse.pos[j + 1] = e.pos.y + vy * vor; geschosse.pos[j + 2] = e.pos.z + vz * vor;
+        geschosse.vel[j] = vx; geschosse.vel[j + 1] = vy; geschosse.vel[j + 2] = vz;
+        // Restschritte nach dem Vorrücken: (zeit − vor)/dt — ohne Mindestabstand = schritte − 1 + b (siehe oben)
+        const schritte = (zeit - vor) / dt, rest = Math.max(1, Math.ceil(schritte - 1e-9));
+        geschosse.rest[i] = rest; geschosse.bruch[i] = Math.min(1, Math.max(0, schritte - (rest - 1)));
+        geschosse.zuender[i] = (rest - 1 + geschosse.bruch[i]) * dt;
+        geschosse.teile++;
       }
     }
   }
@@ -688,7 +817,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   }
 
   // ---------- Turm richten + feuern ----------
-  const tmp = v3();
+  const tmp = v3(), tv2 = v3();
   /** Hauptbatterie (R23): gewünschte Munition (befehl.munition, fehlt → 'flak') laden. Wechsel = nachladen Sekunden
    *  ohne Feuer; zurück zur geladenen Munition bricht den Wechsel ab. t.nachladen = verbleibender Anteil (1 → 0). */
   function munitionSchritt(t, dt, b) {
@@ -719,7 +848,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     t.vorGier = t.gier; t.vorNick = t.nick;
     if (t.abklingen > 0) t.abklingen--;
     t.bereit = t.abklingen === 0;
-    const schwer = t.typ === 'schwer', gatling = gatlingAn && !schwer;
+    const schwer = t.typ === 'schwer', gatling = t.gatling; // R40: t.gatling (E-R40-2) statt „am Schiff und nicht schwer“
     if (schwer) munitionSchritt(t, dt, b); else if (gatling) gatlingSchritt(t, dt, b);
     const p = b && b.punkt;
     if (!p) { t.imBereich = t.ausgerichtet = t.gesperrt = false; return; }
@@ -781,13 +910,15 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     }
     if (gatling) {
       if (!(b.feuer && t.imBereich && t.ausgerichtet && t.konto >= 1 && t.gWechselRest === 0)) return;
-      if (feuere(t, b, t.rohr, t.gMunition === 'normal' ? WUCHT : b.zielId == null ? 3 : 2, entf, dt)) { t.rohr ^= 1; t.konto -= 1; t.bereit = false; }
+      if (feuere(t, b, t.rohr, t.gMunition === 'normal' ? WUCHT : b.zielId == null ? 3 : 2, entf, dt)) { t.rohr = (t.rohr + 1) % l.muendungen.length; t.konto -= 1; t.bereit = false; }
       return;
     }
     if (!(b.feuer && t.imBereich && t.ausgerichtet && t.bereit)) return;
-    const rohr = t.rohr;
-    if (!feuere(t, b, rohr, b.zielId == null ? 1 : 0, entf, dt)) return;
-    t.rohr ^= 1; t.abklingen = FLAK.schussAbstand; t.bereit = false;
+    const rohr = t.rohr, zerleger = t.typ === 'zerleger';
+    // R40: Zerleger = Einzelrohr-Autogeschütz, Sorte 7, eigener Schussabstand; sonst der alte Zwilling (Sorten 0/1)
+    if (!feuere(t, b, rohr, zerleger ? SORTE_ZERLEGER : b.zielId == null ? 1 : 0, entf, dt)) return;
+    // R40: (rohr + 1) % Mündungen — beim Zwilling exakt rohr ^ 1, beim Einzelrohr immer 0
+    t.rohr = (rohr + 1) % l.muendungen.length; t.abklingen = zerleger ? WAFFEN_TYP.zerleger.schussAbstand : FLAK.schussAbstand; t.bereit = false;
   }
 
   /** Eine Granate der Sorte `sorte` aus Rohr `rohr` (false = Vorrat voll, verworfen). Prüfstand-Folge wie bis R22:
@@ -855,8 +986,14 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     if (!direkt) {
       // R34: Zündergrenze am Schiff aus der Reichweite (max(4 s, rw/v0 · 1,05)) — WARUM 1,05: die Granate soll die
       // eingestellte Reichweite sicher erreichen; WARUM max mit 4 s: beim Standard (2500 m) bleibt alles bitgleich
-      const zMax = amSchiff ? Math.max(FLAK.zuenderMax, t.reichweite / v0 * 1.05) : FLAK.zuenderMax;
-      zuender = Math.min(zMax, Math.max(FLAK.zuenderMinStrecke / v0, zuender)) * (1 + (t.rnd() + t.rnd() - 1) * zStreu);
+      // R40: ohne Schiff gilt dieselbe Regel für Hauptbatterie, Zerleger und Labor-Gatling — WARUM: mit dem Reichweiten-
+      // Regler > 3600 m zündete die Großgranate (950 m/s · 4 s) sonst vor der eingestellten Reichweite. Alter Zwilling: 4 s.
+      const zMax = amSchiff || t.typ !== 'flak' || t.gatling ? Math.max(FLAK.zuenderMax, t.reichweite / v0 * 1.05) : FLAK.zuenderMax;
+      // R40: Zerleger-Mindestzündstrecke 200 m — WARUM: der Fächer fliegt ~120 m weiter, er darf nie vor dem eigenen Turm liegen
+      const zMin = (sorte === SORTE_ZERLEGER ? WAFFEN_TYP.zerleger.zuenderMinStrecke : FLAK.zuenderMinStrecke) / v0;
+      zuender = Math.min(zMax, Math.max(zMin, zuender)) * (1 + (t.rnd() + t.rnd() - 1) * zStreu);
+      // R40: Fächer-Drehwinkel — der EINZIGE neue Zufallswert, nur für Zerleger-Granaten (andere Folgen bleiben gleich)
+      if (sorte === SORTE_ZERLEGER) geschosse.phase[i] = t.rnd() * ZWEI_PI;
       if (rahmen.aktiv) {
         // Mindestabstand (R14/5): im Schiffsrahmen fliegt die Granate geradlinig mit v0 (das Schiffstempo erbt sie).
         // Liegt der Zündort näher als mindestAbstand an der Schiffsmitte, zündet sie erst beim Austritt aus der Kugel.
@@ -902,6 +1039,8 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     // WARUM ganze Schritte + Bruch: Zähler ohne Zeitrundung (Gleichlauf), Zündort trotzdem auf den Meter genau
     const schritte = zuender / dt, rest = Math.max(1, Math.ceil(schritte - 1e-9));
     geschosse.rest[i] = rest; geschosse.bruch[i] = Math.min(1, Math.max(0, schritte - (rest - 1)));
+    geschosse.zuender[i] = (rest - 1 + geschosse.bruch[i]) * dt; // R40: Restzeit (Anzeige)
+    gruppeZaehler = (gruppeZaehler + 1) >>> 0; geschosse.gruppe[i] = gruppeZaehler; // R40: Granaten-Kennung
     s.turmId = t.id; s.turmIndex = t.index; s.rohr = rohr; s.sorte = sorte;
     return true;
   }
@@ -910,9 +1049,11 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   function schritt(dt, befehle, ziele) {
     schrittNr++;
     ereignisse.schuesse.leeren(); ereignisse.detonationen.leeren(); ereignisse.treffer.leeren(); ereignisse.einschlaege.leeren();
+    ereignisse.zerlegungen.leeren(); // R40
     splitterSchritt(dt, ziele);           // Nachwirkung älterer Detonationen (die neue wirkt in diesem Schritt sofort)
     if (wuchtAktiv > 0) { if (WAFFEN_TYP.flak.normal.raster) rasterBauen(dt, ziele); else rasterVoll = true; } // R37: nur mit Vollgeschossen im Flug
     geschosseSchritt(dt, ziele);          // erst fliegen (neue Geschosse starten an der Mündung, sichtbar ab diesem Bild)
+    teileAnlegen(dt);                     // R40: Teile der Zerlegungen dieses Schritts (vor den neuen Schüssen der Türme)
     for (let i = 0; i < tuerme.length; i++) turmSchritt(tuerme[i], dt, befehle ? befehle[i] : null);
     for (let i = 0; i < tuerme.length; i++) weltMuendung(tuerme[i]); // auch stillstehende Türme fahren mit dem Schiff
   }
@@ -927,6 +1068,9 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     if (amSchiff) for (const t of tuerme) { mische(t.spin); mische(t.konto); mische(t.nachladeRest); mische(t.munition === 'panzer' ? 1 : 0); }
     // R37: Gatling-Munition nur, wenn NORMAL geladen oder ein Wechsel läuft (WARUM: bei FLAK bitgleich zu R36)
     if (amSchiff) for (const t of tuerme) if (t.gMunition !== 'flak' || t.gWechselRest > 0) { mische(t.gMunition === 'normal' ? 7 : 3); mische(t.gWechselRest); }
+    // R40: Labor-Gatling (ohne Schiff) wie am Schiff; Zerlegungen nur, wenn es welche gab (WARUM: Prüfstand bitgleich)
+    if (!amSchiff) for (const t of tuerme) if (t.gatling) { mische(t.spin); mische(t.konto); }
+    if (geschosse.zerlegungen > 0) { mische(geschosse.zerlegungen); mische(geschosse.teile); }
     for (let i = 0; i < N; i++) if (geschosse.aktiv[i]) { mische(i); mische(geschosse.pos[i * 3]); mische(geschosse.pos[i * 3 + 1]); mische(geschosse.pos[i * 3 + 2]); }
     mische(ereignisse.detonationen.length); mische(ereignisse.treffer.length); mische(splitter.anzahlAktiv);
     return h.toString(16);
