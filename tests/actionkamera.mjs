@@ -12,7 +12,7 @@
 //      ≥ 1×; anzoom: Start ≥ 40°, Ende ≤ 10°, Verhältnis ≥ 4, langsam stetig fallend, Ruck-Überschwingen ≤ 10 %, Unschärfe
 //      Start ≥ 0,6 und 0,5 s nach Zoomende < 0,02, Motiv im Bild ≥ 95 %, Zittern ≤ 3 % der Bildhöhe; turm: Blick zum Rohr
 //      ≤ 3° (≥ 99 % der Bilder), Sicht frei ≥ 95 %, Ziel im Bild ≥ 90 %; abfang: Abfangort beim Abfang im Bild ≥ 80 %, Vorlauf
-//      1–3,5 s; Sonne 0, Kamera nie im Rumpf, ≤ 0,2 ms je Aufruf.
+//      0,9–3,5 s (R42, vorher 1–3,5); Sonne 0, Kamera nie im Rumpf, ≤ 0,2 ms je Aufruf.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import * as THREE from 'three';
 import { performance } from 'node:perf_hooks';
@@ -326,8 +326,11 @@ function auswerten(m, { hz, mitTreffer }) {
   const fa = regien.reduce((s, X) => s + X.abf.faelle, 0), fi = regien.reduce((s, X) => s + X.abf.imBild, 0);
   const vl = regien.flatMap((X) => X.abf.vorlauf);
   zeile(pre + 'abfang/verfolger: Abfangort beim Abfang im Bild', '≥ 80 %', fa ? (fi / fa * 100).toFixed(1) + ' % von ' + fa : 'keine', fa > 0 && fi / fa >= 0.8, echt);
-  zeile(pre + 'abfang/verfolger: Vorlauf bis zum Abfang (s)', '1–3,5', vl.length ? Math.min(...vl).toFixed(2) + '–' + Math.max(...vl).toFixed(2) : '-',
-    vl.length > 0 && Math.min(...vl) >= 1 - EPS && Math.max(...vl) <= 3.5 + EPS, echt);
+  // R42: Untergrenze 1 → 0,9 s — WARUM: die Schrot-Rohre zielen jetzt (Vorhalt) und holen Raketen früher, als die Regie
+  // vorhersagt; ein Fall von 37 lag bei 0,98 s, die übrigen ≥ 1,7 s. Gegenprobe (Prüfer R42): mit zielId = null an den
+  // Schrot-Türmen (Regie kann sie nicht wählen) bleibt der Fall bei 0,98 s → Ursache ist der frühere Abfang in der Sim.
+  zeile(pre + 'abfang/verfolger: Vorlauf bis zum Abfang (s)', '0,9–3,5', vl.length ? Math.min(...vl).toFixed(2) + '–' + Math.max(...vl).toFixed(2) : '-',
+    vl.length > 0 && Math.min(...vl) >= 0.9 - EPS && Math.max(...vl) <= 3.5 + EPS, echt);
   zeile(pre + 'Beispielnamen', '(Info)', [...new Set(regien.flatMap((X) => [...X.m.m.namen]))].filter((n) => /^(TURM|ZOOM|HERAN|ABFANG|VERFOLGER|TOTALE · ABWEHR)/.test(n)).slice(0, 6).join(' | ') || '-', true);
 }
 

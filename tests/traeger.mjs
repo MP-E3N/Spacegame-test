@@ -2,7 +2,7 @@
 //        Flugdeck-Auslegern (Hangars vorn und hinten offen), Türmen und Triebwerksblock (Protokoll R39, E-R39-1/-2).
 //   Schiff: steht in BEISPIEL_SCHIFFE NACH der Silberlanze (tests/flug.mjs nimmt [0]), Silberlanze + BEISPIEL_FORMEN
 //   bitgleich (FNV), flugtauglich ohne Fehler und Warnungen, Länge 550–650 m, Schwerpunkt auf der Rumpfachse,
-//   Geschütz-Prüfung ohne Meldungen, 2–4 Hauptbatterien, 2–4 Zerleger am Ende der Turmliste (R40), danach 2–4 Schrotkästen (R41), Gefecht ohne stumme Türme UND jeder Turm feuert in 40 s,
+//   Geschütz-Prüfung ohne Meldungen, 2–4 Hauptbatterien, 2–4 Zerleger am Ende der Turmliste (R40), danach 2–4 Schrotkästen (R41), Gefecht ohne stumme Türme UND jeder Turm außer Schrot feuert in 40 s (R42: Schrot gegen Raketen-Salven),
 //   Rechenzeit je Gefecht-Schritt, Hangar-Tunnel durchgehend offen (Mitte leer, Wände Material), Warnrahmen als Netz,
 //   verschweißt dicht, Kollisionskugeln (Anzahl, Lücke Rumpf ↔ Ausleger als Info), Modell (Draw-Calls, Dreiecke).
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
@@ -105,11 +105,27 @@ for (let k = 0; k < SCHRITTE; k++) {
   spitze = Math.max(spitze, performance.now() - a);
 }
 const msSchritt = (performance.now() - t0) / SCHRITTE;
-const still = g.flak.tuerme.map((t, i) => ((t.schuesse ?? 0) > 0 ? -1 : i)).filter((i) => i >= 0);
-zeile('Gefecht 40 s: Türme, die feuerten', `${g.flak.tuerme.length} von ${g.flak.tuerme.length}`,
-  `${g.flak.tuerme.length - still.length} von ${g.flak.tuerme.length}${still.length ? ' — still: ' + still.join(', ') : ''}`, still.length === 0);
+// R42: Schrot-Türme ausgenommen — WARUM: sie feuern seit R42 nur noch auf ein eigenes Ziel in/vor der Blase (Vorhalt +
+// Fächer); im 40-s-Jägergefecht kommt keins in die Blase der Hochburg, also schweigen sie gewollt. Eigene Zeile mit Raketen.
+const istS = (i) => daten.tuerme[i].typ === 'schrot', nS = daten.tuerme.filter((t) => t.typ === 'schrot').length, nOhneS = g.flak.tuerme.length - nS;
+const still = g.flak.tuerme.map((t, i) => ((t.schuesse ?? 0) > 0 || istS(i) ? -1 : i)).filter((i) => i >= 0);
+zeile('Gefecht 40 s: Türme ohne Schrot, die feuerten', `${nOhneS} von ${nOhneS}`,
+  `${nOhneS - still.length} von ${nOhneS}${still.length ? ' — still: ' + still.join(', ') : ''}`, still.length === 0);
 zeile('Gefecht 40 s: Schüsse | Abschüsse | Prüfsumme endlich', '> 0 | Info | ja', `${g.zaehler.schuesse} | ${g.zaehler.abschuesse} | ${Number.isFinite(g.pruefsumme()) ? 'ja' : 'nein'}`,
   g.zaehler.schuesse > 0 && Number.isFinite(g.pruefsumme()));
+// R42: jeder Schrotkasten feuert, wenn Raketen auf die Hochburg zufliegen — 8 Salven à 6 aus 1,5 km (4 Peilungen × oben/
+// unten, je 5 s), Wellen aus, ohne Steuerung
+{
+  const gs = erstelleGefecht({ typ: 'form:TR-20', daten, werte: daten.werte }), STILL = { hebel: 0 };
+  gs.befehl({ art: 'wellen', an: false }); gs.schritt(1 / 60, STILL, fb); gs.befehl({ art: 'leeren' }); gs.schritt(1 / 60, STILL, fb);
+  for (const peil of [0, 1.6, 3.1, 4.7]) for (const h of [600, -600]) {
+    gs.befehl({ art: 'salve', anzahl: 6, abstand: 1500, peilung: peil, hoehe: h });
+    for (let k = 0; k < 300; k++) gs.schritt(1 / 60, STILL, fb);
+  }
+  const sStill = gs.flak.tuerme.map((t, i) => (istS(i) && !((t.schuesse ?? 0) > 0) ? i : -1)).filter((i) => i >= 0);
+  zeile('R42: Schrotkästen, die auf Raketen-Salven feuerten (8 Salven, 4 Peilungen × oben/unten)', `${nS} von ${nS}`,
+    `${nS - sStill.length} von ${nS}${sStill.length ? ' — still: ' + sStill.join(', ') : ''}`, nS > 0 && sStill.length === 0);
+}
 zeile('Rechenzeit Gefecht-Schritt: Mittel | Spitze (node)', '≤ 1 ms | Info', `${msSchritt.toFixed(3)} ms | ${spitze.toFixed(1)} ms`, msSchritt <= 1, false);
 
 // ---------- Hangars ----------
