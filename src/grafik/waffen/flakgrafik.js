@@ -58,18 +58,19 @@ const MAX_SPUR = 1024, TEIL_RESERVE = 128, MAX_GLUEH = 1280, MAX_RAUCH = 3072;
 // Schnelle Funken: 80–320 m/s (fliegen weit zwischen die Wolken), 0,3–0,9 s; Glimmer (30 %): 4–20 m/s, 0,9–1,8 s,
 // flackern. Strich = Bewegungsunschärfe relativ zum Schiff über `blur` s (1,2–9 m). Hell 9 / Breite 0,3 m: im Headless-Bild
 // R40 (Labor, 800 m) waren 5 / 0,22 m kaum zu sehen.
-// R40 Messung: Spitze ~2950 lebende Funken (Bollwerk-Gefecht 60 s und Dauerfeuer 17 Türme + 4 Zerleger, 244 Det./s).
+// R40 Nachbesserung (je 36, Striche 3–12 m): Spitze ~6250 lebende Funken (Bollwerk-Gefecht 60 s), ~7100 (Dauerfeuer 17 Türme + 4 Zerleger, 276 Det./s).
 // 6144 + Drossel: über FUNKEN_DROSSEL × Vorrat lebender Funken (letztes Bild) entsteht nur noch die Hälfte — WARUM: im
 // Gatling-Dauerfeuer (R23: bis ~500 Det./s) liefe der Ring sonst über und ersetzte lebende Glimmer.
-const MAX_FUNKEN = 6144, FUNKEN_SUCHE = 16, FUNKEN_DROSSEL = 0.75;
-const FUNKEN = { je: 14, v: [80, 320], leben: [0.3, 0.9], glimmAnteil: 0.3, glimmV: [4, 20], glimmLeben: [0.9, 1.8],
-  blur: 0.035, laenge: [1.2, 9], hell: 9, glimmHell: 2.5, bremse: 0.8, fuell: 1.5, zusatz: 1, breite: 0.3 };
+const MAX_FUNKEN = 12288, FUNKEN_SUCHE = 16, FUNKEN_DROSSEL = 0.75;
+const FUNKEN = { je: 36, v: [80, 320], leben: [0.3, 0.9], glimmAnteil: 0.15, glimmV: [4, 20], glimmLeben: [0.9, 1.8],
+  blur: 0.06, laenge: [3, 12], hell: 15, glimmHell: 3.5, bremse: 0.8, fuell: 1.5, zusatz: 2.5, breite: 0.45 };
 // R40 Glutballen: Kern-Fleck kleiner (der Ballen leuchtet selbst), Zusatz-Wolken glühen mit (Referenz: viele amberfarbene
 // Ballen), Temperatur der Hauptwolke 1. Deckkraft jung = Regler ballenDeckkraft, Übergang zur Rauch-Deckkraft zwischen
 // 0,8 und 2 × glutDauer (WARUM so spät: erst glüht der Ballen aus, dann wird er durchscheinend — R13 „wenig Rauch“ bleibt).
 // Temperatur T = glut · (1 − (a/kühl)²): erst ein heißes Plateau, dann schnelles Erlöschen (Referenz ~0,3–0,6 s).
 // kernDauer: der weiße Kern-Fleck ist nur noch der erste Blitz (× 0,5 der Regler-Dauer) — das Nachglühen trägt der Ballen.
-const BALLEN = { kernAnteil: 0.5, kernDauer: 0.5, zusatzGlut: 0.7, deckAb: 0.5, deckBis: 1.5, glutKraft: 5 };
+// Nachbesserung R40 (Bildprüfung): Kern ×0,55 Kraft und ×0,64 Größe, Ballen ×1,9 Größe und ×1,3 Leben (gilt auf die Regler-Werte, Profile bleiben).
+const BALLEN = { kernAnteil: 0.32, kernKraft: 0.55, kernDauer: 0.5, zusatzGlut: 0.7, deckAb: 0.5, deckBis: 1.5, glutKraft: 5, groesse: 1.9, leben: 1.3 };
 // R40 Zerleger (Ereignis-Sorte 7 = Granate/Schuss, 8 = Teil). Mündung: Einzelrohr, größer als der Zwilling, Rauch jeder
 // 2. Schuss. Zerlegung: kleiner Blitz + Puff + Funkenkegel nach vorn (der Fächer der Teile soll sichtbar aufgehen).
 const ZERLEGER = { blitzM: 3.2, blitzS: 0.06, rauchJeder: 2, rueck: 1.0, rueckZeit: 0.28,
@@ -78,7 +79,7 @@ const TEIL_SPUR = { laenge: 9, hell: 6 };
 // Rumpf warm (R40): Glut-Gewicht T² · r² / max(d², NAH²) je Wolke/Kern um die Schiffsmitte, × RUMPF.k, geglättet über
 // RUMPF.tau s. WARUM geglättet: einzelne Kerne würden die Halbkugel-Leuchte sonst flackern lassen.
 // k 60: eine einzelne Hauptwolke in ~280 m ergibt ~0,08 (kaum sichtbar), eine Sperre nahe am Schiff sättigt bei 1.
-const RUMPF = { k: 60, nah: 150, tau: 0.08, max: 1 };
+const RUMPF = { k: 80, nah: 150, tau: 0.08, max: 1 };
 const SPUR_LAENGE = 25;        // m (R8, Nutzer: „kleiner“) — WARUM nicht kürzer: unter ~1 Schrittweg (17 m bei 1000 m/s) wird die Spur zur Perlenkette
 // R39 Gatling-Spur (Nutzer: „Geschosse zu lang, ziehen zu lange Streifen“ → halb so lang, beide Gatling-Munitionen,
 // geschosse.sorte 2/3/6): heller Teil 12,5 m statt 25 m, gleiche Helligkeit und Breite. Großgranate/Labor (25 m) und
@@ -361,7 +362,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     // R40 Zerleger: Zerlegung der Granate (Ereignis zerlegungen; fehlt im alten Stand → nichts)
     if (e.zerlegungen && e.zerlegungen.length) { teileBis = uhr + TEILE_NACHLAUF; for (const z of e.zerlegungen) zerlegung(z); }
     if (!e.detonationen.length) return;
-    const leben = rw('lebenFaktor'), dauer = rw('explosionDauer'), deck = rw('rauchDeckkraft'), gr = rw('rauchGroesse'), hell = rw('explosionHell');
+    const leben = rw('lebenFaktor') * BALLEN.leben, dauer = rw('explosionDauer'), deck = rw('rauchDeckkraft'), gr = rw('rauchGroesse') * BALLEN.groesse, hell = rw('explosionHell') * BALLEN.kernKraft;
     const kernGr = (0.8 + 0.2 * hell) * BALLEN.kernAnteil; // Glut wächst etwas mit (R13); R40: Kern-Fleck kleiner, der Ballen glüht selbst
     const jung = rw('ballenDeckkraft'), kuehl = rw('glutDauer'), fn = rw('funken');
     for (const d of e.detonationen) {

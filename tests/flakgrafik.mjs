@@ -136,7 +136,7 @@ function rauchLauf(funken, mitZerleger) {
   const scene = new THREE.Scene(), grafik = erstelleFlakGrafik(scene, kamera(), { turmModelle: modelle() });
   const netze = []; scene.traverse((o) => { if (o.isMesh && o.name.startsWith('flak-')) netze.push(o.name); });
   zeile('Effekt-Netze der Flak-Grafik (Draw-Calls ohne Türme)', '4: rauch, gluehen, funken, spur', `${netze.length}: ${netze.map((n) => n.slice(5)).join(', ')}`,
-    netze.length === 4 && netze.includes('flak-funken') && grafik.maxFunken === 6144);
+    netze.length === 4 && netze.includes('flak-funken') && grafik.maxFunken === 12288);
 }
 
 // ---------- 5) Rumpf-Licht ----------

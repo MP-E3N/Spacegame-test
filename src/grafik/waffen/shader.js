@@ -175,7 +175,7 @@ function gluehMaterialHof(minPx) {
         float rMin = uMinPx * uPixel * d, hell = 1.0;
         if (r < rMin) { hell = r / max(rMin, 1e-6); r = rMin; }
         float hof = uHof * smoothstep(400.0, 2000.0, d);
-        float q = 1.0 + 2.0 * min(hof, 1.0); // Quad bis 3 × Kernradius
+        float q = 1.0 + 1.1 * min(hof, 1.0); // Quad bis 2,1 × Kernradius (R40 Nachbesserung: Hof beherrschte das Bild)
         mv.xy += position.xy * r * q;
         vUv = position.xy * q; vFarbe = aFarbe * hell; vHof = hof; vQ = q;
         gl_Position = projectionMatrix * mv;
@@ -187,7 +187,7 @@ function gluehMaterialHof(minPx) {
         float f = max(1.0 - d, 0.0);
         f = f * f * (0.35 + 0.65 * f * f); // heller Kern, weicher Saum (wie gluehMaterial)
         // Hof: weiche Glocke, zum Quad-Rand auf 0; Farbe halb entsättigt (grau-warm wie unscharfe ferne Lichter)
-        float hof = vHof * 0.05 * exp(-d * d * 0.6) * max(1.0 - d / vQ, 0.0);
+        float hof = vHof * 0.028 * exp(-d * d * 1.1) * max(1.0 - d / vQ, 0.0);
         vec3 grau = vec3(dot(vFarbe, vec3(0.3333)));
         vec3 c = vFarbe * f + mix(vFarbe, grau, 0.5) * hof;
         gl_FragColor = vec4(min(c, vec3(30.0)), 1.0);
@@ -271,8 +271,8 @@ function rauchBlumenkohl() {
       varying vec3 vW0; varying vec3 vW1; varying vec3 vW2; varying vec3 vW3; varying vec3 vW4;
       vec3 wulst(float k) {
         float w = aSaat * 6.2832 + k * 1.2566 + 0.7 * sin(aSaat * 40.0 + k * 2.1);
-        float ab = 0.22 + 0.22 * fract(aSaat * 13.7 + k * 0.37);   // Abstand zur Mitte
-        float rk = 0.26 + 0.24 * fract(aSaat * 7.3 + k * 0.61);    // Wulstradius (ab + rk <= 0,94 < 1)
+        float ab = 0.24 + 0.18 * fract(aSaat * 13.7 + k * 0.37);   // Abstand zur Mitte
+        float rk = 0.32 + 0.24 * fract(aSaat * 7.3 + k * 0.61);    // Wulstradius (ab + rk <= 0,98 < 1; R40 gröber)
         // WARUM so breit gestreut: gleich große Wülste ergeben ein „Kleeblatt“, das sich bei vielen Ballen wiederholt
         return vec3(ab * cos(w), ab * sin(w), 1.0 / rk);
       }
@@ -304,7 +304,7 @@ function rauchBlumenkohl() {
       void main() {
         float r2 = dot(vUv, vUv);
         if (r2 >= 1.0 || vAlpha <= 0.002) discard;
-        float n1 = rausch(vUv * 2.6 + vSaat * 17.0), n2 = rausch(vUv * 6.3 - vSaat * 9.0);
+        float n1 = rausch(vUv * 2.0 + vSaat * 17.0), n2 = rausch(vUv * 4.8 - vSaat * 9.0);
         float rs = n1 * 0.65 + n2 * 0.35 - 0.5;
         // Klumpen: Mitte (Radius 0,62) + 5 Wülste (Lage aus dem Vertex-Shader)
         vec2 q0 = (vUv - 0.12 * vec2(sin(vSaat * 51.0), cos(vSaat * 37.0))) / 0.55, bq = q0; // Mitte leicht versetzt
@@ -312,7 +312,7 @@ function rauchBlumenkohl() {
         nimm(vW0, best, bq); nimm(vW1, best, bq); nimm(vW2, best, bq); nimm(vW3, best, bq); nimm(vW4, best, bq);
         // Dichte und Normale: Kugel (wie bisher) ↔ Wülste
         float dichteK = 1.0 - smoothstep(0.25, 1.0, sqrt(r2) + rs * 0.55);
-        float dichteW = smoothstep(-0.05, 0.6, best + rs * 0.45); // weicher Rand — WARUM: hart umrissen wirkt der kalte Ballen wie ein Felsbrocken
+        float dichteW = smoothstep(-0.05, 0.6, best + rs * 0.6); // weicher Rand — WARUM: hart umrissen wirkt der kalte Ballen wie ein Felsbrocken
         float dichte = mix(dichteK, dichteW, uKlumpen);
         vec3 nK = normalize(vec3(vUv + rs * 0.5, sqrt(1.0 - r2)));
         vec3 nW = normalize(vec3(bq * 0.8 + vUv * 0.5 + rs * 0.4, sqrt(max(1.0 - dot(bq, bq), 0.0)) + 0.3));
