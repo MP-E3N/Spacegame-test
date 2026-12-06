@@ -94,7 +94,11 @@
 //          Rumpfabstand ≤ R + max(randMin, Annäherung · randZeit), danach nachlauf s weiter; R = schrotRadiusWert(
 //          befehl.schrotRadius). Rumpfabstand über die Option `kugeln` (Schiffs-lokal), ohne kugeln Abstand zur Mitte.
 //          befehl.typen.schrot === false → schweigt. Ohne Schrot-Türme bitgleich R40. erstelleTurmKi(...).schrot =
-//          { bedroht, rest, radius } (Seite/Tests).
+//          { bedroht, rest, radius, sektor { gueltig, x, y, z }, verweilt (Uint8Array n) } (Seite/Tests).
+//          Nachauftrag R41 (E-R41-2): Verweilen — ein Rohr wechselt von der Bahn in ein Muster ± sektorHalb um den Sektor der
+//          Bedrohung (Mittel der Ziele um die dringendste, Ankunft ≤ sektorZeit), höchstens ~anteilMax seiner Zeit
+//          (gleitender Anteil, Hysterese), Übergänge mit Tempo-Deckel; statistik.schrotTakte/schrotSektor (Rohr-Takte
+//          mit Bedrohung / davon verweilt).
 // REGEL: Die KI ENTSCHEIDET, die Waffen (flak.js) FÜHREN AUS (Richten mit Grenzen, Feuern bei `ausgerichtet`).
 //        Simulation: kein DOM, kein Math.random, fester Schritt; keine neuen Objekte im Schritt.
 //        Abschuss-Zeitpunkt = aktuelle Drohnen-Lage (Schrittfolge Drohnen → Turm-KI → Waffen).
@@ -262,7 +266,19 @@ export const TURMKI = {
   // tempo 0,7 → 65 %/90 % nach 5,9 s · 0,95 → 73 %/5,0 s; Nick schneller am Zenit (min(1, 0,3 / cos)) → 59 %/8,5 s.
   // rand: Feuer ab Rumpfabstand ≤ R + max(randMin, Annäherung · randZeit); nachlauf s weiter (kein Flackern am Rand).
   // gold: Phasen der Rohre einer Seite (oben/unten) im goldenen Schnitt versetzt → nie dieselbe Stelle gleichzeitig.
-  schrot: { tempo: 0.9, nickRand: 0.02, randMin: 50, randZeit: 1.5, nachlauf: 1, gold: 0.618034 },
+  // Verweilen (Nachauftrag R41, E-R41-2): Sektor = Ziele mit Ankunft am Blasenrand ≤ sektorZeit s (Annäherung mindestens
+  // sektorTempoMin m/s gerechnet), gebündelt im Kegel sektorKegel um die dringendste; Muster ± sektorHalb (Nick-Phase
+  // × sektorVerh, ungekoppelt). Ein Rohr verweilt, solange sein gleitender Anteil (τ anteilTau s) < anteilMax ist, und
+  // geht erst unter anteilWieder wieder hinein (Hysterese) → Dauer-Anteil ≤ anteilMax, eine Salve nach Ruhe bekommt alle
+  // Rohre. Messung (echtes Gefecht 40 s, 2 Salven à 16 aus einer Richtung + Jäger-Wellen, alle Waffen, 2 Startwerte;
+  // Raketen abgeschossen ohne → mit Schrot, Bollwerk | Hochburg; Anteil im Sektor):
+  //   ganzes Feld ohne Verweilen (PL): 5 → 7 · Sektor ±25°, 0,6: 18/5 → 31/32 | 9/2 → 29/29, 38 % (fast alles fällt)
+  //   ±40°, 0,4 (gewählt): 18/5 → 28/27 | 9/2 → 18/25, 20 % · ±40°, 0,6: 32/32 | 19/22 · ±60°, 0,4 (nur Schrot): zu dünn.
+  // WARUM ±40°/0,4: ≥ +30 % der Salve, es kommt aber noch etwas durch (Nutzer R38b: „es soll immer etwas durchgehen“),
+  // und die Blase bleibt rundum gefüllt (Richtungs-Zellen je 10 s 72–93 %).
+  schrot: { tempo: 0.9, nickRand: 0.02, randMin: 50, randZeit: 1.5, nachlauf: 1, gold: 0.618034,
+    sektorZeit: 3, sektorTempoMin: 50, sektorKegel: 45 * Math.PI / 180, sektorHalb: 40 * Math.PI / 180, sektorVerh: 0.73,
+    anteilMax: 0.4, anteilWieder: 0.2, anteilTau: 5 },
 };
 
 /** Regler der Streuung (R11): m bzw. Faktor; Standard = TURMKI (R10). Die Seite baut ihre Schieberegler hieraus. */
@@ -310,6 +326,7 @@ const ZWEI_PI = 2 * Math.PI;
 // Höchstzahl der Räume (Vorrat; TURMKI.folgen.maxKaesten wählt, wie viele genutzt werden)
 const MAXK = 6;
 const winkelDiff = (a, b) => { const d = a - b; return d - ZWEI_PI * Math.floor((d + Math.PI) / ZWEI_PI); }; // → [−π, π)
+const umbruchW = (a) => winkelDiff(a, 0); // R41: Winkel → [−π, π)
 
 /**
  * Abfang-Gleichung |r + v·t| = v0·t (Geschoss gerade, konstant v0, erbt nichts). Kleinste Lösung t > 0.
@@ -1067,35 +1084,71 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   }
 
   // R41 Schrot: Bahnphasen je Rohr (sGier rad bzw. Dreieck-Phase, sNick Dreieck-Phase), Platz unter den Schrot-Rohren
-  // derselben Seite (Phasenversatz), Rumpf-Reichweite für die schnelle Vorprüfung der Bedrohung
+  // derselben Seite (Phasenversatz), Rumpf-Reichweite für die schnelle Vorprüfung der Bedrohung.
+  // Nachauftrag R41 (E-R41-2, Messung PL/Waffentechniker: über das ganze Feld nur ~20 % Raketen): Verweilen im Sektor der
+  // Bedrohung. sG/sN = befohlene Richtung (Turm-Rahmen), folgt dem Wunsch (Bahn bzw. Sektor-Muster) mit ≤ tempo ·
+  // Richttempo; verw = Rohr verweilt, sAnteil = gleitender Anteil der Verweilzeit (τ anteilTau), sPa/sPb = Sektor-Phasen.
   const SK = K.schrot, ST = WAFFEN_TYP.schrot;
   const sGier = new Float64Array(n), sNick = new Float64Array(n), sPlatz = new Int32Array(n);
+  const sG = new Float64Array(n), sN = new Float64Array(n), verw = new Uint8Array(n), sAnteil = new Float64Array(n);
+  const sPa = new Float64Array(n), sPb = new Float64Array(n);
   { const z = [0, 0]; for (let i = 0; i < n; i++) if (istSchrot[i]) sPlatz[i] = z[sgn[i] > 0 ? 0 : 1]++; }
   const KUG = kugeln && kugeln.length ? kugeln : null;
   let rumpfR = 0;
   if (KUG) for (const k of KUG) rumpfR = Math.max(rumpfR, L(k.x - M.x, k.y - M.y, k.z - M.z) + k.r);
-  const schrot = { bedroht: false, rest: 0, radius: SCHROT_RADIUS.standard };
+  // sektor: gültig + Mittelpunkt (Schiffs-lokal) der Bedrohungen um die dringendste; verweilt[i] = 1, solange Rohr i im
+  // Sektor verweilt (Seite/Tests lesen beides)
+  const schrot = { bedroht: false, rest: 0, radius: SCHROT_RADIUS.standard, sektor: { gueltig: false, x: 0, y: 0, z: 0 }, verweilt: verw };
   let schrotAn = true;
   const sVoll = LAF.map((l) => !l.gier || l.gier[1] >= Math.PI - 1e-6);
+  const kand = new Int32Array(MAXZ), kandT = new Float64Array(MAXZ);
+  const nickGrenzen = (i, aus2) => { const lim = LAF[i].nick ?? K.nick; aus2[0] = lim[0] + SK.nickRand; aus2[1] = lim[1] - SK.nickRand; return aus2; };
+  const ng2 = [0, 0];
+  /** Bahnpunkt (Turm-Rahmen) aus den Phasen → sG/sN. */
+  function bahnPunkt(i) {
+    const l = LAF[i], [n0, n1] = nickGrenzen(i, ng2);
+    sN[i] = n0 + (n1 - n0) * 0.5 * (1 + dreieck(sNick[i]));
+    sG[i] = sVoll[i] ? (l.gier?.[0] ?? 0) + sGier[i] : l.gier[0] + l.gier[1] * dreieck(sGier[i]);
+  }
+  /** Bahn-Phasen so setzen, dass der Bahnpunkt die jetzige Richtung sG/sN ist (Rückkehr aus dem Sektor ohne Sprung). */
+  function bahnAnschliessen(i) {
+    const l = LAF[i], [n0, n1] = nickGrenzen(i, ng2);
+    const y = klemme((sN[i] - n0) / Math.max(n1 - n0, 1e-3) * 2 - 1, -1, 1);
+    // dreieck(u) = 4u − 1 auf [0, ½] (steigend), 3 − 4u auf [½, 1] (fallend). WARUM die Richtung nach der Lage: aus der
+    // unteren Hälfte geht es nach oben weiter, aus der oberen nach unten — die Bahn läuft vom Sektor weg in den Rest
+    sNick[i] = y < 0 ? (y + 1) / 4 : (3 - y) / 4;
+    if (sVoll[i]) { const g = umbruchW(sG[i] - (l.gier?.[0] ?? 0)); sGier[i] = g < 0 ? g + 2 * Math.PI : g; }
+    else sGier[i] = (klemme(umbruchW(sG[i] - l.gier[0]) / Math.max(l.gier[1], 1e-3), -1, 1) + 1) / 4;
+    bahnPunkt(i);
+  }
   function schrotGrund() {
     for (let i = 0; i < n; i++) {
       // WARUM feste Phasen statt Zufall: der Zufallsstrom von zuruecksetzen() bleibt unberührt (ohne Schrot bitgleich);
       // Rohr 0 jeder Seite beginnt vorn am unteren Nick-Rand, Rohr 1 um den goldenen Schnitt / eine halbe Nick-Periode versetzt
       const g = (sPlatz[i] * SK.gold) % 1;
       sGier[i] = sVoll[i] ? g * 2 * Math.PI : g; sNick[i] = (sPlatz[i] * 0.5) % 1;
+      if (istSchrot[i]) bahnPunkt(i);
+      verw[i] = 0; sAnteil[i] = 0; sPa[i] = (sPlatz[i] * SK.gold) % 1; sPb[i] = 0.25;
     }
     schrot.bedroht = false; schrot.rest = 0; schrot.radius = SCHROT_RADIUS.standard; schrotAn = true;
+    schrot.sektor.gueltig = false; schrot.sektor.x = schrot.sektor.y = schrot.sektor.z = 0;
+    statistik.schrotTakte = 0; statistik.schrotSektor = 0;
   }
 
   /** R41: Bedrohung der Blase (einmal je Takt): ein aktives Ziel jeder Art mit Rumpfabstand ≤ R + max(randMin,
-   *  Annäherung · randZeit). Rumpfabstand = nächste Kugel (Oberfläche), ohne kugeln Abstand zur Mitte. */
+   *  Annäherung · randZeit). Rumpfabstand = nächste Kugel (Oberfläche), ohne kugeln Abstand zur Mitte.
+   *  Sektor (Nachauftrag): Ziele mit Ankunft am Blasenrand ≤ sektorZeit; Mitte = nach Dringlichkeit gewichtetes Mittel
+   *  der Ziele, die vom Schiff aus höchstens sektorKegel neben der dringendsten liegen — WARUM nicht das Mittel aller:
+   *  zwei Seiten zugleich ergäben eine Mitte im Schiff (kein Sektor); WARUM gewichtetes Mittel statt der einen: der
+   *  Sektor folgt der Salve bzw. der Rotte, nicht einem Einzelziel. */
   function schrotBedrohung(dt, ziele, R) {
-    let bed = false;
-    for (let j = 0; j < ziele.length && !bed; j++) {
+    let bed = false, nk = 0, best = -1, bestT = Infinity;
+    const zv = Math.max(SK.randZeit, SK.sektorZeit);
+    for (let j = 0; j < ziele.length && j < MAXZ; j++) {
       const z = ziele[j]; if (!z.aktiv) continue;
       const p = z.pos, v = z.vel, dm = L(p.x - M.x, p.y - M.y, p.z - M.z), vb = v ? L(v.x, v.y, v.z) : 0;
       // Vorprüfung: selbst mit voller Geschwindigkeit auf den Rumpf zu nicht im Rand → weiter (die meisten Ziele)
-      if (dm - rumpfR > R + Math.max(SK.randMin, vb * SK.randZeit)) continue;
+      if (dm - rumpfR > R + Math.max(SK.randMin, vb * zv)) continue;
       let d = dm, nx = p.x - M.x, ny = p.y - M.y, nz = p.z - M.z, nl = dm;
       if (KUG) {
         d = Infinity;
@@ -1106,34 +1159,75 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
       }
       const an = v && nl > 1e-9 ? -(v.x * nx + v.y * ny + v.z * nz) / nl : 0; // Annäherung an die nächste Kugel, m/s
       if (d <= R + Math.max(SK.randMin, an * SK.randZeit)) bed = true;
+      if (d <= R + Math.max(SK.randMin, an * SK.sektorZeit)) {
+        const t = Math.max(0, d - R) / Math.max(an, SK.sektorTempoMin); // s bis zum Blasenrand (drin: 0)
+        kand[nk] = j; kandT[nk++] = t;
+        if (t < bestT) { bestT = t; best = j; }
+      }
     }
     schrot.bedroht = bed;
     schrot.rest = bed ? SK.nachlauf : Math.max(0, schrot.rest - dt);
+    const s = schrot.sektor;
+    s.gueltig = best >= 0;
+    if (!s.gueltig) return;
+    const b = ziele[best].pos, bx = b.x - M.x, by = b.y - M.y, bz = b.z - M.z, bl = L(bx, by, bz) || 1, ck = Math.cos(SK.sektorKegel);
+    let sw = 0, sx = 0, sy = 0, sz = 0;
+    for (let q = 0; q < nk; q++) {
+      const p = ziele[kand[q]].pos, px = p.x - M.x, py = p.y - M.y, pz = p.z - M.z, pl = L(px, py, pz) || 1;
+      if ((px * bx + py * by + pz * bz) / (pl * bl) < ck) continue;
+      const w = 1 / (1 + kandT[q]);
+      sw += w; sx += w * p.x; sy += w * p.y; sz += w * p.z;
+    }
+    s.x = sx / sw; s.y = sy / sw; s.z = sz / sw;
   }
 
-  /** R41: Schrot-Rohr i — Bahn weiterführen, Richtung ausgeben, Feuer nach Bedrohung. Nie ein Ziel. */
+  /** R41: Schrot-Rohr i — Bahn bzw. Sektor-Muster weiterführen, Richtung ausgeben, Feuer nach Bedrohung. Nie ein Ziel. */
   function schrotSchritt(i, frei) {
-    const b = befehle[i], l = LAF[i], s = sgn[i], dt = nahDt, an = schrotAn;
+    const b = befehle[i], l = LAF[i], s = sgn[i], dt = nahDt, an = schrotAn, m = ersatzM[i];
     b.zielId = null; b.leuchtspur = false; b.streuKugel = 0; b.streuTiefe = 0; b.munition = 'flak';
     b.toleranz = 0.5 * ST.kegel;
-    const lim = l.nick ?? K.nick, n0 = lim[0] + SK.nickRand, n1 = lim[1] - SK.nickRand;
-    // Bahn (Turm-Rahmen). WARUM nur bei Schrot an: AUS = Rohr bleibt stehen; beim Einschalten geht es dort weiter (kein Sprung)
+    const [n0, n1] = nickGrenzen(i, ng2);
+    // WARUM nur bei Schrot an: AUS = Rohr bleibt stehen; beim Einschalten geht es dort weiter (kein Sprung)
     if (an) {
       const wg = SK.tempo * ST.richtGeschw[0], wn = SK.tempo * ST.richtGeschw[1];
-      // Nick-Dreieck: Phase je Takt = Tempo / (2 · Spanne)
-      sNick[i] = (sNick[i] + dt * wn / (2 * Math.max(n1 - n0, 1e-3))) % 1;
-      if (sVoll[i]) sGier[i] = (sGier[i] + dt * wg) % (2 * Math.PI);
-      else sGier[i] = (sGier[i] + dt * wg / (4 * Math.max(l.gier[1], 1e-3))) % 1;
+      // Sektor in Turm-Winkeln (vom Zapfen aus); nur, wenn der Turm ihn erreicht — sonst bestreicht er weiter sein Feld
+      let gb = 0, nb = 0, sektorOk = false;
+      const S = schrot.sektor;
+      if (S.gueltig) {
+        const dx = S.x - m.x, dy = S.y - m.y, dz = S.z - m.z, d = L(dx, dy, dz) || 1;
+        gb = Math.atan2(s * dx, dz); nb = klemme(Math.asin(klemme(s * dy / d, -1, 1)), n0, n1);
+        sektorOk = erreichbar ? erreichbar(i, gb, nb) : grenzenOk(l, gb, nb);
+      }
+      // Verweilen mit Hysterese auf dem gleitenden Anteil — WARUM: höchstens ~anteilMax der Zeit im Sektor, der Rest
+      // füllt die Blase rundum (Nutzer: „füllt den ganzen Raum der Blase“); nach Ruhe darf eine neue Salve sofort voll
+      if (verw[i] && (!sektorOk || sAnteil[i] >= SK.anteilMax)) { verw[i] = 0; bahnAnschliessen(i); }
+      else if (!verw[i] && sektorOk && sAnteil[i] < SK.anteilWieder) verw[i] = 1;
+      sAnteil[i] += (verw[i] - sAnteil[i]) * dt / SK.anteilTau;
+      if (verw[i]) {
+        // Sektor-Muster: Dreieck-Lissajous ± sektorHalb um die Mitte (Gier gedehnt mit 1/cos nick), Phasen ungekoppelt
+        const ag = Math.min(Math.PI, SK.sektorHalb / Math.max(Math.cos(nb), 0.35)), anH = SK.sektorHalb;
+        sPa[i] = (sPa[i] + dt * wg / (4 * ag)) % 1; sPb[i] = (sPb[i] + dt * wn * SK.sektorVerh / (4 * anH)) % 1;
+        const zg = gb + ag * dreieck(sPa[i]), zn = klemme(nb + anH * dreieck(sPb[i]), n0, n1);
+        // Folgen mit Tempo-Deckel je Achse — WARUM: Wechsel Bahn ↔ Sektor und wandernde Mitte nie schneller als der Turm
+        const dg = umbruchW(zg - sG[i]), dn = zn - sN[i];
+        sG[i] += klemme(dg, -wg * dt, wg * dt); sN[i] += klemme(dn, -wn * dt, wn * dt);
+      } else {
+        // Nick-Dreieck: Phase je Takt = Tempo / (2 · Spanne)
+        sNick[i] = (sNick[i] + dt * wn / (2 * Math.max(n1 - n0, 1e-3))) % 1;
+        if (sVoll[i]) sGier[i] = (sGier[i] + dt * wg) % (2 * Math.PI);
+        else sGier[i] = (sGier[i] + dt * wg / (4 * Math.max(l.gier[1], 1e-3))) % 1;
+        bahnPunkt(i);
+      }
     }
-    const nk = n0 + (n1 - n0) * 0.5 * (1 + dreieck(sNick[i]));
-    const g = sVoll[i] ? (l.gier?.[0] ?? 0) + sGier[i] : l.gier[0] + l.gier[1] * dreieck(sGier[i]);
-    const cn = Math.cos(nk), D = schrot.radius + SCHROT_RADIUS.sicher, m = ersatzM[i];
+    const g = sG[i], nk = sN[i];
+    const cn = Math.cos(nk), D = schrot.radius + SCHROT_RADIUS.sicher;
     // WARUM vom Zapfen (ersatzM), nicht von der Mündung: die Mündung dreht mit dem Rohr — die Bahn bliebe sonst nicht
     // unabhängig vom Turmzustand (Parallaxe 3,6 m auf ≥ 75 m < 3°, unter der Toleranz)
     b.punkt.x = m.x + s * Math.sin(g) * cn * D; b.punkt.y = m.y + s * Math.sin(nk) * D; b.punkt.z = m.z + Math.cos(g) * cn * D;
     b.zuender = D / ST.v0;
     const ok = erreichbar ? erreichbar(i, g, nk) : grenzenOk(l, g, nk);
     b.feuer = an && frei && schrot.rest > 0 && ok;
+    if (schrot.rest > 0) { statistik.schrotTakte++; if (verw[i]) statistik.schrotSektor++; }
   }
 
   /** Munition für ein Ziel nach hauptMunition (R23, E3): 'flak' | 'panzer' fest, sonst panzer ≥ 0,5 → 'panzer'. */
