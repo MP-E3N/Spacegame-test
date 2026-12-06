@@ -5,7 +5,14 @@
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 39b gepusht**, 2026-12-05).
 >
-> **Hier stehen geblieben (2026-12-05):** Runde 39 (Team) + 39b (Schnellanpassung) sind committet und gepusht.
+> **Hier stehen geblieben (2026-12-06):** Runde 40 (Team) — **Zerleger-Flak** + Labor-Typschalter + Flak-Look nach den
+> BSG-Referenzbildern des Nutzers. **Lokal committet, NICHT gepusht.** Abschnitt „Runde 40“ unten, Protokoll
+> `.claude/team/protokolle/2026-12-06-runde40.md`.
+> - **Offene Nutzerfragen:** Zerleger am Schiff sehr stark (6 Boote auf 1600 m in ~3 s tot) — so lassen? · Leuchtspur wirkt
+>   „wie Laser“ (Länge aus R39) — kürzen/dünner? · Look der Sperre (größere Amber-Ballen, Funken-Striche) getroffen? · FPS?
+> - Referenzbilder liegen NICHT im Repo (nur im Chat gezeigt).
+>
+> **Vorher (2026-12-05):** Runde 39 (Team) + 39b (Schnellanpassung) sind committet und gepusht.
 > - R39: Holotisch-Inhalt bleibt auf der Tischfläche · Kapitänspult steht auf Sockel und geht in den Tisch über · Gatling-Spur
 >   halb so lang (12,5 m + schwache Brücke) · neuer 600-m-Träger **TR-20 Hochburg** (Gefecht-Schiffswahl, Werkstatt-Beispiele,
 >   `freiflug.html?form=beispiel:TR-20 Hochburg`).
@@ -24,6 +31,27 @@
 > verstummen nach ~60 s (R36/R37); Raketen auf dem Holotisch; Nutzerfragen am Ende des R38-Abschnitts. Nicht im Repo (bewusst):
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
+
+## Runde 40 (2026-12-06, Team) — Zerleger-Flak, Labor-Typschalter, BSG-Sperrfeuer-Look (lokal committet)
+Protokoll `.claude/team/protokolle/2026-12-06-runde40.md` (Bildanalyse, E-R40-1 … 12, Testbericht, Retro). Nutzer-Antworten
+vorab: Labor + am Schiff · eigener Gatling-Schalter · Labor-Schalter für Zwilling/Gatling/Hauptbatterie (+ Zerleger) ·
+Teile fliegen sichtbar aus.
+- **Zerleger (Waffentechniker, `flak.js`, `turm.js`):** Maschinenkanone, Einzelrohr, v0 950, Granate (Sorte 7, kein Schaden)
+  zerlegt sich ~122 m vor dem Ziel (min. 200 m Flugstrecke) → 6 Teile (Sorte 8) im Kegel 12°/25°, Zündung nach 15/18/21
+  Schritten → Fächer Ø ≈ 108 m. Balance E-R40-12: Teil 1,5 HP, Splitter 110 m · 0,6 s · 10 HP/s.
+- **KI (`turmziel.js`):** eigener Abfangweg, 1 Zerleger je Ziel, Sperrfeuer-Gitter ≈ 2 · Fächerradius.
+- **Am Schiff (Schiffbauer):** Bollwerk +4 Zerleger (ids 17–20, ±19/−4 oben, ±9/100 unten), Hochburg +4 (Indizes 38–41),
+  Modell in `bauteile.js turm()`. Silberlanze/Ambos unverändert.
+- **Gatling-Feuerart (PL):** 🚀-Feld „DUAL-GATLINGS · FEUERART“ WIE ALLE / ZIELFEUER / SPERRFEUER (`gatlingModus` in der
+  Zentrale, Netz-Befehl geprüft). „WIE ALLE“ = alter Codepfad, Anker bitgleich.
+- **Flak-Labor (PL):** `LABOR_LAFETTEN` = 6 Zwillinge + 2 Gatlings + Hauptbatterie + 2 Zerleger; Feld „Flak-Typen (an / aus)“,
+  Tasten 5–8, Gatling-Feuerart Taste G; Wahl gemerkt (`schwarmfront.laborTypen`). Prüfstand vergrößert (74 × 60 m).
+- **Look (Lichtsetzer, gilt für alle Flak-Detonationen):** Blumenkohl-Ballen Kern → Glut → Rand → braunem Rauch, Funken als
+  3–12-m-Striche (eigener Vorrat 12288, 1 Draw-Call), Lichthof schwach, Rumpf warm über vorhandenes Licht (keine neuen
+  Lichter). Neue Regler mit Namen im Reglerfeld; alte Profile T1–T3 behalten ihre Werte.
+- **Tests:** neue `tests/zerleger.mjs`, `tests/flakgrafik.mjs`; Labor/Prüfstand/Bollwerk-ohne-Zerleger bitgleich, neue
+  Gefecht-Anker mit WARUM. Messung Bollwerk Sperr + Gatling-Ziel: Rumpf −7,3 %/min (R39 −8,8), 10 Abschüsse/min.
+- **Nicht geändert:** Leuchtspur-Länge (R39-Nutzerwahl) → Nutzerfrage oben.
 
 ## Runde 39b (2026-12-05, Schnellanpassung ohne Kickoff auf Nutzerwunsch) — Flak-Profil im Gefechtstest
 - **⚙ REGLER → FLAK-PROFIL** (gefecht.js, gefecht.css): Liste aus `/api/flak-konfig` (konfig/flak/*.json, im Flak-Labor

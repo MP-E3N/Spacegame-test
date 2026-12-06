@@ -56,13 +56,13 @@ npm test           # Messflüge ohne Browser
 | `tests/flug.mjs`, `tests/schiffe.mjs` | Messflüge je Schiff + Kollision + Gleichlauf · Turm-Spaltmaß, Feld, Import-/Sim-Regel (ganz src/sim) |
 | `flak.html`, `src/labor/*` | **Flak-Labor** (Runde 6, Demo ohne Schiff): Seite, Prüfstand, Drohnen-Platzhalter, Kamera, HUD, Bedienfeld (R8), Reglerfeld `regler.js` (R11) |
 | `src/sim/flaklabor.js` | Labor-Sim-Welt: Drohnen → Turm-KI → Waffen (Treffer aus Schritt n wirken in Schritt n+1) |
-| `src/sim/waffen/lafetten.js`, `flak.js` | Turm-Montage (einzige Quelle) · Flak: Richten, Feuern, Geschoss-Pool, Zeit-/Annäherungszünder, Splitterwolke, Nachbar-Sperre |
+| `src/sim/waffen/lafetten.js`, `flak.js` | Turm-Montage (einzige Quelle) · Flak: Richten, Feuern, Geschoss-Pool, Zeit-/Annäherungszünder, Splitterwolke, Nachbar-Sperre · **R40 Zerleger** (typ 'zerleger', Sorte 7 Granate → Ereignis `zerlegungen` → 6 Teile Sorte 8, `zerlegerFaecher(v0)`) · `LABOR_LAFETTEN`/`LABOR_ARTEN`/`LABOR_VORRAT` (Labor mit allen Typen, `befehl.typen` schaltet je Art ab) · Gatling-Feuerart `gatlingModus` mit/zielfeuer/sperrfeuer (Zentrale + Labor-Taste G) |
 | `src/sim/waffen/raketen.js`, `raketengrafik.js`, `tests/raketen.mjs` | **Testraketen** (R36) als **Flak-Ziel** (R38): Pool 64, `raketen.ziele` (art 'rakete', id ≥ 1e6, hp 30) in `gefecht.zieleAlle`, `flakTreffer()`, Explosions-Ring · Befehle `{ art: 'salve' }`, `{ station: 'waffen', art: 'prioritaet', wert }`, Gatling `gatlingMunition` · Abwehrblase/NB-PDC R38 ENTFERNT |
 | `src/sim/ki/turmziel.js`, `zieldrohnen.js` | Turm-KI (Sperrfeuer-Muster, Zielwahl, Vorhalt) · Zieldrohnen (Bahnen, Ausweichen, Neustart) |
 | `src/grafik/waffen/flakgrafik.js`, `shader.js` | Türme, Leuchtspur, Mündungsblitz, Kern, Rauch (Fake-Licht) · `nachSchritt` je Sim-Schritt, `aktualisiere` je Bild |
 | `tests/form.mjs` | Form-Werkstatt: Profil, Drehung, Hülle, Volumen, Meldungen, Andock-Einrasten, formZuModul → Werft, Lofts/CSG dicht, Zeiten, Gegenproben |
 | `tests/werft.mjs` | Baukasten: Lagen, Andocken, alle Meldungs-Codes, Reihenfolge, Ring-Schluss, Ablage, echter Katalog + Beispiel, Draw-Calls |
-| `tests/waffen.mjs`, `tests/ki.mjs` | Flak-Messungen (Richtzeit, Schuss/s, Durchflug, Gleichlauf) · KI-Messungen (Vorhalt, Abdeckung, Drohnen-Langlauf) |
+| `tests/waffen.mjs`, `tests/ki.mjs`, `tests/zerleger.mjs`, `tests/flakgrafik.mjs` | Flak-Messungen (R40: Zerleger, Flak-Look/Funken) (Richtzeit, Schuss/s, Durchflug, Gleichlauf) · KI-Messungen (Vorhalt, Abdeckung, Drohnen-Langlauf) |
 
 ## Schnittstellen
 - **Form-Werkstatt (R16, Protokoll runde16 F1–F9):** Form `{ name, version: 1, art, koerper, andock }`; Körper `{ id, typ, op: 'plus'|'minus',

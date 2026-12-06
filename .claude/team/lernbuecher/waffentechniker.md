@@ -88,3 +88,4 @@
   12,50 m (0,50×), 0 Lücken (Gegenprobe ohne Brücke 3848–13962), Labor/Großgranate/Panzer-Hash gleich. Lehre: „sichtbare
   Länge“ und „Bild-zu-Bild-Verbindung“ trennen — die Verbindung darf schwach sein, nur lückenlos. Git-Bash-sed -i entfernt
   CRLF → Ersetzungen per node-Skript.
+- 2026-12-06 Runde 40 — Zerleger: Granate (Sorte 7, kein Schaden) → Ereignis `zerlegungen` → 6 Teile (Sorte 8) NACH der Geschoss-Schleife erzeugen (sonst Schreiben in die laufende Liste). Teilschaden zuerst viel zu hoch; mit Variantentabelle auf 1,5 HP / Splitter 110 m · 0,6 s · 10 HP/s gesenkt. Lehre: neue Waffe immer gegen die alte Batterie messen, bevor man meldet; Pool-Größen (LABOR_VORRAT) mit messen.

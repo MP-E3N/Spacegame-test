@@ -82,3 +82,4 @@
   Versuch 0, 461 ms. normalisiere() schneidet still nach 24 Spanten ab (jetzt im Test gezählt). kugeln.js deckt an
   Zellgrenzen (x = 0) nur 77 % der Mittellinie. Lehren: Dichtheit des ERSTEN Versuchs messen; lange Körper unterteilen;
   keine Körperkante auf eine Fasenkante; Spantzahl nach normalisiere() prüfen; Prüfbild per BVH-Strahlen in node (~1 s).
+- 2026-12-06 Runde 40 — Zerleger-Turm (4 Meshes, Einzelrohr) über `muendungenFuer(typ, s)`; neue Türme ans ENDE der Bauteilliste, damit Turm-Indizes und alte Anker stabil bleiben. turmSperren-Radius mit Turmgröße mitführen.

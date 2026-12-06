@@ -59,3 +59,4 @@
   Gefecht-Anker brachen durch den größeren Vorrat (Fingerabdruck hasht leere Plätze) → alten Fingerabdruck über die ersten 10 Plätze
   vor/nach gleich belegt, dann Anker erneuert. Gespawnte zählen nicht zur Welle. 34 Schiffe 12 µs/Takt. Lehre: Vorrat vergrößern
   heißt alle Verbraucher mit fester Größe suchen (die Seite baute die Gegner-Grafik mit 16 statt ziele.length).
+- 2026-12-06 Runde 40 — Zerleger braucht eigenen Abfangweg (quadratisch, Zündung vor dem Ziel um den Fächer-Vorlauf), nicht den teil[]-Weg der Gatlings. 1 Zerleger je Ziel, Sperrfeuer-Gitter Abstand ≈ 2·Fächerradius. `gatlingModus` undefined = alter Codepfad → Anker bitgleich.

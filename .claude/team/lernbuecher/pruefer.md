@@ -78,3 +78,4 @@
   (MUN_CODE[...] → NaN). Vor jeder neuen Munition alle Stellen suchen, die das Feld JEDEN Takt überschreiben. Neue Taste an Posten gegen
   die bestehende Belegung je Posten prüfen (Kapitän A/D = Ring). Zwischenstand: Messskript mit plan(g, t) + Prüfsumme jeden Takt auf
   Number.isFinite; Umschalt-Knöpfe in der Pause rechnen vom wartenden Befehl, nicht vom Sim-Stand.
+- 2026-12-06 Runde 40 — Bitgleichheit mit „Bollwerk ohne Zerleger“ bewiesen, dann neue Anker mit WARUM. Fehlerbild: Test ersetzte `ereignisse.zerlegungen` durch ein Array → TypeError erst im nächsten Sim-Schritt. Ereignislisten nur über leeren()/neu() füllen.

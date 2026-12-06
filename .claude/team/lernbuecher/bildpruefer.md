@@ -35,3 +35,4 @@
   Screenshot in direkt aufeinanderfolgenden Aufrufen, Abstand (raketen.pos/aktiv) mitloggen. Vor einem Urteil „sieht aus wie X“ prüfen,
   ob das Objekt überhaupt im Bild ist (Vector3.project(camera) → |x|,|y| < 1): die „Laserstriche“ waren Weltraumstaub, die Raketen lagen
   außerhalb. Kamera festsetzen: spiel.kamera.update = () => {} und bild.camera selbst stellen (danach neu laden).
+- 2026-12-06 Runde 40 — Referenzbilder des Nutzers als Maßstab für Stimmung, nicht zum Kopieren. Soll „Lichthof dominiert, Funken unsichtbar“ war richtig und wurde in derselben Runde behoben. Leuchtspur-Länge ist Nutzerwahl aus R39 → als Frage melden, nicht als Muss.
