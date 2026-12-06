@@ -5,7 +5,17 @@
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 41 gepusht**, 2026-12-06).
 >
-> **Hier stehen geblieben (2026-12-06):** Runde 41 (Team) — **schwere Geschosse doppelt + Rauchschweif** und neue
+> **Hier stehen geblieben (2026-12-06, Runde 42):** Schrot-Türme zielen jetzt auf ihr eigenes Ziel (Vorhalt + Fächer ±8°),
+> neuer Test-Schalter **Explosions-Blase** im 🚀-Feld. **R42 nur lokal committet, NICHT gepusht.** Abschnitt „Runde 42“ unten,
+> Protokoll `.claude/team/protokolle/2026-12-06-runde42.md`.
+> - **Schnell testen:** Gefecht → 🚀 RAKETEN → „BLASE MIT FLAK FÜLLEN (TEST)“ AN · Regler Größe 50–400 m / Dichte 0,1–4 ·
+>   Knopf UMRISS (sonst Umriss nur beim Ziehen + 2 s) · J = Raketensalve (Schrot-Garben zeigen auf die Raketen).
+> - **Nutzer fragen:** Schrot fängt jetzt 32/32 Raketen (R41 23/32) — R38b-Regel „es soll immer etwas durchgehen“ →
+>   drosseln (`TURMKI.schrot.feuerWinkel`/`faecher` oder `WAFFEN_TYP.schrot.sorte.splitterDps`)? · Wabenmuster des Umrisses
+>   ok? · Blase bei 400 m/Dichte 4 zu 72 % gedeckelt (8 je Schritt) — reicht das Bild?
+> - **Schutzfilter:** erster KI-Aufruf R42 abgebrochen, zweiter rein als Spielmechanik formuliert lief durch.
+>
+> **Davor (2026-12-06):** Runde 41 (Team) — **schwere Geschosse doppelt + Rauchschweif** und neue
 > **Schrot-Nahverteidigung** (Blase um das Schiff). **R40 + R41 committet und gepusht** (2026-12-06), `npm test` grün
 > (≈ 250 s). Abschnitt „Runde 41“ unten, Protokoll `.claude/team/protokolle/2026-12-06-runde41.md`. R40-Look vom Nutzer
 > abgenommen („so lassen“). **Nutzer testet R41 selbst** — Rückmeldung abwarten, dann nächste Runde mit Team.
@@ -44,6 +54,28 @@
 > verstummen nach ~60 s (R36/R37); Raketen auf dem Holotisch; Nutzerfragen am Ende des R38-Abschnitts. Nicht im Repo (bewusst):
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
+
+## Runde 42 (2026-12-06, Team) — Schrot zielt auf Bedrohungen, Explosions-Blase (lokal committet)
+Protokoll `.claude/team/protokolle/2026-12-06-runde42.md` (Befund, E-R42-1 … 3, Messungen, Retro). Nutzer-Antworten vorab:
+Ziel + kleiner Fächer · Schalter im 🚀-Feld · Größe 50–400 m · eigener Regler (nicht an Schrot gekoppelt).
+- **Ursache P1:** R41-Bauweise — Rohre fuhren eine Suchbahn über das ganze Feld (≤ 40 % im Sektor), Feuer sobald IRGENDEIN
+  Ziel in der Blase war. Gemessen beim Feuern: 102° neben der nächsten Bedrohung, nur 15 % < 30°.
+- **Fix (KI, `turmziel.js`):** je Rohr das dringendste erreichbare Ziel (Drohne/Rakete), Vorhalt mit v0 600, Fächer ±8°,
+  Feuer nur auf das eigene Ziel ≤ 12° neben dem Vorhaltpunkt, Vorab-Schwenk 5 s vor dem Rand, Verteilung auf mehrere Ziele;
+  ohne erreichbares Ziel steht das Rohr. `befehle[i].zielId` jetzt gesetzt. Gemessen: **6,9°** zur nächsten Bedrohung (91 %
+  < 15°), Feuer ohne Ziel 0, Raketen 2×16 mit Jägern 32/32 (R41 23/32). Gegen Jäger weiter kaum (stehen außerhalb).
+- **Explosions-Blase (Waffentechniker, `flak.js`, `flakgrafik.js`, neu `blasengrafik.js`):** Sorte 10 `SORTE_BLASE`
+  (Schaden wie Schrot), Tabelle `FLAK_BLASE`, `flak.setzeBlase({ an, radius, dichte })`, Lesefeld `flak.blase`. Zündorte
+  gleichmäßig im Band 25 m … R ab Rumpf, eigener Zufallsstrom und eigener Splitter-Ring 256. Dichte = Explosionen je s je
+  Mio m³ (Standard 1,0 → R 250 ≈ 133/s), Deckel 8 je Schritt (R 400/D 4 zu 72 % gedeckelt). Schaden an Jägern + Raketen
+  innen, außen 0, eigenes Schiff 0. AUS bitgleich. Umriss: InstancedMesh (Kugel je Rumpfkugel, r + R), 2 Durchgänge.
+- **Bedienung (PL):** 🚀-Feld „BLASE MIT FLAK FÜLLEN (TEST)“, UMRISS, Regler Größe/Dichte (Umriss folgt dem Regler sofort,
+  auch in der Pause), Befehl `waffen.blase { an?, radius?, dichte? }`, Zentrale `waffen.blase` (Start AUS, unabhängig von
+  Feuer halt/Wrack). Regler senden gedrosselt mit Nachsenden (Bildprüfer-Muss behoben).
+- **Tests:** neu `tests/flakblase.mjs` (in npm test); `schrotki.mjs` Teil B neu; `gefecht.mjs` R42-Anker
+  `e76ee5a249798211 / ee0c67f3ca04eca7 / ef6065f558c11f1a`; `traeger.mjs` Schrot separat; `actionkamera.mjs` Vorlauf ≥ 0,9 s;
+  `hand.mjs` Grenze 40 s.
+- **Kann:** `spiel.ansicht` fehlt in gefecht.html · Hülle bei 250–400 m nur sichtbar, wenn man herauszoomt (Kamera steht drin).
 
 ## Runde 41 (2026-12-06, Team) — schwere Geschosse + Rauchschweif, Schrot-Nahverteidigung (gepusht)
 Protokoll `.claude/team/protokolle/2026-12-06-runde41.md` (E-R41-1 … 9, Messungen, Retro). Nutzer-Antworten vorab: Größe

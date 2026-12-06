@@ -90,3 +90,8 @@
   CRLF → Ersetzungen per node-Skript.
 - 2026-12-06 Runde 40 — Zerleger: Granate (Sorte 7, kein Schaden) → Ereignis `zerlegungen` → 6 Teile (Sorte 8) NACH der Geschoss-Schleife erzeugen (sonst Schreiben in die laufende Liste). Teilschaden zuerst viel zu hoch; mit Variantentabelle auf 1,5 HP / Splitter 110 m · 0,6 s · 10 HP/s gesenkt. Lehre: neue Waffe immer gegen die alte Batterie messen, bevor man meldet; Pool-Größen (LABOR_VORRAT) mit messen.
 - 2026-12-06 Runde 41 — Raum füllen statt Ziele treffen: Wirkung hängt an Wolke × Blasenvolumen; 25-m-Wolken gaben 1 % Abschuss → Splitter 70 m · 420 HP/s. Zündorte per Strahlsuche gegen Rumpfkugeln + Volumentabelle. Eigene Testlogs je Rolle (Scratchpad wird geteilt).
+- 2026-12-06 Runde 42 (Explosions-Blase) — Beobachtung: Füll-Explosionen im gemeinsamen Splitter-Ring ließen `ueberschrieben`
+  der Türme 0 → 10 steigen, obwohl die Blase nie einen lebenden Platz nahm. Ursache: zusätzlicher Schreiber lässt den
+  Zeiger-Ring schneller umlaufen. Änderung: eigener Ring (256), Splitter-Schleife mit Vortest im Quadrat statt hypot
+  (1,29 → 0,23 ms). Messung: Rate −1,7…0 %, 100 % im Band, außen 0 HP, aus bitgleich. Lehre: Test-Effekte bekommen eigene
+  Vorräte statt Reserven; Stichproben brauchen eine Mindestzahl an Ereignissen.

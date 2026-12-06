@@ -80,3 +80,7 @@
   Number.isFinite; Umschalt-Knöpfe in der Pause rechnen vom wartenden Befehl, nicht vom Sim-Stand.
 - 2026-12-06 Runde 40 — Bitgleichheit mit „Bollwerk ohne Zerleger“ bewiesen, dann neue Anker mit WARUM. Fehlerbild: Test ersetzte `ereignisse.zerlegungen` durch ein Array → TypeError erst im nächsten Sim-Schritt. Ereignislisten nur über leeren()/neu() füllen.
 - 2026-12-06 Runde 41 — Ohne-X-Beweis kaskadiert (ohne Schrot = R40, ohne Schrot+Zerleger = R39). Gewollte Änderungen nicht über Grenzen lösen, sondern Szenario ohne die neue Waffe + Zeile „mit ≥ ohne“. Testdateien teils CRLF → Patch-Skripte normalisieren.
+- 2026-12-06 Runde 42 — Grenzverletzung in Grafik/Kamera nach Sim-Änderung: das nur angezeigte Feld (zielId) im Test-Klon
+  je Schritt auf null setzen — bleibt der Wert, liegt es an der Sim, Grenze darf angepasst werden. Gegenproben mit kleinem
+  gültigem Wert statt 0 (0 legte die KI lahm). Fingerabdruck über Object.keys(zaehler) macht jedes neue Zählerfeld zum
+  Ankerbruch → Zähler neuer Funktionen ins eigene Objekt. CRLF-Dateien mit Edit statt sed.

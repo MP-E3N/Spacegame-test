@@ -37,3 +37,7 @@
   außerhalb. Kamera festsetzen: spiel.kamera.update = () => {} und bild.camera selbst stellen (danach neu laden).
 - 2026-12-06 Runde 40 — Referenzbilder des Nutzers als Maßstab für Stimmung, nicht zum Kopieren. Soll „Lichthof dominiert, Funken unsichtbar“ war richtig und wurde in derselben Runde behoben. Leuchtspur-Länge ist Nutzerwahl aus R39 → als Frage melden, nicht als Muss.
 - 2026-12-06 Runde 41 — Im verdeckten Pane laufen Knopf/J nicht und es gibt kein brauchbares Bild → vorher sichtbar machen lassen. Salven nur über gefecht.befehl (prüft Mindestabstand 1000 m); Direktaufruf aus 450 m ergab einen falschen Muss-Verdacht.
+- 2026-12-06 Runde 42 — gefecht.html hat kein spiel.ansicht. Raketen: gefecht.raketen.pos/aktiv, Detonationen:
+  spiel.flak.ereignisse.detonationen; Richtungsprüfung per Cosinus zur mittleren Raketenrichtung (Median 0,96). Nach jedem
+  Regler-Ereignis den Modell-Zustand lesen, nicht die Beschriftung (Anzeige 4, Modell 1 → echter Drossel-Fehler).
+  Pane vorher per show_pane einblenden.

@@ -163,3 +163,8 @@
   setzeKamera fehlt. `spiel.bilder(n)` treibt das Gefecht im verdeckten Pane voran.
 - 2026-12-06 Runde 40 (Zerleger-Flak, Labor-Typschalter, BSG-Sperrfeuer-Look) — Bildanalyse der Nutzerbilder selbst gemacht (Stil, nicht Kopie), Schnittstelle vor dem Bau festgezurrt → 5 Worktrees parallel. Balance kam erst nach dem Merge ans Licht (Zerleger 4× zu stark); Lehre: Messauftrag „Abschüsse/min gegen alte Batterie“ gehört in den Bauauftrag der Waffe. Merge-Konflikt in einer Testdatei, die zwei Rollen anfassten → Testdateien haben einen Besitzer. Nachbesserung Look nach Bildprüfer-Soll in derselben Runde lohnte sich.
 - 2026-12-06 Runde 41 (größere schwere Geschosse + Rauchschweif, Schrot-Nahverteidigung) — Rückfragen vorab (4 Punkte) inkl. Abgrenzung zur gelöschten R37-Blase. Startstand mit gemeinsamen Zahlen vor den Worktrees hat sich wieder bewährt. Fehler: Bildprüfer im verdeckten Pane → vor jeder Bildprüfung show_pane, und Salven nur über gefecht.befehl. PowerShell-Hashtables mit deutschen Anführungszeichen brechen — Mehrfach-Ersetzungen mit dem Edit-Werkzeug.
+- 2026-12-06 Runde 42 — Ursache vor dem Kickoff selbst gemessen (Winkel-Skript 102°) → Erklärung für den Nutzer und Messziel
+  für alle in einem. KI-Frühwarnung vom Schutzfilter abgebrochen; Nutzer wählte „neu formuliert“: Auftrag als Spielmechanik
+  (Spielobjekt, Spielziel, Messwerte) + Frühwarnung und Bau in EINEM Aufruf lief durch. Gedrosselte Regler (80 ms) verlieren
+  ohne Nachsenden Werte (Bildprüfer fand es per JS-Auslösung) → offene Werte sammeln und im nächsten Bild senden.
+  Umriss großer Blasen: Kamera steht in der Hülle → selbst bei kleinem Radius prüfen.
