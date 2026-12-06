@@ -108,8 +108,11 @@ function rauchLauf(funken, mitZerleger) {
   const bef = LAFETTEN.map((l) => ({ turmId: l.id, zielId: null, punkt: { x: 0, y: 500, z: 900 }, feuer: true, toleranz: 0.03, zuender: 1.6, streuKugel: 150 }));
   for (let i = 0; i < 300; i++) {
     flak.schritt(DT, bef, []);
+    // nachgestellte Zerlegung nur für diesen Grafik-Schritt — die Ereignisliste der Sim (mit .leeren()) bleibt erhalten
+    const echt = flak.ereignisse.zerlegungen;
     flak.ereignisse.zerlegungen = mitZerleger && i % 20 === 0 ? [{ pos: { x: 0, y: 500, z: 700 }, richtung: { x: 0, y: 0, z: 1 }, vel: { x: 0, y: 0, z: 950 }, turmIndex: 0 }] : [];
     grafik.nachSchritt(flak); grafik.aktualisiere(flak, 1, DT, i * DT, null);
+    flak.ereignisse.zerlegungen = echt;
   }
   const A = scene.getObjectByName('flak-rauch').geometry.attributes, n = grafik.zaehler.wolken;
   return { pos: Array.from(A.aPos.array.slice(0, n * 3)), saat: Array.from(A.aSaat.array.slice(0, n)), radius: Array.from(A.aRadius.array.slice(0, n)), n, z: grafik.zaehler };
@@ -129,7 +132,7 @@ function rauchLauf(funken, mitZerleger) {
   const scene = new THREE.Scene(), grafik = erstelleFlakGrafik(scene, kamera(), { turmModelle: modelle() });
   const netze = []; scene.traverse((o) => { if (o.isMesh && o.name.startsWith('flak-')) netze.push(o.name); });
   zeile('Effekt-Netze der Flak-Grafik (Draw-Calls ohne Türme)', '4: rauch, gluehen, funken, spur', `${netze.length}: ${netze.map((n) => n.slice(5)).join(', ')}`,
-    netze.length === 4 && netze.includes('flak-funken') && grafik.maxFunken === 6144);
+    netze.length === 4 && netze.includes('flak-funken') && grafik.maxFunken === 12288);
 }
 
 // ---------- 5) Rumpf-Licht ----------
