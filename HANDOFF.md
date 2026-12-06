@@ -3,10 +3,11 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 41 gepusht**, 2026-12-06).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 42 gepusht**, 2026-12-06).
 >
-> **Hier stehen geblieben (2026-12-06, Runde 42):** Schrot-Türme zielen jetzt auf ihr eigenes Ziel (Vorhalt + Fächer ±8°),
-> neuer Test-Schalter **Explosions-Blase** im 🚀-Feld. **R42 nur lokal committet, NICHT gepusht.** Abschnitt „Runde 42“ unten,
+> **Hier stehen geblieben (2026-12-06, Runde 42):** Schrot-Türme zielen jetzt auf ihr eigenes Ziel (Vorhalt + Fächer ±8°) —
+> **vom Nutzer abgenommen („1. passt“)**. Neuer Test-Schalter **Explosions-Blase** im 🚀-Feld — Nutzer-Urteil zu Punkt 2
+> noch offen. **R42 committet und gepusht** (2026-12-06), `npm test` grün. Abschnitt „Runde 42“ unten,
 > Protokoll `.claude/team/protokolle/2026-12-06-runde42.md`.
 > - **Schnell testen:** Gefecht → 🚀 RAKETEN → „BLASE MIT FLAK FÜLLEN (TEST)“ AN · Regler Größe 50–400 m / Dichte 0,1–4 ·
 >   Knopf UMRISS (sonst Umriss nur beim Ziehen + 2 s) · J = Raketensalve (Schrot-Garben zeigen auf die Raketen).
@@ -55,7 +56,7 @@
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
 
-## Runde 42 (2026-12-06, Team) — Schrot zielt auf Bedrohungen, Explosions-Blase (lokal committet)
+## Runde 42 (2026-12-06, Team) — Schrot zielt auf Bedrohungen (abgenommen), Explosions-Blase (gepusht)
 Protokoll `.claude/team/protokolle/2026-12-06-runde42.md` (Befund, E-R42-1 … 3, Messungen, Retro). Nutzer-Antworten vorab:
 Ziel + kleiner Fächer · Schalter im 🚀-Feld · Größe 50–400 m · eigener Regler (nicht an Schrot gekoppelt).
 - **Ursache P1:** R41-Bauweise — Rohre fuhren eine Suchbahn über das ganze Feld (≤ 40 % im Sektor), Feuer sobald IRGENDEIN
