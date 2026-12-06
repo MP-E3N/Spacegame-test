@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rumpfTexturen, beschriftung, KACHEL } from './texturen.js';
 import { masse } from '../../sim/schiffe/rumpf.js';
-import { TURM } from '../../sim/schiffe/turm.js';
+import { TURM, TURM_ZERLEGER } from '../../sim/schiffe/turm.js';
 export { masse }; // WARUM Weitergabe: eine Rechnung für Grafik und Sim (Querschnitte liegen in src/sim/schiffe)
 
 // ---------------- Geometrie ----------------
@@ -119,7 +119,9 @@ export function aufbauten(rnd, ab, z0, z1, eimer, { oben = true, unten = true, s
 /** Sperrflächen der Türme für aufbauten(): { oben: [[x, z, r]], unten: [...] }. */
 export function turmSperren(tuerme) {
   const o = [], u = [];
-  for (const t of tuerme) (t.oben ? o : u).push([t.x, t.z, TURM.fussR * t.s + 0.3]);
+  // R40: Zerleger mit Schwenkkreis des Kranzes (Magazintrommel/Kasten-Ecke bis 3,5 · s um die Achse) — WARUM: die
+  // Trommel sitzt nur ~1,2 · s über dem Rumpf und schlüge sonst beim Drehen in eine Kiste. Andere Typen unverändert.
+  for (const t of tuerme) (t.oben ? o : u).push([t.x, t.z, (t.typ === 'zerleger' ? 3.6 : TURM.fussR) * t.s + 0.3]);
   return { oben: o, unten: u };
 }
 
@@ -208,6 +210,62 @@ function turmKasten(s) {
 }
 
 /**
+ * Zerleger-Flak (R40, Nutzer: „Autogeschütz, Granate zerlegt sich vor dem Ziel“) — eigener Entwurf: gedrungenes
+ * Autogeschütz mit EINEM schweren Rohr. Formensprache bewusst anders als Gatling (Bündel) und Hauptbatterie (breiter
+ * Panzerkasten, zwei Rohre): schmaler, gefaster Kasten, zwei hohe Zapfen-Wangen vorn, zwischen denen die Wiege kippt,
+ * seitliche Magazintrommel mit Zuführung (Backbord-Seite im Turm-Rahmen), Hülsenauswurf gegenüber, Feuerleit-Kasten
+ * mit Antenne auf dem Dach. Alles im Drehkranz-Rahmen (y ab Sockeloberkante, Ringoberkante 1,2 s).
+ * WARUM Wangen bis 3,0 s: geschuetze.js ZERLEGER_KOPF (im_rumpf-Prüfung) rechnet mit dieser Höhe.
+ * WARUM Kasten-Front bei z 1,5 s und Wiegenblock nur 0,5 s hinter den Zapfen: alles, was mit der Wiege schwenkt, bleibt
+ * innerhalb 0,85 s um den Zapfen (y 2,1 s, z 2,4 s) → tiefster Punkt 1,25 s (über dem Ring 1,2 s), hinterster z 1,55 s
+ * (vor dem Kasten). Messung tests/schiffe.mjs 7) mit Gegenprobe. Rückstoß-Hub darum ≤ 0,4 · s m.
+ */
+function zerlegerKranz(s) {
+  const W = (b, h, t, x, y, z) => kiste(b * s, h * s, t * s, x * s, y * s, z * s);
+  return mergeGeometries([
+    nur(loft([{ z: -2.9 * s, w: 1.35 * s, h: 0.55 * s, y: 1.75 * s }, { z: -2.2 * s, w: 1.75 * s, h: 0.85 * s, y: 2.0 * s },
+      { z: 0.9 * s, w: 1.75 * s, h: 0.85 * s, y: 2.0 * s }, { z: 1.5 * s, w: 1.4 * s, h: 0.5 * s, y: 1.7 * s }], 0.35)), // Kasten
+    W(0.36, 1.9, 2.3, 1.03, 2.05, 2.3), W(0.36, 1.9, 2.3, -1.03, 2.05, 2.3),                   // Zapfen-Wangen
+    rohrX(0.42 * s, 0.25 * s, 1.33 * s, 2.1 * s, 2.4 * s, 10), rohrX(0.42 * s, 0.25 * s, -1.33 * s, 2.1 * s, 2.4 * s, 10), // Lagernaben
+    rohrZ(0.72 * s, 2.4 * s, 2.0 * s, 1.85 * s, -1.0 * s, 12),                                   // Magazintrommel
+    rohrZ(0.78 * s, 0.2 * s, 2.0 * s, 1.85 * s, -2.15 * s, 12), rohrZ(0.78 * s, 0.2 * s, 2.0 * s, 1.85 * s, 0.15 * s, 12), // Trommel-Ringe
+    W(0.55, 0.35, 1.6, 1.55, 2.75, 0.5),                                                         // Zuführung → Wiege
+    W(0.45, 0.7, 0.9, -1.95, 1.7, 0.7), W(0.3, 0.3, 0.6, -2.2, 1.45, 0.7),                       // Hülsenauswurf + Rutsche
+    W(0.9, 0.55, 1.0, -0.75, 3.12, -1.5), W(0.5, 0.35, 0.15, -0.75, 3.15, -0.95),                // Feuerleit-Kasten + Optik
+    rohrY(0.05 * s, 0.9 * s, -1.05 * s, 3.85 * s, -1.85 * s, 6),                                 // Antenne
+    W(1.6, 0.22, 0.6, 0.35, 2.95, -2.35),                                                        // Lüftergitter hinten
+    W(3.2, 0.22, 0.28, 0, 1.25, 1.35),                                                           // Kantenleiste vorn unten
+  ]);
+}
+
+/** Wiege des Zerlegers (Ursprung im Zapfen): Zapfenachse durch die Wangen, Wiegenblock, zwei Rücklaufzylinder, Rohrführung. */
+function zerlegerWiege(s) {
+  return [
+    rohrX(0.26 * s, 2.0 * s, 0, 0, 0, 10),                                                       // Zapfenachse
+    kiste(1.5 * s, 1.15 * s, 1.95 * s, 0, 0, 0.475 * s),                                         // Wiegenblock (z −0,5 … 1,45)
+    rohrZ(0.16 * s, 2.8 * s, 0, 0.66 * s, 1.5 * s, 8), rohrZ(0.16 * s, 2.8 * s, 0, -0.66 * s, 1.5 * s, 8), // Rücklaufzylinder
+    kegelZ(0.6 * s, 0.52 * s, 1.45 * s, 3.0 * s, 0, 0, 10),                                       // Rohrführung
+  ];
+}
+
+/**
+ * Schweres Einzelrohr des Zerlegers von z0 bis z1 (Sim-Mündung, Spitze genau dort), Achse bei x = y = 0: Verschlussstück,
+ * verjüngter Lauf mit Verstärkungsring, Zünder-Setzring (stellt den Zeitzünder), kastige Zweikammer-Mündungsbremse.
+ */
+function zerlegerRohr(s, z0, z1) {
+  const L = z1 - z0, b = 0.14 * L; // b = Länge der Mündungsbremse
+  return mergeGeometries([
+    kegelZ(0.46 * s, 0.44 * s, z0, z0 + 0.3 * L, 0, 0, 10),                 // Verschlussstück
+    kegelZ(0.36 * s, 0.3 * s, z0 + 0.3 * L, z1 - b, 0, 0, 10),               // Lauf, verjüngt
+    rohrZ(0.42 * s, 0.18 * s, 0, 0, z0 + 0.55 * L, 10),                      // Verstärkungsring
+    kegelZ(0.44 * s, 0.44 * s, z1 - b - 0.4 * s, z1 - b - 0.12 * s, 0, 0, 8), // Zünder-Setzring
+    kegelZ(0.3 * s, 0.3 * s, z1 - b, z1, 0, 0, 8),                           // Kern der Mündungsbremse
+    kiste(0.9 * s, 0.62 * s, 0.42 * b, 0, 0, z1 - b + 0.21 * b),             // Kammer hinten
+    kiste(0.9 * s, 0.62 * s, 0.38 * b, 0, 0, z1 - 0.19 * b),                 // Kammer vorn (endet genau an z1)
+  ]);
+}
+
+/**
  * Geschützturm aus einem Sim-Datensatz t (src/sim/schiffe/turm.js). Gliederung:
  *   gruppe (Fußpunkt, unten: rotation.z = π) → Sockel (fest: Schürze, Säule, Lagerring)
  *     → drehkranz (rotation.y = gier, auf Sockelhöhe) → wiege (Ursprung im Zapfen, rotation.x = −nick)
@@ -217,10 +275,13 @@ function turmKasten(s) {
  *      typ 'schwer' → Hauptbatterie: gepanzerter Turmkasten, schwere Rohre mit Mündungsbremse, Rohrschild an der Wiege.
  *      Sim-Maße (TURM, Datensatz) bleiben unverändert; Netze je Turm wie bisher (0 Draw-Calls mehr).
  *      opt.gatling (Standard: t.typ === 'flak') — WARUM abschaltbar: der Flak-Prüfstand simuliert Zwillingsrohre (E2).
+ * R40: typ 'zerleger' → zerlegerKranz/-Wiege/-Rohr, EIN Rohr (t.muendungen hat Länge 1, x = 0, aus muendungenFuer),
+ *      Rohr-Netz mit Ursprung in der Wiege (position.z = Rückstoß), 4 Netze je Turm (Sockel, Kranz, Wiege, Rohr).
+ *      flak/schwer unverändert (Netz-Hash bitgleich, gemessen).
  * @returns { gruppe, drehkranz, wiege, rohre: [Mesh], muendungen: [Object3D], buendel: [Mesh] (leer ohne Gatling) }
  */
 export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
-  const s = t.s, P = TURM, h = t.sockel, schwer = t.typ === 'schwer';
+  const s = t.s, P = TURM, h = t.sockel, schwer = t.typ === 'schwer', zerleger = t.typ === 'zerleger';
   // R14: kleine Türme (PDC, s ≤ 0,7) werfen mit Rohren und Wiege keinen Schatten. WARUM: jedes Netz kostet einen
   // zweiten Draw-Call im Schattendurchgang (+10 PDC = +100 Draw-Calls); 0,2-m-Rohrschatten sieht man kaum.
   const schatten = s > 0.7;
@@ -233,13 +294,15 @@ export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
   g.add(netz(boxUv(mergeGeometries(fest)), mats.dunkel, 'sockel'));
 
   const drehkranz = new THREE.Group(); drehkranz.name = 'drehkranz'; drehkranz.position.y = h; g.add(drehkranz);
-  const kasten = schwer ? turmKasten(s)
+  const kasten = schwer ? turmKasten(s) : zerleger ? zerlegerKranz(s)
     : mergeGeometries([kiste(4 * s, 1.8 * s, 4.6 * s, 0, 2.0 * s, 0.3 * s), kiste(3 * s, 0.6 * s, 2 * s, 0, 3.1 * s, -0.6 * s)]);
   drehkranz.add(netz(boxUv(kasten), mats.rumpf, 'kranz'));
 
   const wiege = new THREE.Group(); wiege.name = 'wiege'; wiege.position.set(0, t.zapfen.y - h, t.zapfen.z); drehkranz.add(wiege);
   const mantel = [], rohre = [], muendungen = [], buendel = [];
-  const z0 = (P.rohrZ - P.rohrL / 2) * s; // Rohr-Anfang in Wiege-Koord. (wie bisher: Mitte rohrZ, Länge rohrL)
+  const z0 = zerleger ? (TURM_ZERLEGER.rohrZ - TURM_ZERLEGER.rohrL / 2) * s // R40: Einzelrohr länger, Mitte weiter vorn
+    : (P.rohrZ - P.rohrL / 2) * s; // Rohr-Anfang in Wiege-Koord. (wie bisher: Mitte rohrZ, Länge rohrL)
+  if (zerleger) mantel.push(...zerlegerWiege(s));
   if (schwer) { // Rohrschild: gepanzerter Block über beiden Rohren, dreht mit der Wiege
     const xs = t.muendungen.map((m) => Math.abs(m.x)), b = 2 * (Math.max(0, ...xs) + 0.75 * s);
     mantel.push(kiste(b, 1.5 * s, 0.9 * s, 0, 0, 0.15 * s), kiste(b * 0.8, 0.3 * s, 0.7 * s, 0, 0.85 * s, 0.05 * s));
@@ -253,6 +316,8 @@ export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
       r = netz(boxUv(gatlingBuendel(s, z0, z1)), mats.metall, 'buendel' + buendel.length);
       r.position.set(m.x, m.y, 0); // WARUM Lage am Netz statt in der Geometrie: rotation.z dreht dann um die Rohrachse
       buendel.push(r);
+    } else if (zerleger) {
+      r = netz(boxUv(zerlegerRohr(s, z0, z1)), mats.metall, 'rohr' + rohre.length);
     } else {
       mantel.push(rohrZ(P.mantelR * s * (schwer ? 1.2 : 1), P.mantelL * s, m.x, 0, P.mantelZ * s, 8));
       r = netz(boxUv(schwer ? schweresRohr(s, m.x, z0, z1) : rohrZ(P.rohrR * s, P.rohrL * s, m.x, 0, P.rohrZ * s, 8)), mats.metall, 'rohr' + rohre.length);
@@ -262,7 +327,7 @@ export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
     const o = new THREE.Object3D(); o.name = 'muendung' + muendungen.length; o.position.set(m.x, m.y, m.z);
     wiege.add(o); muendungen.push(o);
   }
-  const w = netz(boxUv(mergeGeometries(mantel)), schwer ? mats.dunkel : mats.metall, 'wiege'); w.castShadow = schatten; wiege.add(w);
+  const w = netz(boxUv(mergeGeometries(mantel)), schwer || zerleger ? mats.dunkel : mats.metall, 'wiege'); w.castShadow = schatten; wiege.add(w);
 
   g.position.set(t.x, t.y, t.z);
   if (!t.oben) g.rotation.z = Math.PI;

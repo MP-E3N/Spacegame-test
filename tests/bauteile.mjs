@@ -12,7 +12,7 @@
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER oder fehlendem Modul.
 import { neuerKoerper, normalisiere, bauteilListe, volumen, huelle, koerperListe, profilPunkte, wendeK, DICHTE } from '../src/sim/form/form.js';
 import { WERTE } from '../src/sim/werte.js';
-import { TURM } from '../src/sim/schiffe/turm.js';
+import { TURM, TURM_ZERLEGER } from '../src/sim/schiffe/turm.js';
 import { erstelleSchiffSim } from '../src/sim/schiff.js';
 
 // ---------- Module der Runde (fehlend → klare Meldung) ----------
@@ -116,11 +116,14 @@ const weltGier = (t) => [Math.sin(t.gier[0]) * (t.oben ? 1 : -1), Math.cos(t.gie
       const t0 = sicher(() => turmAusBauteil(liste[0], 0, form), (e) => ({ fehler: e.message }));
       if (!t0 || t0.fehler) { fehler.push(`${typ}: ${t0?.fehler ?? 'null'}`); continue; }
       const s = t0.s, mz = (TURM.rohrZ + TURM.rohrL / 2) * s;
+      // R40: Zerleger = EIN Rohr auf der Mittelachse (TURM_ZERLEGER), sonst Zwilling ±rohrX — hier eigenständig nachgerechnet
+      const muSoll = g.turm.typ === 'zerleger' ? [{ x: 0, y: 0, z: (TURM_ZERLEGER.rohrZ + TURM_ZERLEGER.rohrL / 2) * s }]
+        : [{ x: TURM.rohrX * s, y: 0, z: mz }, { x: -TURM.rohrX * s, y: 0, z: mz }];
       const felder = Object.keys(t0).sort().join() === [...FELDER].sort().join();
       const soll = t0.id === 0 && t0.x === p[0] && t0.z === p[2] && t0.oben === (n[1] > 0) && t0.typ === g.turm.typ && s === g.turm.s
         && Math.abs(t0.y - p[1]) < 1e-9 && Math.abs(t0.schuerze - 0.1) < 1e-9 // flache Deckfläche: Fuß genau auf der Fläche (E2)
         && Math.abs(t0.zapfen.y - (t0.sockel + TURM.zapfenY * s)) < 1e-9 && Math.abs(t0.zapfen.z - TURM.zapfenZ * s) < 1e-9
-        && JSON.stringify(t0.muendungen) === JSON.stringify([{ x: TURM.rohrX * s, y: 0, z: mz }, { x: -TURM.rohrX * s, y: 0, z: mz }])
+        && JSON.stringify(t0.muendungen) === JSON.stringify(muSoll)
         && Math.abs(t0.gier[1] - g.gier[1]) < 1e-9 && JSON.stringify(t0.nick) === JSON.stringify(g.nick);
       if (!felder || !soll) fehler.push(`${typ} ${n[1] > 0 ? 'oben' : 'unten'}: ${JSON.stringify(t0)}`);
       // Spiegelkopien: Gier-Mitte zeigt in der Welt genau gespiegelt (E2: x: g → −g, y: −g + oben↔unten, z: π − g)
