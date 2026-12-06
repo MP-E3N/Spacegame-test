@@ -1,10 +1,10 @@
 // ZWECK: Geschütze als Bauteile der Form-Werkstatt (Runde 19): Katalog, Turm-Datensatz aus einem gesetzten Bauteil
 //        (eigene Höhenprobe gegen die Form-Lofts) und Montage-Prüfung. Rein rechnend: ohne three, ohne DOM, ohne Zufall.
-// LIEFERT: GESCHUETZE = { pdc, flak, schwer } · turmAusBauteil(eintrag, id, form) → Turm-Datensatz | null
+// LIEFERT: GESCHUETZE = { pdc, flak, schwer, zerleger } · turmAusBauteil(eintrag, id, form) → Turm-Datensatz | null
 //          · pruefeGeschuetze(form) → [{ code, stufe, text, bauteil }]
 //          · formHoehenfeld(form, versatz) → Höhenfeld für die Rumpf-Sperre (R21, Kopf der Funktion) | null
 // REGEL (Protokoll R19, Entscheidungen 2 + 3):
-//   - Katalogeintrag { art: 'geschuetz', name, masse (t), turm: { typ: 'flak' | 'schwer', s, sockel }, gier: [mitte,
+//   - Katalogeintrag { art: 'geschuetz', name, masse (t), turm: { typ: 'flak' | 'schwer' | 'zerleger', s, sockel }, gier: [mitte,
 //     halbweite] RELATIV im Turm-Rahmen, aussen?, nick: [min, max], flaeche: ['oben', 'unten'] }. aussen: true → die
 //     Gier-Mitte zeigt von x = 0 weg (wie die Bollwerk-PDC: mitte · Vorzeichen(x) · (oben ? 1 : −1)).
 //   - eintrag = ein Element aus bauteilListe(form) (form.js): { b, p, n, spiegel, kopie }, p/n schon gespiegelt.
@@ -18,7 +18,7 @@
 //   - Codes: seitenmontage, im_rumpf, zu_dicht, auf_spiegelebene (fehler); schraeg, ueber_kante, rohre_kreuzen,
 //     kein_schussfeld (warnung). Je Bauteil und Code höchstens eine Meldung (Spiegelkopien zählen zum Original).
 import { koerperListe, huelle, profilPunkte, bauteilListe, ACHSEN } from './form.js';
-import { TURM } from '../schiffe/turm.js';
+import { TURM, TURM_ZERLEGER, muendungenFuer } from '../schiffe/turm.js';
 
 const PI = Math.PI, VOLL = [0, PI];
 export const GESCHUETZE = {
@@ -30,6 +30,11 @@ export const GESCHUETZE = {
     gier: VOLL, nick: [-0.05, 1.45], flaeche: ['oben', 'unten'] },
   schwer: { art: 'geschuetz', name: 'Hauptbatterie', masse: 90, turm: { typ: 'schwer', s: 1.3, sockel: 0 },
     gier: VOLL, nick: [-0.1, 0.8], flaeche: ['oben', 'unten'] },
+  // R40: Zerleger-Flak (Autogeschütz, EIN schweres Rohr, Granate zerlegt sich vor dem Ziel). WARUM s 1,2 + Gier VOLL:
+  // Maß der Hochburg-Plätze (Mittelrumpf-Schulter); den Rumpf sperrt die Rumpf-Sperre ohnehin je Gier-Sektor.
+  // WARUM letzter Eintrag: alte Schlüssel behalten ihre Reihenfolge (Werkstatt-Liste; der Generator liest feste Schlüssel).
+  zerleger: { art: 'geschuetz', name: 'Zerleger-Flak', masse: 50, turm: { typ: 'zerleger', s: 1.2, sockel: 0 },
+    gier: VOLL, nick: [-0.1, 1.45], flaeche: ['oben', 'unten'] },
 };
 
 // ---------------- Maße eines Turms (aus TURM, wie turmDaten) ----------------
@@ -39,8 +44,12 @@ const SCHRAEG = 0.5;                       // Höhenunterschied > 0,5 · Fußrad
 const FELD_WEITE = 40, FELD_RICHTUNGEN = 16, FELD_NICK = [0, 0.35], FELD_MIN = 0.25; // Schussfeld-Probe
 const W = 3000;                            // halbe Länge der Höhenprobe (Form reicht bis ±1000 m, Körper bis ±400 m dazu)
 const EPS = 1e-9;
-const reichweite = (s) => Math.hypot(TURM.zapfenZ + TURM.rohrZ + TURM.rohrL / 2, TURM.rohrX) * s; // Kranzachse → Mündung
-const kopfHoehe = (s, sockel) => sockel + (TURM.zapfenY + TURM.mantelR) * s;                      // so hoch ragt das Gehäuse
+// Kranzachse → Mündung. R40: Zerleger = EIN längeres Rohr auf der Mittelachse (TURM_ZERLEGER); flak/schwer bitgleich.
+const reichweite = (s, typ) => (typ === 'zerleger' ? (TURM.zapfenZ + TURM_ZERLEGER.rohrZ + TURM_ZERLEGER.rohrL / 2) * s
+  : Math.hypot(TURM.zapfenZ + TURM.rohrZ + TURM.rohrL / 2, TURM.rohrX) * s);
+// So hoch ragt das Gehäuse. R40: die Zapfen-Wangen des Zerlegers reichen bis 3,0 · s über den Drehkranz (turm()).
+const ZERLEGER_KOPF = 3.0;
+const kopfHoehe = (s, sockel, typ) => sockel + (typ === 'zerleger' ? ZERLEGER_KOPF : TURM.zapfenY + TURM.mantelR) * s;
 const r4 = (v) => Math.round(v * 1e4) / 1e4 + 0;                                                    // 0,1 mm, kein −0
 
 // ---------------- Szene: Körper einer Form, vorbereitet für Geradenschnitte ----------------
@@ -204,8 +213,8 @@ function festStrecken(sz, o, d, box, senk = false) {
  * Lage eines Geschützes an (x, z) auf der Ober- (oben) bzw. Unterseite. vRef = Höhe „vom Rumpf weg“ des gesetzten
  * Fußpunkts. → { v (Fuß, vom Rumpf weg), schuerze, anteil (tragende Proben), imRumpf }
  */
-function hoehenprobe(sz, x, z, vRef, oben, s, sockel) {
-  const r = TURM.fussR * s, tol = 2 * r, kopf = kopfHoehe(s, sockel), sg = oben ? 1 : -1;
+function hoehenprobe(sz, x, z, vRef, oben, s, sockel, typ) {
+  const r = TURM.fussR * s, tol = 2 * r, kopf = kopfHoehe(s, sockel, typ), sg = oben ? 1 : -1;
   // WARUM vorsortieren: nur Körper, deren Hülle die Standfläche berührt, kommen für die 97 Proben in Frage
   const nah = sz.filter((kp) => !(kp.h.max[0] < x - r || kp.h.min[0] > x + r || kp.h.max[2] < z - r || kp.h.min[2] > z + r));
   const linie = (px, pz) => festStrecken(nah, [px, -W, pz], [0, 1, 0], [[px, -Infinity, pz], [px, Infinity, pz]], true)
@@ -249,12 +258,12 @@ function geschuetzLage(eintrag, id, form, sz) {
   const kat = GESCHUETZE[eintrag.b.typ];
   if (!kat || Math.abs(eintrag.n[1]) !== 1) return null;
   const oben = eintrag.n[1] > 0, { s, sockel, typ } = kat.turm, [x, py, z] = eintrag.p;
-  const f = hoehenprobe(sz, x, z, oben ? py : -py, oben, s, sockel);
-  const mz = (TURM.rohrZ + TURM.rohrL / 2) * s;
+  const f = hoehenprobe(sz, x, z, oben ? py : -py, oben, s, sockel, typ);
   const turm = {
     id, x, y: f.y, z, oben, typ, s, sockel, schuerze: f.schuerze,
     zapfen: { y: sockel + TURM.zapfenY * s, z: TURM.zapfenZ * s },
-    muendungen: [{ x: TURM.rohrX * s, y: 0, z: mz }, { x: -TURM.rohrX * s, y: 0, z: mz }],
+    muendungen: muendungenFuer(typ, s), // R40: wie turmDaten — Zerleger 1 Mündung, flak/schwer bitgleich
+
     gier: [gierMitte(kat, eintrag), kat.gier[1]], nick: [...kat.nick],
   };
   return { turm, f, kat, eintrag };
@@ -399,7 +408,7 @@ export function pruefeGeschuetze(form) {
     const selbst = A.eintrag.b === B.eintrag.b;
     const fuss = TURM.fussR * (a.s + b.s);
     // WARUM Höhenbedingung: ein Turm auf hohem Sockel bzw. auf einer Stufe darüber stößt nicht mit dem Kranz an
-    const ueberlappt = va < vb + kopfHoehe(b.s, b.sockel) && vb < va + kopfHoehe(a.s, a.sockel);
+    const ueberlappt = va < vb + kopfHoehe(b.s, b.sockel, b.typ) && vb < va + kopfHoehe(a.s, a.sockel, a.typ);
     if (d < fuss && ueberlappt) {
       if (selbst) {
         const sa = A.eintrag.spiegel ?? [1, 1, 1], sb = B.eintrag.spiegel ?? [1, 1, 1];
@@ -411,7 +420,7 @@ export function pruefeGeschuetze(form) {
       }
       continue;
     }
-    const reich = reichweite(a.s) + reichweite(b.s);
+    const reich = reichweite(a.s, a.typ) + reichweite(b.s, b.typ);
     // Rohre liegen in Zapfenhöhe; enger als Rohrmantel beider Türme + 1 m Luft → sie können sich beim Schwenken treffen
     const za = va + a.zapfen.y, zb = vb + b.zapfen.y;
     if (d < reich && Math.abs(za - zb) < TURM.mantelR * (a.s + b.s) + 1) {

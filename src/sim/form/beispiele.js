@@ -207,6 +207,10 @@ const HOCHBURG = {
     T('triebwerk_l', [11.5, 0, -292], HECK, ['x']), T('triebwerk_l', [29, 0, -292], HECK, ['x']),
     T('triebwerk_l', [50, 8, -300], HECK, XY),                                                 // Gondeln 2 × 2
     T('steuer', [24, 8.2, 276], OBEN, XY), T('steuer', [30, 20.4, -272], OBEN, XY),
+    // R40: Zerleger-Flak, 2 oben + 2 unten auf der Mittelrumpf-Schulter neben dem Rückengrat, vor dem Triebwerksblock.
+    // WARUM am ENDE: Bauteil-ids und Turm-Reihenfolge der alten Geschütze bleiben (Turmnummer = Index). WARUM XY:
+    // Schwerpunkt bleibt auf der Rumpfachse (flugtauglich per Bau).
+    T('zerleger', [14, 16.82, -110], OBEN, XY),
   ],
 };
 

@@ -51,7 +51,9 @@ function abdruck(roh) {
 /** Zufallsformen (fester Startwert): Vorlagen, Drehungen, Spiegel, Fase/Rundung, eigene Umrisse, Minus, Bauteile. */
 function zufallsFormen(n) {
   const r = zufall(2111), w = (a) => a[Math.floor(r() * a.length)], z = (a, b) => a + (b - a) * r();
-  const vorlagen = Object.keys(VORLAGEN), typen = Object.keys(BAUTEILE), aus = [];
+  // R40: Bauteil-Typen eingefroren (Stand 19a5ed2) — WARUM: ein neuer Katalog-Eintrag (zerleger) verschöbe sonst die
+  // Zufallswahl, und der Satz wäre nicht mehr derselbe (Anker „zufall“ prüft alte Formen, nicht neue Bauteile)
+  const vorlagen = Object.keys(VORLAGEN), typen = ['pdc', 'flak', 'schwer', 'triebwerk_s', 'triebwerk_m', 'triebwerk_l', 'steuer'], aus = [];
   for (let i = 0; i < n; i++) {
     const koerper = Array.from({ length: 1 + Math.floor(r() * 4) }, (_, id) => {
       const ns = 2 + Math.floor(r() * 4), np = 5 + Math.floor(r() * 4), p = r() < 0.25 ? Array.from({ length: np }, (_, j) => { const t = (j / np) * 2 * Math.PI; return [0.5 * Math.cos(t), 0.5 * Math.sin(t) * z(0.6, 1)]; }) : undefined;

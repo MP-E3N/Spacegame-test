@@ -6,13 +6,15 @@
 //   4) Kugel-Deckung des Rumpfs (Rumpfpunkte höchstens 1,5 m außerhalb einer Kugel) — WARN unter 85 %; Überstand als Info.
 //   5) Rumpftreffer (R14): Strahlen innerhalb Grenzen + rumpfSperre() treffen die echten Lofts nicht.
 //   6) Abdeckung (R14, Bollwerk): 2000 Richtungen — jede von ≥ 1 Flak-Turm erreichbar; Ziel ≥ 80 % von ≥ 2.
+//      R40: Abdeckung der Zerleger als Info.
+//   7) Zerleger-Modell (R40): Form (1 Rohr/Mündung), Rohrspitze = Sim-Mündung, Schwenkfreiheit der Wiege + Gegenprobe.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import * as THREE from 'three';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { SCHIFFSDATEN, alleTeile, TURM, masse, rumpfSperre, sperrSektor } from '../src/sim/schiffe/index.js';
 import { erstelleFeld } from '../src/sim/feld.js';
-import { loft } from '../src/grafik/schiff/bauteile.js';
+import { loft, turm } from '../src/grafik/schiff/bauteile.js';
 import { zufall } from '../src/grafik/zufall.js';
 
 const zeilen = [];
@@ -197,6 +199,64 @@ for (const [key, schiff] of Object.entries(SCHIFFSDATEN)) {
   }
   zeile(`${key}: Abdeckung ≥ 1 Flak-Turm (${flak.length} St., ${N} Richtungen)`, '100 %', (100 * eins / N).toFixed(1) + ' %', eins === N);
   zeile(`${key}: Abdeckung ≥ 2 Flak-Türme`, '≥ 80 %', (100 * zwei / N).toFixed(1) + ' %', zwei / N >= 0.8, false);
+  // R40: Zerleger-Abdeckung (Info) — gleiche Rechnung, nur die Zerleger-Türme
+  const zer = schiff.tuerme.filter((t) => t.typ === 'zerleger'), zs = zer.map((t) => rumpfSperre(t, schiff.teile));
+  let zEins = 0;
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (2 * i + 1) / N, rr = Math.sqrt(1 - y * y), w = i * 2.39996323;
+    if (zer.some((t, j) => { v.set(Math.cos(w) * rr, y, Math.sin(w) * rr); inSchiff(t, v, false);
+      return erreicht(t, zs[j], Math.atan2(v.x, v.z), Math.asin(Math.max(-1, Math.min(1, v.y)))); })) zEins++;
+  }
+  zeile(`${key}: R40 Abdeckung ≥ 1 Zerleger (${zer.length} St.)`, 'Info', (100 * zEins / N).toFixed(1) + ' %', true);
+}
+
+// ---------- 7) Zerleger-Modell (R40) ----------
+// turm() für typ 'zerleger': 1 Rohr + 1 Mündung, kein Bündel, ≤ 4 Netze; Rohrspitze genau auf der Sim-Mündung; Rohr-Netz
+// mit Ursprung in der Wiege (Rückstoß = position.z). Schwenkfreiheit: Wiege + Rohr bei Nick min/max und dazwischen
+// (Punkte der Netze) dringen nicht in den Kasten des Drehkranzes ein und nicht unter die Ringoberkante innerhalb des
+// Ringradius. Gegenprobe: Kasten 1 m nach vorn verlängert muss anschlagen.
+{
+  const mats = new Proxy({}, { get: (z, k) => (z[k] ??= new THREE.MeshStandardMaterial()) });
+  const zt = SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ === 'zerleger');
+  const RUECK_ZERLEGER = 0.4; // m je s — größter Rückstoß-Hub, bei dem das Rohr frei bleibt (Wunsch an flakgrafik.js)
+  let form = 0, spitze = 0, netze = 0;
+  /** Kollisionen der schwenkenden Teile mit dem festen Kranz (Kasten bis z kz · s, Ring bis 1,2 s). */
+  const kollision = (t, m, kz) => {
+    const s = t.s, p = new THREE.Vector3(); let n = 0;
+    // WARUM auch zurückgestoßen: das Rohr fährt beim Schuss bis RUECK · s nach hinten (Vorgabe an die Waffen-Grafik)
+    for (const rueck of [0, -RUECK_ZERLEGER * s]) for (let k = 0; k <= 8; k++) {
+      m.rohre[0].position.z = rueck;
+      m.wiege.rotation.x = -(t.nick[0] + (t.nick[1] - t.nick[0]) * k / 8); m.wiege.updateMatrix();
+      for (const o of m.wiege.children) {
+        if (!o.isMesh) continue;
+        o.updateMatrix(); const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          p.fromBufferAttribute(pos, i).applyMatrix4(o.matrix).applyMatrix4(m.wiege.matrix); // → Drehkranz-Rahmen
+          if (Math.abs(p.x) > 1.2 * s) continue; // Zapfenachse/Naben liegen in den Wangen (gewollt)
+          const imKasten = Math.abs(p.x) < 1.75 * s - 1e-6 && p.y > 1.15 * s + 1e-6 && p.y < 2.85 * s - 1e-6 && p.z > -2.9 * s && p.z < kz * s - 1e-6;
+          const imRing = p.y < 1.2 * s - 1e-6 && Math.hypot(p.x, p.z) < 2.4 * s;
+          if (imKasten || imRing) n++;
+        }
+      }
+    }
+    m.wiege.rotation.x = 0; m.rohre[0].position.z = 0;
+    return n;
+  };
+  let treffer = 0, gegen = 0;
+  for (const t of zt) {
+    const g = new THREE.Group(), m = turm(g, mats, t);
+    if (m.rohre.length !== 1 || m.muendungen.length !== 1 || m.buendel.length !== 0 || t.muendungen.length !== 1) form++;
+    g.traverse((o) => { if (o.isMesh) netze++; });
+    const r = m.rohre[0]; r.geometry.computeBoundingBox();
+    if (r.parent !== m.wiege || r.position.lengthSq() !== 0) form++;
+    const mu = t.muendungen[0];
+    spitze = Math.max(spitze, Math.abs(r.geometry.boundingBox.max.z - mu.z), m.muendungen[0].position.distanceTo(new THREE.Vector3(mu.x, mu.y, mu.z)));
+    treffer += kollision(t, m, 1.5);
+    gegen += kollision(t, m, 2.5);
+  }
+  zeile(`R40 Zerleger-Modell (${zt.length} Bollwerk): 1 Rohr, 1 Mündung, kein Bündel, Rohr in der Wiege`, '0 falsch', form, form === 0 && zt.length > 0);
+  zeile('R40 Zerleger: Netze je Turm | Rohrspitze ↔ Sim-Mündung', '≤ 4 | < 1e-4 m', `${(netze / zt.length).toFixed(1)} | ${spitze.toExponential(1)}`, netze <= 4 * zt.length && spitze < 1e-4);
+  zeile('R40 Zerleger: Wiege/Rohr schwenken frei (Nick min…max, 9 Stufen, Rückstoß 0 / 0,4 s) | Gegenprobe Kasten +1 m', '0 | schlägt an', `${treffer} | ${gegen ? 'schlägt an' : 'STUMM'}`, treffer === 0 && gegen > 0);
 }
 
 console.table(zeilen);

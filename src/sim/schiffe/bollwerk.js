@@ -1,7 +1,8 @@
 // ZWECK: Daten des Schlachtträgers „BT-12 Bollwerk“: Rumpf-Querschnitte, Türme, Kollisionskugeln (ohne three).
 // LIEFERT: TEILE (Querschnitte je Rumpfteil), POD_X/POD_Y, BOLLWERK = { name, kennung, laenge, teile, kugeln, tuerme }
 // REGEL: Querschnitte NUR hier — grafik/schiff/bollwerk.js baut daraus die Lofts (außer TEILE.details = Grafik-Anbauten
-//        als Quader, nur für Fußpunkt/Rumpf-Sperre/Kugel-Deckung). Maße in m, Schiff lokal. 17 Türme (R14: +10 PDC).
+//        als Quader, nur für Fußpunkt/Rumpf-Sperre/Kugel-Deckung). Maße in m, Schiff lokal. 21 Türme (R14: +10 PDC,
+//        R40: +4 Zerleger, ids 17–20).
 import { turmDaten } from './turm.js';
 import { alleTeile } from './rumpf.js';
 
@@ -78,6 +79,14 @@ const ROH = [
     [1, -1].map((s) => ({ x: s * x, z, oben, ...PDC(oben ? s : -s) }))),
   // Reihenfolge: Kopf unten (neben dem Sporn) · Heck oben (außen neben dem Heckpanzer) · Heck unten (außen neben den
   // Kühlrippen) · Hangar oben (Außenkante) · Hangar unten (vor dem Landedeck, hinter den Startschächten)
+  // R40: vier Zerleger-Flak (Autogeschütz, ein schweres Rohr), ids 17–20 — WARUM am ENDE: Flak, KI, Zentrale, Brücke und
+  // Feuerleit-Schirm nehmen den Index als Turmnummer; 0–16 bleiben, wie sie sind. Plätze (ungerade = Backbord +X):
+  // 17/18 oben auf den Hangardecks (flache Deckfläche x 11,8 … 24,2; innen decken Hangar-Rohre und Hals nur flache
+  // Winkel), 19/20 unten am Kopf neben dem Sporn (flacher Kiel bis x ±12; vor den PDC z 80, hinter den Bug-Stufenplatten).
+  // Nicht unter die Hangars: dort liegt das Landedeck (z −48 … 12). Gier VOLL: die Rumpf-Sperre nimmt je Sektor, was der
+  // Rumpf verdeckt; so schießen die Zerleger über den Rumpf hinweg auch auf die andere Seite (Messung: schussfeld).
+  ...[[19, -4, true], [9, 100, false]].flatMap(([x, z, oben]) =>
+    [1, -1].map((s) => ({ x: s * x, z, oben, typ: 'zerleger', s: 1.1, gier: VOLL, nick: [-0.15, 1.45] }))),
 ];
 
 export const BOLLWERK = {
