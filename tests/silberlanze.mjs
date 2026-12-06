@@ -75,13 +75,17 @@ zeile('Modell: Draw-Calls inkl. Schatten | Dreiecke | Türme', 'Info', `${modell
 // ---------- Gatling / Hauptbatterie (turm()) ----------
 const gr = new THREE.Group(), tm = BOLLWERK.tuerme.map((t) => turm(gr, mats, t));
 // R40: ids 17–20 sind Zerleger (eigene Zeile) — WARUM getrennt: die alte Grenze gilt den 17 Türmen von R23
-let dc = 0, netze = 0, tri = 0, dcZ = 0, netzeZ = 0;
+// R41: ids 21–24 sind Schrotkästen (eigener Topf, gleiche Grenze je Turm wie der Zerleger)
+let dc = 0, netze = 0, tri = 0, dcZ = 0, netzeZ = 0, dcS = 0, netzeS = 0, triS = 0;
 tm.forEach((m, i) => m.gruppe.traverse((o) => { if (!o.isMesh) return;
   if (BOLLWERK.tuerme[i].typ === 'zerleger') { netzeZ++; dcZ += o.castShadow ? 2 : 1; return; }
+  if (BOLLWERK.tuerme[i].typ === 'schrot') { netzeS++; dcS += o.castShadow ? 2 : 1; triS += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; return; }
   netze++; dc += o.castShadow ? 2 : 1; tri += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; }));
 zeile('Bollwerk 17 Türme: Draw-Calls inkl. Schatten (vor R23: 134, 85 Netze, 4776 Dreiecke)', '≤ 134 + 17', `${dc} (${netze} Netze, ${Math.round(tri)} Dreiecke)`, dc <= 134 + 17);
 const nZ = BOLLWERK.tuerme.filter((t) => t.typ === 'zerleger').length;
 zeile(`R40 Bollwerk ${nZ} Zerleger: Netze | Draw-Calls inkl. Schatten (je Turm ≤ 4 Netze)`, `≤ ${4 * nZ} | ≤ ${8 * nZ}`, `${netzeZ} | ${dcZ}`, netzeZ <= 4 * nZ && dcZ <= 8 * nZ);
+const nS = BOLLWERK.tuerme.filter((t) => t.typ === 'schrot').length;
+zeile(`R41 Bollwerk ${nS} Schrotkästen: Netze | Draw-Calls inkl. Schatten | Dreiecke (je Turm ≤ 4 Netze)`, `≤ ${4 * nS} | ≤ ${8 * nS} | Info`, `${netzeS} | ${dcS} | ${Math.round(triS)}`, nS === 4 && netzeS <= 4 * nS && dcS <= 8 * nS);
 let achse = 0, spitze = 0, falsch = 0;
 BOLLWERK.tuerme.forEach((t, i) => {
   const m = tm[i], gat = t.typ === 'flak';

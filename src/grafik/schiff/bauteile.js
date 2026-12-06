@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rumpfTexturen, beschriftung, KACHEL } from './texturen.js';
 import { masse } from '../../sim/schiffe/rumpf.js';
-import { TURM, TURM_ZERLEGER } from '../../sim/schiffe/turm.js';
+import { TURM, TURM_ZERLEGER, TURM_SCHROT } from '../../sim/schiffe/turm.js';
 export { masse }; // WARUM Weitergabe: eine Rechnung für Grafik und Sim (Querschnitte liegen in src/sim/schiffe)
 
 // ---------------- Geometrie ----------------
@@ -121,7 +121,9 @@ export function turmSperren(tuerme) {
   const o = [], u = [];
   // R40: Zerleger mit Schwenkkreis des Kranzes (Magazintrommel/Kasten-Ecke bis 3,5 · s um die Achse) — WARUM: die
   // Trommel sitzt nur ~1,2 · s über dem Rumpf und schlüge sonst beim Drehen in eine Kiste. Andere Typen unverändert.
-  for (const t of tuerme) (t.oben ? o : u).push([t.x, t.z, (t.typ === 'zerleger' ? 3.6 : TURM.fussR) * t.s + 0.3]);
+  // R41: Schrotkasten mit Magazinkästen (bis 2,05 · s quer) und Kastenheck (−2,5 · s) → Schwenkkreis 2,8 · s, gerundet 2,9.
+  const radius = (t) => (t.typ === 'zerleger' ? 3.6 : t.typ === 'schrot' ? 2.9 : TURM.fussR);
+  for (const t of tuerme) (t.oben ? o : u).push([t.x, t.z, radius(t) * t.s + 0.3]);
   return { oben: o, unten: u };
 }
 
@@ -266,6 +268,65 @@ function zerlegerRohr(s, z0, z1) {
 }
 
 /**
+ * Schrotkasten (R41, Nutzer: „Schrotflinte … viele kleine Geschosse sprühen heraus“) — eigener Entwurf: flacher,
+ * breiter Drehkranz-Kasten, zwei schmale Zapfen-Wangen außen, an beiden Flanken je ein Magazinkasten mit Gurtschacht
+ * zur Wange, Feuerleit-Sensor mit Antenne hinten auf dem Dach. Formensprache bewusst anders als Gatling (rundes
+ * Bündel), Hauptbatterie (Panzerkasten, zwei lange Rohre) und Zerleger (ein langes Rohr, Trommel): kurz, kantig, breit.
+ * Alles im Drehkranz-Rahmen (y ab Sockeloberkante, Ringoberkante 1,2 s).
+ * WARUM Wangen bei |x| 1,075 … 1,325 s: der Schild an der Wiege ist 0,9 s breit (halbe Breite) und schwenkt dazwischen.
+ * WARUM Wangen bis 3,0 s: geschuetze.js SCHROT_KOPF (im_rumpf-Prüfung) rechnet mit dieser Höhe.
+ * WARUM Kasten-Front bei z 1,5 s: alles, was mit der Wiege schwenkt, bleibt hinter dem Zapfen innerhalb 0,75 s
+ * (Block) bzw. kommt beim Hochschwenken nicht näher als z 1,75 s — Messung tests/schiffe.mjs 8) mit Gegenprobe.
+ */
+function schrotKranz(s) {
+  const W = (b, h, t, x, y, z) => kiste(b * s, h * s, t * s, x * s, y * s, z * s);
+  const teile = [
+    nur(loft([{ z: -2.5 * s, w: 1.15 * s, h: 0.45 * s, y: 1.65 * s }, { z: -1.9 * s, w: 1.45 * s, h: 0.65 * s, y: 1.85 * s },
+      { z: 0.9 * s, w: 1.45 * s, h: 0.65 * s, y: 1.85 * s }, { z: 1.5 * s, w: 1.15 * s, h: 0.4 * s, y: 1.6 * s }], 0.35)), // Kasten
+    W(0.8, 0.4, 0.8, 0, 2.7, -1.5), W(0.4, 0.22, 0.1, 0, 2.72, -1.05),                            // Feuerleit-Sensor + Optik
+    rohrY(0.04 * s, 1.0 * s, 0.5 * s, 3.0 * s, -1.9 * s, 6),                                     // Antenne
+    W(1.4, 0.16, 0.5, 0, 2.5, -2.05),                                                            // Lüftergitter hinten
+    W(2.6, 0.2, 0.25, 0, 1.3, 1.4),                                                              // Kantenleiste vorn unten
+  ];
+  for (const v of [1, -1]) teile.push(
+    W(0.25, 1.8, 1.6, v * 1.2, 2.1, 2.35),                                                       // Zapfen-Wange
+    rohrX(0.36 * s, 0.2 * s, v * 1.42 * s, 2.1 * s, 2.4 * s, 10),                                // Lagernabe
+    W(0.6, 0.85, 2.4, v * 1.75, 1.7, -0.6), W(0.68, 0.1, 2.5, v * 1.75, 2.17, -0.6),            // Magazinkasten + Deckel
+    W(0.64, 0.75, 0.1, v * 1.75, 1.7, -1.2), W(0.64, 0.75, 0.1, v * 1.75, 1.7, 0),              // Versteifungsrippen
+    W(0.3, 0.28, 1.0, v * 1.45, 2.35, 1.05),                                                     // Gurtschacht → Wange
+  );
+  return mergeGeometries(teile);
+}
+
+/** Wiege des Schrotkastens (Ursprung im Zapfen): Zapfenachse, Verschlussblock, Panzerschild mit Zielkasten. */
+function schrotWiege(s) {
+  return [
+    rohrX(0.22 * s, 2.4 * s, 0, 0, 0, 10),                                                       // Zapfenachse (in die Wangen)
+    kiste(1.2 * s, 1.2 * s, 1.15 * s, 0, 0, 0.125 * s),                                          // Verschlussblock (z −0,45 … 0,7)
+    kiste(1.8 * s, 1.4 * s, 0.25 * s, 0, 0, 0.825 * s),                                          // Panzerschild (z 0,7 … 0,95)
+    kiste(0.3 * s, 0.3 * s, 0.4 * s, 0.6 * s, 0.55 * s, 1.15 * s),                               // Zielkasten auf dem Schild
+  ];
+}
+
+/**
+ * Rohrbündel des Schrotkastens von z0 bis z1 (Sim-Mündung = Bündelmitte, Spitzen genau dort): 3 × 3 kurze Rohre
+ * (TURM_SCHROT.raster/teilung/rohrR), eine Rohrschelle, an der Stirn ein Mündungsgitter (Rahmen + Zwischenstege, endet
+ * genau an z1). EIN Netz mit Ursprung in der Wiege → position.z = Rückstoß des ganzen Bündels.
+ */
+function schrotBuendel(s, z0, z1) {
+  const S = TURM_SCHROT, L = z1 - z0, d = 0.3 * s, zc = z1 - d / 2, a = S.teilung * s, k = (S.raster - 1) / 2;
+  const teile = [];
+  for (let i = 0; i < S.raster; i++) for (let j = 0; j < S.raster; j++)
+    teile.push(rohrZ(S.rohrR * s, L, (i - k) * a, (j - k) * a, (z0 + z1) / 2, 8));
+  teile.push(kiste(1.15 * s, 1.15 * s, 0.22 * s, 0, 0, z0 + 0.5 * L));                            // Rohrschelle
+  for (const v of [1, -1]) teile.push(
+    kiste(1.2 * s, 0.08 * s, d, 0, v * 0.56 * s, zc), kiste(0.08 * s, 1.2 * s, d, v * 0.56 * s, 0, zc), // Gitterrahmen
+    kiste(1.04 * s, 0.05 * s, d, 0, v * a / 2, zc), kiste(0.05 * s, 1.04 * s, d, v * a / 2, 0, zc),     // Zwischenstege
+  );
+  return mergeGeometries(teile);
+}
+
+/**
  * Geschützturm aus einem Sim-Datensatz t (src/sim/schiffe/turm.js). Gliederung:
  *   gruppe (Fußpunkt, unten: rotation.z = π) → Sockel (fest: Schürze, Säule, Lagerring)
  *     → drehkranz (rotation.y = gier, auf Sockelhöhe) → wiege (Ursprung im Zapfen, rotation.x = −nick)
@@ -278,10 +339,12 @@ function zerlegerRohr(s, z0, z1) {
  * R40: typ 'zerleger' → zerlegerKranz/-Wiege/-Rohr, EIN Rohr (t.muendungen hat Länge 1, x = 0, aus muendungenFuer),
  *      Rohr-Netz mit Ursprung in der Wiege (position.z = Rückstoß), 4 Netze je Turm (Sockel, Kranz, Wiege, Rohr).
  *      flak/schwer unverändert (Netz-Hash bitgleich, gemessen).
+ * R41: typ 'schrot' → schrotKranz/-Wiege/-Buendel, EIN Bündel-Netz (rohre[0], Name 'rohr0', NICHT in buendel — es dreht
+ *      nicht), Ursprung in der Wiege (position.z = Rückstoß), 4 Netze je Turm. Andere Typen unverändert.
  * @returns { gruppe, drehkranz, wiege, rohre: [Mesh], muendungen: [Object3D], buendel: [Mesh] (leer ohne Gatling) }
  */
 export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
-  const s = t.s, P = TURM, h = t.sockel, schwer = t.typ === 'schwer', zerleger = t.typ === 'zerleger';
+  const s = t.s, P = TURM, h = t.sockel, schwer = t.typ === 'schwer', zerleger = t.typ === 'zerleger', schrot = t.typ === 'schrot';
   // R14: kleine Türme (PDC, s ≤ 0,7) werfen mit Rohren und Wiege keinen Schatten. WARUM: jedes Netz kostet einen
   // zweiten Draw-Call im Schattendurchgang (+10 PDC = +100 Draw-Calls); 0,2-m-Rohrschatten sieht man kaum.
   const schatten = s > 0.7;
@@ -294,15 +357,17 @@ export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
   g.add(netz(boxUv(mergeGeometries(fest)), mats.dunkel, 'sockel'));
 
   const drehkranz = new THREE.Group(); drehkranz.name = 'drehkranz'; drehkranz.position.y = h; g.add(drehkranz);
-  const kasten = schwer ? turmKasten(s) : zerleger ? zerlegerKranz(s)
+  const kasten = schwer ? turmKasten(s) : zerleger ? zerlegerKranz(s) : schrot ? schrotKranz(s)
     : mergeGeometries([kiste(4 * s, 1.8 * s, 4.6 * s, 0, 2.0 * s, 0.3 * s), kiste(3 * s, 0.6 * s, 2 * s, 0, 3.1 * s, -0.6 * s)]);
   drehkranz.add(netz(boxUv(kasten), mats.rumpf, 'kranz'));
 
   const wiege = new THREE.Group(); wiege.name = 'wiege'; wiege.position.set(0, t.zapfen.y - h, t.zapfen.z); drehkranz.add(wiege);
   const mantel = [], rohre = [], muendungen = [], buendel = [];
   const z0 = zerleger ? (TURM_ZERLEGER.rohrZ - TURM_ZERLEGER.rohrL / 2) * s // R40: Einzelrohr länger, Mitte weiter vorn
+    : schrot ? (TURM_SCHROT.rohrZ - TURM_SCHROT.rohrL / 2) * s // R41: kurzes Bündel
     : (P.rohrZ - P.rohrL / 2) * s; // Rohr-Anfang in Wiege-Koord. (wie bisher: Mitte rohrZ, Länge rohrL)
   if (zerleger) mantel.push(...zerlegerWiege(s));
+  if (schrot) mantel.push(...schrotWiege(s));
   if (schwer) { // Rohrschild: gepanzerter Block über beiden Rohren, dreht mit der Wiege
     const xs = t.muendungen.map((m) => Math.abs(m.x)), b = 2 * (Math.max(0, ...xs) + 0.75 * s);
     mantel.push(kiste(b, 1.5 * s, 0.9 * s, 0, 0, 0.15 * s), kiste(b * 0.8, 0.3 * s, 0.7 * s, 0, 0.85 * s, 0.05 * s));
@@ -318,6 +383,8 @@ export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
       buendel.push(r);
     } else if (zerleger) {
       r = netz(boxUv(zerlegerRohr(s, z0, z1)), mats.metall, 'rohr' + rohre.length);
+    } else if (schrot) {
+      r = netz(boxUv(schrotBuendel(s, z0, z1)), mats.metall, 'rohr' + rohre.length);
     } else {
       mantel.push(rohrZ(P.mantelR * s * (schwer ? 1.2 : 1), P.mantelL * s, m.x, 0, P.mantelZ * s, 8));
       r = netz(boxUv(schwer ? schweresRohr(s, m.x, z0, z1) : rohrZ(P.rohrR * s, P.rohrL * s, m.x, 0, P.rohrZ * s, 8)), mats.metall, 'rohr' + rohre.length);
@@ -327,7 +394,7 @@ export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
     const o = new THREE.Object3D(); o.name = 'muendung' + muendungen.length; o.position.set(m.x, m.y, m.z);
     wiege.add(o); muendungen.push(o);
   }
-  const w = netz(boxUv(mergeGeometries(mantel)), schwer || zerleger ? mats.dunkel : mats.metall, 'wiege'); w.castShadow = schatten; wiege.add(w);
+  const w = netz(boxUv(mergeGeometries(mantel)), schwer || zerleger || schrot ? mats.dunkel : mats.metall, 'wiege'); w.castShadow = schatten; wiege.add(w);
 
   g.position.set(t.x, t.y, t.z);
   if (!t.oben) g.rotation.z = Math.PI;

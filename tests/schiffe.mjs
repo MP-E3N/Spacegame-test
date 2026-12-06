@@ -8,6 +8,9 @@
 //   6) Abdeckung (R14, Bollwerk): 2000 Richtungen — jede von ≥ 1 Flak-Turm erreichbar; Ziel ≥ 80 % von ≥ 2.
 //      R40: Abdeckung der Zerleger als Info.
 //   7) Zerleger-Modell (R40): Form (1 Rohr/Mündung), Rohrspitze = Sim-Mündung, Schwenkfreiheit der Wiege + Gegenprobe.
+//      R41: Schrot — Abdeckung ≥ 1 Schrotkasten (hart ≥ 98 %) + Schussfeld je Schrot-Turm (Anteil Richtungen, hart ≥ 25 %:
+//      der Heck-Kielturm steht bewusst in der Kühlrippen-Gasse, s. bollwerk.js — er deckt nur den Raum unter dem Heck).
+//   8) Schrot-Modell (R41): Form (1 Bündel-Netz, 1 Mündung), ≤ 4 Netze, Spitzen = Sim-Mündung, Schwenkfreiheit + Gegenprobe.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import * as THREE from 'three';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -208,6 +211,19 @@ for (const [key, schiff] of Object.entries(SCHIFFSDATEN)) {
       return erreicht(t, zs[j], Math.atan2(v.x, v.z), Math.asin(Math.max(-1, Math.min(1, v.y)))); })) zEins++;
   }
   zeile(`${key}: R40 Abdeckung ≥ 1 Zerleger (${zer.length} St.)`, 'Info', (100 * zEins / N).toFixed(1) + ' %', true);
+  // R41: Schrot-Abdeckung (Info) und Schussfeld je Schrot-Turm (Anteil der Richtungen, die DIESER Turm erreicht)
+  const sch = schiff.tuerme.filter((t) => t.typ === 'schrot'), ss = sch.map((t) => rumpfSperre(t, schiff.teile));
+  const je = sch.map(() => 0); let sEins = 0;
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (2 * i + 1) / N, rr = Math.sqrt(1 - y * y), w = i * 2.39996323;
+    let k = 0;
+    sch.forEach((t, j) => { v.set(Math.cos(w) * rr, y, Math.sin(w) * rr); inSchiff(t, v, false);
+      if (erreicht(t, ss[j], Math.atan2(v.x, v.z), Math.asin(Math.max(-1, Math.min(1, v.y))))) { k++; je[j]++; } });
+    if (k) sEins++;
+  }
+  zeile(`${key}: R41 Abdeckung ≥ 1 Schrotkasten (${sch.length} St.)`, '≥ 98 %', (100 * sEins / N).toFixed(1) + ' %', sch.length === 4 && sEins / N >= 0.98);
+  zeile(`${key}: R41 Schussfeld je Schrotkasten (ids ${sch.map((t) => t.id).join(', ')})`, 'je ≥ 25 %',
+    je.map((n) => (100 * n / N).toFixed(0) + ' %').join(' | '), je.every((n) => n / N >= 0.25));
 }
 
 // ---------- 7) Zerleger-Modell (R40) ----------
@@ -257,6 +273,55 @@ for (const [key, schiff] of Object.entries(SCHIFFSDATEN)) {
   zeile(`R40 Zerleger-Modell (${zt.length} Bollwerk): 1 Rohr, 1 Mündung, kein Bündel, Rohr in der Wiege`, '0 falsch', form, form === 0 && zt.length > 0);
   zeile('R40 Zerleger: Netze je Turm | Rohrspitze ↔ Sim-Mündung', '≤ 4 | < 1e-4 m', `${(netze / zt.length).toFixed(1)} | ${spitze.toExponential(1)}`, netze <= 4 * zt.length && spitze < 1e-4);
   zeile('R40 Zerleger: Wiege/Rohr schwenken frei (Nick min…max, 9 Stufen, Rückstoß 0 / 0,4 s) | Gegenprobe Kasten +1 m', '0 | schlägt an', `${treffer} | ${gegen ? 'schlägt an' : 'STUMM'}`, treffer === 0 && gegen > 0);
+}
+
+// ---------- 8) Schrot-Modell (R41) ----------
+// turm() für typ 'schrot': EIN Bündel-Netz (rohre[0], nicht in buendel — es dreht nicht) mit Ursprung in der Wiege, 1
+// Mündung, ≤ 4 Netze; vorderstes z des Bündels = Sim-Mündung. Schwenkfreiheit wie 7): Wiege + Bündel bei Nick min … max
+// (auch zurückgestoßen) dringen nicht in den Kasten (|x| < 1,45 s, y 1,2 … 2,5 s, z −2,5 s … Front) und nicht unter die
+// Ringoberkante. Gegenprobe: Kasten-Front 1 m weiter vorn muss anschlagen.
+{
+  const mats = new Proxy({}, { get: (z, k) => (z[k] ??= new THREE.MeshStandardMaterial()) });
+  const st = SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ === 'schrot');
+  const RUECK_SCHROT = 0.3; // m je s — größter Rückstoß-Hub des Bündels (Vorgabe an flakgrafik.js)
+  let form = 0, spitze = 0, netze = 0;
+  const kollision = (t, m, kz) => {
+    const s = t.s, p = new THREE.Vector3(); let n = 0;
+    for (const rueck of [0, -RUECK_SCHROT * s]) for (let k = 0; k <= 8; k++) {
+      m.rohre[0].position.z = rueck;
+      m.wiege.rotation.x = -(t.nick[0] + (t.nick[1] - t.nick[0]) * k / 8); m.wiege.updateMatrix();
+      for (const o of m.wiege.children) {
+        if (!o.isMesh) continue;
+        o.updateMatrix(); const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          p.fromBufferAttribute(pos, i).applyMatrix4(o.matrix).applyMatrix4(m.wiege.matrix);
+          if (Math.abs(p.x) > 1.05 * s) continue; // Zapfenachse steckt in den Wangen (gewollt)
+          const imKasten = Math.abs(p.x) < 1.45 * s && p.y > 1.2 * s + 1e-6 && p.y < 2.5 * s - 1e-6 && p.z > -2.5 * s && p.z < kz * s - 1e-6;
+          const imRing = p.y < 1.2 * s - 1e-6 && Math.hypot(p.x, p.z) < 2.4 * s;
+          if (imKasten || imRing) n++;
+        }
+      }
+    }
+    m.wiege.rotation.x = 0; m.rohre[0].position.z = 0;
+    return n;
+  };
+  let treffer = 0, gegen = 0;
+  for (const t of st) {
+    const g = new THREE.Group(), m = turm(g, mats, t);
+    if (m.rohre.length !== 1 || m.muendungen.length !== 1 || m.buendel.length !== 0 || t.muendungen.length !== 1) form++;
+    g.traverse((o) => { if (o.isMesh) netze++; });
+    const r = m.rohre[0]; r.geometry.computeBoundingBox();
+    if (r.parent !== m.wiege || r.position.lengthSq() !== 0) form++;
+    const mu = t.muendungen[0], bb = r.geometry.boundingBox;
+    // Mündung in der Bündelmitte (x = y = 0) und Bündel symmetrisch darum
+    spitze = Math.max(spitze, Math.abs(bb.max.z - mu.z), Math.abs(bb.max.x + bb.min.x), Math.abs(bb.max.y + bb.min.y),
+      m.muendungen[0].position.distanceTo(new THREE.Vector3(mu.x, mu.y, mu.z)));
+    treffer += kollision(t, m, 1.5);
+    gegen += kollision(t, m, 2.5);
+  }
+  zeile(`R41 Schrot-Modell (${st.length} Bollwerk): 1 Bündel-Netz, 1 Mündung, dreht nicht, Bündel in der Wiege`, '0 falsch', form, form === 0 && st.length === 4);
+  zeile('R41 Schrot: Netze je Turm | Bündel-Spitze ↔ Sim-Mündung', '≤ 4 | < 1e-4 m', `${(netze / st.length).toFixed(1)} | ${spitze.toExponential(1)}`, netze <= 4 * st.length && spitze < 1e-4);
+  zeile('R41 Schrot: Wiege/Bündel schwenken frei (Nick min…max, 9 Stufen, Rückstoß 0 / 0,3 s) | Gegenprobe Kasten +1 m', '0 | schlägt an', `${treffer} | ${gegen ? 'schlägt an' : 'STUMM'}`, treffer === 0 && gegen > 0);
 }
 
 console.table(zeilen);

@@ -211,6 +211,10 @@ const HOCHBURG = {
     // WARUM am ENDE: Bauteil-ids und Turm-Reihenfolge der alten Geschütze bleiben (Turmnummer = Index). WARUM XY:
     // Schwerpunkt bleibt auf der Rumpfachse (flugtauglich per Bau).
     T('zerleger', [14, 16.82, -110], OBEN, XY),
+    // R41 (E-R41-5): Schrotkästen, 2 oben + 2 unten auf der Mittellinie — Bugkopf zwischen den Hauptbatterien und den
+    // Zinnen-Kerben, Heck auf dem Triebwerksblock vor der Kühlrippe z −250. WARUM am ENDE: alte Turmnummern bleiben.
+    // WARUM nur y gespiegelt: x = 0 → Schwerpunkt bleibt auf der Achse. Höhen = Oberkante (turmAusBauteil, ±5 cm).
+    T('schrot', [0, 8.8, 272], OBEN, ['y']), T('schrot', [0, 21.0, -236], OBEN, ['y']),
   ],
 };
 

@@ -1,10 +1,10 @@
 // ZWECK: Geschütze als Bauteile der Form-Werkstatt (Runde 19): Katalog, Turm-Datensatz aus einem gesetzten Bauteil
 //        (eigene Höhenprobe gegen die Form-Lofts) und Montage-Prüfung. Rein rechnend: ohne three, ohne DOM, ohne Zufall.
-// LIEFERT: GESCHUETZE = { pdc, flak, schwer, zerleger } · turmAusBauteil(eintrag, id, form) → Turm-Datensatz | null
+// LIEFERT: GESCHUETZE = { pdc, flak, schwer, zerleger, schrot } · turmAusBauteil(eintrag, id, form) → Turm-Datensatz | null
 //          · pruefeGeschuetze(form) → [{ code, stufe, text, bauteil }]
 //          · formHoehenfeld(form, versatz) → Höhenfeld für die Rumpf-Sperre (R21, Kopf der Funktion) | null
 // REGEL (Protokoll R19, Entscheidungen 2 + 3):
-//   - Katalogeintrag { art: 'geschuetz', name, masse (t), turm: { typ: 'flak' | 'schwer' | 'zerleger', s, sockel }, gier: [mitte,
+//   - Katalogeintrag { art: 'geschuetz', name, masse (t), turm: { typ: 'flak' | 'schwer' | 'zerleger' | 'schrot', s, sockel }, gier: [mitte,
 //     halbweite] RELATIV im Turm-Rahmen, aussen?, nick: [min, max], flaeche: ['oben', 'unten'] }. aussen: true → die
 //     Gier-Mitte zeigt von x = 0 weg (wie die Bollwerk-PDC: mitte · Vorzeichen(x) · (oben ? 1 : −1)).
 //   - eintrag = ein Element aus bauteilListe(form) (form.js): { b, p, n, spiegel, kopie }, p/n schon gespiegelt.
@@ -18,7 +18,7 @@
 //   - Codes: seitenmontage, im_rumpf, zu_dicht, auf_spiegelebene (fehler); schraeg, ueber_kante, rohre_kreuzen,
 //     kein_schussfeld (warnung). Je Bauteil und Code höchstens eine Meldung (Spiegelkopien zählen zum Original).
 import { koerperListe, huelle, profilPunkte, bauteilListe, ACHSEN } from './form.js';
-import { TURM, TURM_ZERLEGER, muendungenFuer } from '../schiffe/turm.js';
+import { TURM, TURM_ZERLEGER, TURM_SCHROT, muendungenFuer } from '../schiffe/turm.js';
 
 const PI = Math.PI, VOLL = [0, PI];
 export const GESCHUETZE = {
@@ -35,6 +35,10 @@ export const GESCHUETZE = {
   // WARUM letzter Eintrag: alte Schlüssel behalten ihre Reihenfolge (Werkstatt-Liste; der Generator liest feste Schlüssel).
   zerleger: { art: 'geschuetz', name: 'Zerleger-Flak', masse: 50, turm: { typ: 'zerleger', s: 1.2, sockel: 0 },
     gier: VOLL, nick: [-0.1, 1.45], flaeche: ['oben', 'unten'] },
+  // R41: Schrotkasten (Nahverteidigung, 3 × 3 kurze Rohre, die Ladung sprüht viele kleine Geschosse). WARUM s 1,0 +
+  // Nick ab −0,15: wie die Bollwerk-Plätze ids 21–24; flach gebaut, damit er auf Mittellinie und Kiel nichts verdeckt.
+  schrot: { art: 'geschuetz', name: 'Schrotkasten', masse: 30, turm: { typ: 'schrot', s: 1, sockel: 0 },
+    gier: VOLL, nick: [-0.15, 1.45], flaeche: ['oben', 'unten'] },
 };
 
 // ---------------- Maße eines Turms (aus TURM, wie turmDaten) ----------------
@@ -45,11 +49,15 @@ const FELD_WEITE = 40, FELD_RICHTUNGEN = 16, FELD_NICK = [0, 0.35], FELD_MIN = 0
 const W = 3000;                            // halbe Länge der Höhenprobe (Form reicht bis ±1000 m, Körper bis ±400 m dazu)
 const EPS = 1e-9;
 // Kranzachse → Mündung. R40: Zerleger = EIN längeres Rohr auf der Mittelachse (TURM_ZERLEGER); flak/schwer bitgleich.
+// R41: Schrotkasten = kurzes Bündel; Ecke des Mündungsgitters 0,6 · √2 s neben der Achse.
 const reichweite = (s, typ) => (typ === 'zerleger' ? (TURM.zapfenZ + TURM_ZERLEGER.rohrZ + TURM_ZERLEGER.rohrL / 2) * s
+  : typ === 'schrot' ? Math.hypot(TURM.zapfenZ + TURM_SCHROT.rohrZ + TURM_SCHROT.rohrL / 2, 0.6 * Math.SQRT2) * s
   : Math.hypot(TURM.zapfenZ + TURM.rohrZ + TURM.rohrL / 2, TURM.rohrX) * s);
 // So hoch ragt das Gehäuse. R40: die Zapfen-Wangen des Zerlegers reichen bis 3,0 · s über den Drehkranz (turm()).
 const ZERLEGER_KOPF = 3.0;
-const kopfHoehe = (s, sockel, typ) => sockel + (typ === 'zerleger' ? ZERLEGER_KOPF : TURM.zapfenY + TURM.mantelR) * s;
+// R41: Zapfen-Wangen des Schrotkastens ebenfalls bis 3,0 · s (bauteile.js schrotKranz).
+const SCHROT_KOPF = 3.0;
+const kopfHoehe = (s, sockel, typ) => sockel + (typ === 'zerleger' ? ZERLEGER_KOPF : typ === 'schrot' ? SCHROT_KOPF : TURM.zapfenY + TURM.mantelR) * s;
 const r4 = (v) => Math.round(v * 1e4) / 1e4 + 0;                                                    // 0,1 mm, kein −0
 
 // ---------------- Szene: Körper einer Form, vorbereitet für Geradenschnitte ----------------

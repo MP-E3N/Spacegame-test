@@ -12,7 +12,7 @@
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER oder fehlendem Modul.
 import { neuerKoerper, normalisiere, bauteilListe, volumen, huelle, koerperListe, profilPunkte, wendeK, DICHTE } from '../src/sim/form/form.js';
 import { WERTE } from '../src/sim/werte.js';
-import { TURM, TURM_ZERLEGER } from '../src/sim/schiffe/turm.js';
+import { TURM, TURM_ZERLEGER, TURM_SCHROT } from '../src/sim/schiffe/turm.js';
 import { erstelleSchiffSim } from '../src/sim/schiff.js';
 
 // ---------- Module der Runde (fehlend → klare Meldung) ----------
@@ -117,7 +117,9 @@ const weltGier = (t) => [Math.sin(t.gier[0]) * (t.oben ? 1 : -1), Math.cos(t.gie
       if (!t0 || t0.fehler) { fehler.push(`${typ}: ${t0?.fehler ?? 'null'}`); continue; }
       const s = t0.s, mz = (TURM.rohrZ + TURM.rohrL / 2) * s;
       // R40: Zerleger = EIN Rohr auf der Mittelachse (TURM_ZERLEGER), sonst Zwilling ±rohrX — hier eigenständig nachgerechnet
+      // R41: Schrotkasten = EINE Mündung in der Bündelmitte (TURM_SCHROT)
       const muSoll = g.turm.typ === 'zerleger' ? [{ x: 0, y: 0, z: (TURM_ZERLEGER.rohrZ + TURM_ZERLEGER.rohrL / 2) * s }]
+        : g.turm.typ === 'schrot' ? [{ x: 0, y: 0, z: (TURM_SCHROT.rohrZ + TURM_SCHROT.rohrL / 2) * s }]
         : [{ x: TURM.rohrX * s, y: 0, z: mz }, { x: -TURM.rohrX * s, y: 0, z: mz }];
       const felder = Object.keys(t0).sort().join() === [...FELDER].sort().join();
       const soll = t0.id === 0 && t0.x === p[0] && t0.z === p[2] && t0.oben === (n[1] > 0) && t0.typ === g.turm.typ && s === g.turm.s

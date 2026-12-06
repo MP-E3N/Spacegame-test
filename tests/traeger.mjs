@@ -2,7 +2,7 @@
 //        Flugdeck-Auslegern (Hangars vorn und hinten offen), Türmen und Triebwerksblock (Protokoll R39, E-R39-1/-2).
 //   Schiff: steht in BEISPIEL_SCHIFFE NACH der Silberlanze (tests/flug.mjs nimmt [0]), Silberlanze + BEISPIEL_FORMEN
 //   bitgleich (FNV), flugtauglich ohne Fehler und Warnungen, Länge 550–650 m, Schwerpunkt auf der Rumpfachse,
-//   Geschütz-Prüfung ohne Meldungen, 2–4 Hauptbatterien, 2–4 Zerleger am Ende der Turmliste (R40), Gefecht ohne stumme Türme UND jeder Turm feuert in 40 s,
+//   Geschütz-Prüfung ohne Meldungen, 2–4 Hauptbatterien, 2–4 Zerleger am Ende der Turmliste (R40), danach 2–4 Schrotkästen (R41), Gefecht ohne stumme Türme UND jeder Turm feuert in 40 s,
 //   Rechenzeit je Gefecht-Schritt, Hangar-Tunnel durchgehend offen (Mitte leer, Wände Material), Warnrahmen als Netz,
 //   verschweißt dicht, Kollisionskugeln (Anzahl, Lücke Rumpf ↔ Ausleger als Info), Modell (Draw-Calls, Dreiecke).
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
@@ -71,14 +71,18 @@ zeile('Schwerpunkt auf der Rumpfachse (|x| | |y|)', '< 1e-6 | < 0,25 m', `${Math
 const geMeld = pruefeGeschuetze(form);
 zeile('pruefeGeschuetze: Meldungen', '0', geMeld.length ? geMeld.map((m) => m.stufe + ' ' + m.code + ':' + m.bauteil).join(', ') : '0', geMeld.length === 0);
 // R40: typ 'zerleger' eigene Klasse — WARUM vor der Größe: s 1,2 hätte ihn sonst als Flak-Gatling gezählt
-const art = (t) => (t.typ === 'schwer' ? 'schwer' : t.typ === 'zerleger' ? 'zerleger' : t.s < 1 ? 'pdc' : 'flak');
-const n = { schwer: 0, flak: 0, pdc: 0, zerleger: 0 }; for (const t of daten.tuerme) n[art(t)]++;
-zeile('Türme: Hauptbatterie | Flak-Gatling | PDC | Zerleger', '2–4 | ≥ 8 | ≥ 8 | 2–4', `${n.schwer} | ${n.flak} | ${n.pdc} | ${n.zerleger} (gesamt ${daten.tuerme.length})`,
-  n.schwer >= 2 && n.schwer <= 4 && n.flak >= 8 && n.pdc >= 8 && n.zerleger >= 2 && n.zerleger <= 4);
-// R40: Zerleger stehen HINTER allen alten Türmen (Turmnummer = Index; alte Nummern bleiben)
-const ersterZ = daten.tuerme.findIndex((t) => t.typ === 'zerleger');
-const zHinten = ersterZ >= 0 && daten.tuerme.slice(ersterZ).every((t) => t.typ === 'zerleger');
-zeile('Zerleger am Ende der Turmliste (alte Turmnummern bleiben)', `ab ${daten.tuerme.length - n.zerleger}`, `ab ${ersterZ}`, zHinten && ersterZ === daten.tuerme.length - n.zerleger);
+// R41: typ 'schrot' ebenfalls eigene Klasse (s 1,0 zählte sonst als Flak-Gatling)
+const art = (t) => (t.typ === 'schwer' ? 'schwer' : t.typ === 'zerleger' ? 'zerleger' : t.typ === 'schrot' ? 'schrot' : t.s < 1 ? 'pdc' : 'flak');
+const n = { schwer: 0, flak: 0, pdc: 0, zerleger: 0, schrot: 0 }; for (const t of daten.tuerme) n[art(t)]++;
+zeile('Türme: Hauptbatterie | Flak-Gatling | PDC | Zerleger | Schrot', '2–4 | ≥ 8 | ≥ 8 | 2–4 | 2–4', `${n.schwer} | ${n.flak} | ${n.pdc} | ${n.zerleger} | ${n.schrot} (gesamt ${daten.tuerme.length})`,
+  n.schwer >= 2 && n.schwer <= 4 && n.flak >= 8 && n.pdc >= 8 && n.zerleger >= 2 && n.zerleger <= 4 && n.schrot >= 2 && n.schrot <= 4);
+// R40: Zerleger stehen HINTER allen alten Türmen (Turmnummer = Index; alte Nummern bleiben); R41: die Schrotkästen
+// HINTER den Zerlegern. Erwartete Reihenfolge der Klassen: alte Türme, dann Zerleger, dann Schrot.
+const klasse = (t) => (t.typ === 'schrot' ? 2 : t.typ === 'zerleger' ? 1 : 0);
+const ersterZ = daten.tuerme.findIndex((t) => t.typ === 'zerleger'), ersterS = daten.tuerme.findIndex((t) => t.typ === 'schrot');
+const geordnet = daten.tuerme.every((t, i) => i === 0 || klasse(daten.tuerme[i - 1]) <= klasse(t));
+const sollZ = daten.tuerme.length - n.schrot - n.zerleger, sollS = daten.tuerme.length - n.schrot;
+zeile('Zerleger, dann Schrot am Ende der Turmliste (alte Turmnummern bleiben)', `ab ${sollZ} | ab ${sollS}`, `ab ${ersterZ} | ab ${ersterS}`, geordnet && ersterZ === sollZ && ersterS === sollS);
 const haupt = daten.duesen.filter((d) => d.art === 'haupt').length, steuer = daten.duesen.filter((d) => d.art === 'steuer').length;
 zeile('Haupttriebwerke | Manöverdüsen', '≥ 8 | ≥ 4', `${haupt} | ${steuer}`, haupt >= 8 && steuer >= 4);
 
@@ -88,6 +92,9 @@ zeile('erstelleGefecht: stumme Türme | kleinstes Schussfeld', '0 | > 0', `${g.s
   g.stumm.length === 0 && g.lafetten.length === daten.tuerme.length);
 const feldZ = daten.tuerme.map((t, i) => (t.typ === 'zerleger' ? g.schussfeld[i] : Infinity)), minZ = Math.min(...feldZ);
 zeile('R40: kleinstes Schussfeld eines Zerlegers', '≥ 50 %', `${(minZ * 100).toFixed(0)} %`, minZ >= 0.5 && minZ !== Infinity);
+// R41: Schussfeld je Schrotkasten (erstelleGefecht, Gier × Nick in den Turm-Grenzen ohne Rumpf-Sperre-Treffer)
+const feldS = daten.tuerme.map((t, i) => (t.typ === 'schrot' ? g.schussfeld[i] : null)).filter((x) => x !== null);
+zeile('R41: Schussfeld je Schrotkasten', 'je ≥ 50 %', feldS.map((x) => (x * 100).toFixed(0) + ' %').join(' | '), feldS.length > 0 && feldS.every((x) => x >= 0.5));
 // 40 s Gefecht wie tests/silberlanze.mjs; Zeit je Schritt über alle 2400 Schritte (inkl. Anflug ohne Feuer)
 const fb = { modus: 'sperrfeuer', feuerFrei: true, folgen: true, schirmAbstand: 800, v0: 1100 };
 const SCHRITTE = 2400, t0 = performance.now();
