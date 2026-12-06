@@ -56,19 +56,25 @@ const lauf = (g, s, fb = {}) => { for (let t = 0; t < s * 60; t++) g.schritt(DT,
 }
 
 // 3) Raketen als Flak-Ziel
+// R41 (Prüfer): Quote auf dem Bollwerk OHNE die 4 Schrot-Türme — WARUM: die Schrot-Blase fängt zusätzlich ab (gemessen
+// 97 % mit Schrot), dann sagt „nie 100 %“ nichts mehr über die zielende Flak. Ohne Schrot ist der Lauf bitgleich zu R40
+// (tests/gefecht.mjs). Mit Schrot eigene Zeile: Quote ≥ ohne Schrot (Schrot nimmt nichts weg).
+registriereSchiff('bollwerk_ohne_schrot', { ...SCHIFFSDATEN.bollwerk, tuerme: SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ !== 'schrot') }, WERTE.bollwerk);
 {
-  let alle = 0, ab = 0, explOk = true, statOk = true;
+  let alle = 0, ab = 0, abMit = 0, explOk = true, statOk = true;
   const richtungen = [[8, 0, 0], [8, 0.8, 300], [8, Math.PI / 2, 0], [8, 2.3, -400], [16, 0.4, 0], [24, 1.2, 800]];
   for (const [n, peil, h] of richtungen) {
-    const g = leer();
+    const g = leer({}, 'bollwerk_ohne_schrot'), gm = leer();
     g.befehl({ art: 'salve', anzahl: n, abstand: 3500, peilung: peil, hoehe: h });
-    lauf(g, 22);
+    gm.befehl({ art: 'salve', anzahl: n, abstand: 3500, peilung: peil, hoehe: h });
+    lauf(g, 22); lauf(gm, 22); abMit += gm.raketen.statistik.abgefangen;
     const st = g.raketen.statistik; alle += n; ab += st.abgefangen;
     if (g.raketen.explosionen.anzahl !== st.abgefangen) explOk = false;
     if (st.gestartet !== n || st.abgefangen + st.durch + st.verfehlt !== n) statOk = false;
   }
   const q = ab / alle;
-  zeile('3 Raketen abgeschossen (6 Salven, 72 Raketen)', '15–95 %', Math.round(q * 100) + ' %', q >= 0.15 && q <= 0.95);
+  zeile('3 Raketen abgeschossen ohne Schrot (6 Salven, 72 Raketen)', '15–95 %', Math.round(q * 100) + ' %', q >= 0.15 && q <= 0.95);
+  zeile('3 R41 mit Schrot: abgeschossen ≥ ohne Schrot', `≥ ${ab}`, `${abMit} (${Math.round(abMit / alle * 100)} %)`, abMit >= ab);
   zeile('3 Explosion je Abschuss | Statistik vollständig', 'ja | ja', `${explOk ? 'ja' : 'NEIN'} | ${statOk ? 'ja' : 'NEIN'}`, explOk && statOk);
   zeile('3 Raketen-Härte', RAKETE.hp + ' hp', RAKETE.hp, RAKETE.hp > 0);
 }
@@ -80,7 +86,8 @@ const lauf = (g, s, fb = {}) => { for (let t = 0; t < s * 60; t++) g.schritt(DT,
   // R40 (Prüfer): Bollwerk OHNE die 4 Zerleger — WARUM: mit ihnen fallen die 6 Boote in ~3 s (Prioritaet JÄGER) bzw. alle
   // Raketen (RAKETE), danach zielen alle Türme auf die übrige Art und der Anteil sagt nichts mehr über die Priorität
   // (gemessen 51 % | 50 %). Ohne Zerleger ist der Lauf bitgleich zu R39 (tests/gefecht.mjs). Zerleger + Priorität: offen.
-  registriereSchiff('bollwerk_ohne_zerleger', { ...SCHIFFSDATEN.bollwerk, tuerme: SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ !== 'zerleger') }, WERTE.bollwerk);
+  // R41: auch ohne Schrot (Schrot fängt Raketen/Boote ab) — so bleibt der Lauf bitgleich zu R39
+  registriereSchiff('bollwerk_ohne_zerleger', { ...SCHIFFSDATEN.bollwerk, tuerme: SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ !== 'zerleger' && t.typ !== 'schrot') }, WERTE.bollwerk);
   const zaehle = (prio) => {
     const g = leer({}, 'bollwerk_ohne_zerleger');
     g.zentrale.befehl({ station: 'waffen', art: 'prioritaet', wert: prio });

@@ -84,8 +84,13 @@ const LAEUFE = [['sperrfeuer', 'gerade', 3600], ['zielfeuer', 'manoever', 3600],
 // verteilt die Zerleger eigene Wege, NORMAL nur noch Gatling-Zielfeuer E-R40-5). WARUM neue Anker: über ein registriertes
 // Bollwerk OHNE die Zerleger (ANKER_R39, Zeile unten) ist der Lauf weiter bitgleich zu den R38-Ankern — alle drei Läufe,
 // also auch Zielfeuer/Manöver. Neue Anker zweimal gemessen (Prüfer R40, c375343), gleich.
+// R41 (Waffentechniker/Schiffbauer, Schrot): vier neue Türme ids 21–24 typ 'schrot' am ENDE der Liste, Schrot-Blase fängt
+// Raketen und Angreifer ab. WARUM neue Anker: über ein registriertes Bollwerk OHNE Schrot (ANKER_R40) ist der Lauf weiter
+// bitgleich zu den R40-Ankern, ohne Schrot UND Zerleger weiter zu ANKER_R39 — alle drei Läufe (Kaskade). Neue Anker
+// zweimal gemessen (Prüfer R41, 87a0de1), gleich.
 const ANKER_R39 = ['db7c554f8887175f', '03a4b1b67e68ac4b', '42cfb6ec6d1b8815'];
-const ANKER = ['21d6e13ac3cf158c', '6a3ddec69d048cd2', 'bb2ee9faa9b7e83a'];
+const ANKER_R40 = ['21d6e13ac3cf158c', '6a3ddec69d048cd2', 'bb2ee9faa9b7e83a'];
+const ANKER = ['6e4e0386635a0eaf', '2c4ec088bf5467dc', '9b55a25d89ca67ef'];
 if (process.env.MESSEN) {
   console.log(JSON.stringify(LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T).fp)));
   process.exit(0);
@@ -94,7 +99,7 @@ if (process.env.MESSEN) {
   const t0 = performance.now();
   const ist = LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T));
   const ok = ist.every((r, i) => r.fp === ANKER[i]);
-  zeile('Bollwerk-Gefecht bitgleich zu R40-Bezug (3 Läufe, Fingerabdruck alle 60 Takte)', 'gleich', ok ? `gleich (${ist.map((r) => r.schuesse).join('/')} Schüsse)` : ist.map((r) => r.fp).join(' / '), ok);
+  zeile('Bollwerk-Gefecht bitgleich zu R41-Bezug (3 Läufe, Fingerabdruck alle 60 Takte)', 'gleich', ok ? `gleich (${ist.map((r) => r.schuesse).join('/')} Schüsse)` : ist.map((r) => r.fp).join(' / '), ok);
   zeile('Bollwerk-Läufe schießen (Gegenprobe: Lauf ist nicht leer)', '> 0 Schüsse | Halt: 0', `${ist[0].schuesse} / ${ist[1].schuesse} | ${ist[2].schuesse}`, ist[0].schuesse > 0 && ist[1].schuesse > 0 && ist[2].schuesse === 0);
   const varianten = [() => erstelleGefecht({}), () => erstelleGefecht({ typ: 'bollwerk' })].map((neu) => sicher(() => lauf(neu(), 'sperrfeuer', 'gerade', 3600).fp, (e) => 'WIRFT ' + e.message));
   zeile('erstelleGefecht({}) und ({ typ: "bollwerk" }) = erstelleGefecht()', 'gleich', varianten.every((v) => v === ANKER[0]) ? 'gleich' : varianten.join(' / '), varianten.every((v) => v === ANKER[0]));
@@ -103,9 +108,14 @@ if (process.env.MESSEN) {
   zeile('Gegenprobe: 1e-9 m Versatz am Schiff ändert den Fingerabdruck', 'anders', verf !== rein ? 'anders' : 'GLEICH', verf !== rein);
   // R40: Bollwerk ohne Zerleger (Türme 0–16) = Stand R39 bitgleich — WARUM: beweist, dass die neuen Türme die alten
   // nicht verschieben (Nachbar-Sperre über hindernisse, KI-Räume, Pools) und der gatlingModus-undefined-Pfad alt bleibt
-  registriereSchiff('bollwerk_ohne_zerleger', { ...SCHIFFSDATEN.bollwerk, tuerme: SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ !== 'zerleger') }, WERTE.bollwerk);
+  // R41: Bollwerk ohne Schrot (Türme 0–20) = Stand R40 bitgleich — WARUM: beweist, dass die Schrot-Türme die übrigen nicht
+  // verschieben (Nachbar-Sperre, KI-Räume, Pools, Zufallsströme, Volumen-Tabelle nur mit Schrot-Turm)
+  registriereSchiff('bollwerk_ohne_schrot', { ...SCHIFFSDATEN.bollwerk, tuerme: SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ !== 'schrot') }, WERTE.bollwerk);
+  const r40 = LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht({ typ: 'bollwerk_ohne_schrot' }), m, f, T).fp);
+  zeile('R41: Bollwerk ohne die 4 Schrot-Türme = R40-Anker (3 Läufe)', 'gleich', r40.every((h, i) => h === ANKER_R40[i]) ? 'gleich' : r40.join(' / '), r40.every((h, i) => h === ANKER_R40[i]));
+  registriereSchiff('bollwerk_ohne_zerleger', { ...SCHIFFSDATEN.bollwerk, tuerme: SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ !== 'zerleger' && t.typ !== 'schrot') }, WERTE.bollwerk);
   const r39 = LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht({ typ: 'bollwerk_ohne_zerleger' }), m, f, T).fp);
-  zeile('R40: Bollwerk ohne die 4 Zerleger = R39-Anker (3 Läufe)', 'gleich', r39.every((h, i) => h === ANKER_R39[i]) ? 'gleich' : r39.join(' / '), r39.every((h, i) => h === ANKER_R39[i]));
+  zeile('R40/R41: Bollwerk ohne Zerleger und Schrot = R39-Anker (3 Läufe)', 'gleich', r39.every((h, i) => h === ANKER_R39[i]) ? 'gleich' : r39.join(' / '), r39.every((h, i) => h === ANKER_R39[i]));
   zeile('Laufzeit Bollwerk-Teil', 'Info', `${((performance.now() - t0) / 1000).toFixed(1)} s`, true);
 }
 
