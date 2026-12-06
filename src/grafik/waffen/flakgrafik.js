@@ -98,7 +98,7 @@ const TEIL_SPUR = { laenge: 9, hell: 6 };
 // Helligkeit wie bisher (Großgranate/Zerleger 4, Panzer 10 — die doppelte Fläche macht sie schon doppelt so kräftig).
 // Länge 25 m bleibt bei 4/7 (Perlenkette, siehe SPUR_LAENGE); Panzer 9 → 18 m. max = Vorrat (Bollwerk: 3 Hauptbatterien
 // + Zerleger ≈ 25 gleichzeitig im Flug).
-const SCHWER_SPUR = { breite: 0.7, minPx: 2, laenge: 25, panzerLaenge: 18, max: 256 };
+const SCHWER_SPUR = { breite: 0.7, minPx: 2, laenge: 25, panzerLaenge: 8, max: 256 }; // R43: panzerLaenge 18 → 8
 // R41 Rauchschweif: alle `abstand` m Flugweg (WELT) ein stehendes Band-Segment, dazu je Granate ein lebendes Segment vom
 // letzten Punkt bis zum Kopf. Breite b0 → bMax (wächst in ~0,4 s), Deckkraft deckkraft · (1 − u)^1,5 über `leben` s.
 // WARUM Band statt Puffs (raketengrafik): ein dünner Puff-Schweif (r ~2 m) bräuchte ~3 m Abstand = ~300 Puffs/s je
@@ -148,12 +148,16 @@ const GATLING = { blitzM: 1.4, blitzS: 0.03, rauchJeder: 10, drehzahl: 6 * Math.
 // immer sichtbar. Einschlag: Funkenkern + Funken entgegen der Flugrichtung + Rauchpuff. Großgranate: Wolke und Kern größer
 // (Ereignis gewicht 2,2), Gatling-Detonation kleiner (gewicht 0,35: Zusatz-Explosionen anteilig über einen Zähler).
 const SCHWER = { blitzM: 6, blitzS: 0.09, rauchM: 6, rauchS: 0.8, rauchDeckkraft: 0.35, rueck: 1.4, rueckZeit: 0.45 };
-const PANZER_SPUR = { laenge: 9, hell: 10 };
-const EINSCHLAG = { kern: 9, kernS: 0.22, kraft: 1.3, funken: 5, funkenM: 2.2, funkenS: 0.35, funkenV: 70 };
+const PANZER_SPUR = { laenge: 9, hell: 3 }; // R43: hell 10 → 3, der Granatenkörper trägt das Bild
+// R44 (Nutzer: „bei jedem Artillerie-Treffer eine eindeutige Einschlag-Explosion“): Kern 9 → 26 m, länger, mehr Funken,
+// dazu ein Feuerball (wolke) und ein Nachglühen. Nur Grafik, Schaden unverändert.
+const EINSCHLAG = { kern: 26, kernS: 0.35, kraft: 2.2, funken: 14, funkenM: 3, funkenS: 0.6, funkenV: 120, nach: 14, nachS: 0.7, wolkeR: 22, wolkeS: 2.2 };
 // R37 Vollgeschoss (Gatling NORMAL, Ereignis einschlaege sorte 6): nur jeder `jeder`-te Treffer sprüht (Zähler, kein
 // Zufall) — kleiner Kern + 2 Funken, kein Rauch. WARUM ausgedünnt: im Dauerfeuer bis ~150 Treffer/s (Messung R37); jeder
 // mit Funken füllte den Glüh-Vorrat. Schuss/Spur der Sorte 6 wie die Gatling (2/3).
-const WUCHT = { jeder: 4, kern: 3.5, kernS: 0.1, kraft: 1.1, funken: 2, funkenM: 1.2, funkenS: 0.25, funkenV: 50 };
+// R44 (Nutzer: „Treffer erzeugen kleine Lichtblitze am Ziel“): JEDER Treffer blitzt (Kern 3,5 → 5 m, heller); Funken nur
+// jeder `jeder`-te Treffer (Glüh-Vorrat, s. o.).
+const WUCHT = { jeder: 4, kern: 5, kernS: 0.08, kraft: 1.8, funken: 2, funkenM: 1.2, funkenS: 0.25, funkenV: 50 };
 // Zusatz-Explosionen je Detonation (R9, Nutzer: „3 weitere Explosionseffekte, nur visuell, für mehr Fülle“; R10: 4, weiter,
 // länger — „das Areal um ein Ziel viel weiter gestreut mit Flak-Wolken gesättigt“). Nur Grafik-Zufall (rnd), die Sim merkt
 // nichts — diese Wolken tragen KEINEN Schaden (Absicht, Entscheidung R10/3). Verzögerung über negatives Alter.
@@ -260,6 +264,15 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   const gruppe = new THREE.Group(); gruppe.name = 'flak-batterie'; scene.add(gruppe);
   const modelle = turmModelle ?? (() => { const mats = materialien(); return LAFETTEN.map((l) => turm(gruppe, mats, l, { gatling: false })); })(); // R23: Prüfstand = Zwilling
   const NT = modelle.length;
+  // R43 (Nutzer: „Granaten als echtes Objekt darstellen, nicht als Lichtstrahl“): Körper der schweren Granaten (Sorte 4/5/7)
+  // als InstancedMesh — Messinghülse mit glühendem Boden, längs der Flugrichtung. WARUM übergroß (7 × 1,6 m): in 1–3 km
+  // wäre eine echte Granate unsichtbar (vgl. R41 „doppelt so groß“). MeshBasic = keine Lichtabhängigkeit.
+  const GRANATE = { laenge: 7, dicke: 1.6, max: 256 };
+  const granatenGeo = new THREE.CapsuleGeometry(GRANATE.dicke / 2, GRANATE.laenge - GRANATE.dicke, 3, 8); granatenGeo.rotateX(Math.PI / 2);
+  const granaten = new THREE.InstancedMesh(granatenGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.15, 0.55) }), GRANATE.max);
+  granaten.name = 'flak-granaten'; granaten.frustumCulled = false; granaten.count = 0; scene.add(granaten);
+  const gM = new THREE.Matrix4(), gQ = new THREE.Quaternion(), gV = new THREE.Vector3(), gZ = new THREE.Vector3(0, 0, 1), gS = new THREE.Vector3(1, 1, 1);
+  let cG = 0;
   const rueck = new Float32Array(NT * 2).fill(1); // s seit dem letzten Schuss je Rohr (Index = flak.tuerme-Platz)
   const drehPhase = new Float32Array(NT); // R23: Winkel der Gatling-Bündel je Turm (rad, nur Grafik)
   let wolkeKonto = 0; // R23: Hauptwolken-Zähler der Gatling-Detonationen
@@ -417,9 +430,9 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     if (e.einschlaege) for (const ei of e.einschlaege) {
       const q = ei.pos, r = ei.richtung;
       if (ei.sorte === 6) { // R37 Vollgeschoss: ausgedünnt, klein, ohne Rauch
+        neuesGluehen(q.x, q.y, q.z, WUCHT.kern, WUCHT.kernS, WUCHT.kraft, 2); // R44: jeder Treffer blitzt
         if (++wuchtZaehler < WUCHT.jeder) continue;
         wuchtZaehler = 0;
-        neuesGluehen(q.x, q.y, q.z, WUCHT.kern, WUCHT.kernS, WUCHT.kraft, 2);
         for (let f = 0; f < WUCHT.funken; f++) {
           const V = WUCHT.funkenV;
           neuesGluehen(q.x, q.y, q.z, WUCHT.funkenM, WUCHT.funkenS * (0.6 + 0.6 * rnd()), 1, 0, 0,
@@ -433,7 +446,8 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
         neuesGluehen(q.x, q.y, q.z, EINSCHLAG.funkenM, EINSCHLAG.funkenS * (0.6 + 0.6 * rnd()), 1, 0, 0,
           (-r.x + rnd() - 0.5) * V, (-r.y + rnd() - 0.5) * V, (-r.z + rnd() - 0.5) * V);
       }
-      neueWolke(q.x, q.y, q.z, 2, 9, 1.2, -r.x * 8, -r.y * 8, -r.z * 8, 0.6, 0.35);
+      neuesGluehen(q.x, q.y, q.z, EINSCHLAG.nach, EINSCHLAG.nachS, 1.2, 2, 0.1); // R44: Nachglühen
+      neueWolke(q.x, q.y, q.z, 4, EINSCHLAG.wolkeR, EINSCHLAG.wolkeS, -r.x * 8, -r.y * 8, -r.z * 8, 1, 0.45); // R44: Feuerball statt Wölkchen
     }
     // R40 Zerleger: Zerlegung der Granate (Ereignis zerlegungen; fehlt im alten Stand → nichts)
     if (e.zerlegungen && e.zerlegungen.length) { teileBis = uhr + TEILE_NACHLAUF; for (const z of e.zerlegungen) zerlegung(z); }
@@ -444,7 +458,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     for (const d of e.detonationen) {
       // R41 Schrot: eigener Zweig, NICHT in den Detonations-Ring der Füll-Flak (sonst lägen deren Paare dauernd am Schiff)
       if (d.sorte === SORTE_SCHROT) { schrotDetonation(d.pos, dauer, deck, jung, kuehl, fn); continue; }
-      if (d.sorte === SORTE_BLASE) { blasenDetonation(d.pos, d.vel, dauer, deck, jung, kuehl, fn); continue; } // R42
+      if (d.sorte === SORTE_BLASE) { blasenFlug(d, dauer, deck, jung, kuehl, fn); continue; } // R42, R45: erst Flug, dann Explosion
       // R23: gewicht (fehlt = 1 → wie bisher) skaliert Kern und Hauptwolke; kleine Detonationen (Gatling) bekommen
       // anteilig Zusatz-Explosionen. WARUM: ~3× mehr Detonationen dürfen Rauch-/Glut-Vorrat und Kern-Budget nicht sprengen.
       const gw = d.gewicht ?? 1, gk = gw === 1 ? 1 : gw < 1 ? 0.7 : 1.5, gwW = gw === 1 ? 1 : gw < 1 ? 0.75 : 1.6;
@@ -486,6 +500,60 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
         SCHROT.wolkeLeben * rw('lebenFaktor') / GRAFIK_REGLER.lebenFaktor.standard, 0, 0, 0, 1, deck, 0, true, jung, kuehl * SCHROT.kuehl);
     } else zaehler.schrotOhneWolke++;
     funkenBuendel(p.x, p.y, p.z, SCHROT.funken * fn);
+  }
+
+  // R45 (Nutzer: „Geschosse fliegen aus dem Schiff zu den Explosionen, damit jede Explosion einen Ursprung hat“ — reine
+  // Optik): jede Blasen-Detonation wartet in einem festen Ring, bis ihr Leuchtgeschoss vom Rumpf (d.quelle, Sim) dort
+  // ankommt (Tempo FLUG.v, ≤ ~0,45 s bei 400 m). Schaden/Treffer rechnet die Sim unverändert sofort. Ring voll oder
+  // keine Quelle → Explosion sofort (wie R42). Start und Ziel treiben mit dem Schiff (d.vel).
+  // R45b (Nutzer: „Menge drastisch verringern … nur 30 % … viel langsamer, 600“): nur jede ~3. Explosion bekommt ein
+  // Geschoss (Zähler, kein Zufall), die übrigen explodieren sofort wie R42; Tempo 900 → 600 m/s (≤ ~0,7 s bei 400 m).
+  // R45c (Nutzer: „noch weniger, 15 % … kleiner und kürzer als die regulären, aber gleiche Kugel vorne“): Anteil 0,15,
+  // Schweif 14 → 5 m, hell 5 → 2,5 (Gatling-Spur 12,5 m).
+  // R45e (Nutzer: „Kugel-Effekte für Gatlings und optische Geschosse wieder weg — zu viel im Bild“): Kopfkugeln entfernt.
+  const FLUG = { v: 600, anteil: 0.15, max: 512, schweif: 5, hell: 2.5 };
+  let flugKonto = 0;
+  const FR = { an: new Uint8Array(FLUG.max), q: new Float64Array(FLUG.max * 3), p: new Float64Array(FLUG.max * 3), v: new Float64Array(FLUG.max * 3),
+    t0: new Float64Array(FLUG.max), t1: new Float64Array(FLUG.max), zeiger: 0, aktiv: 0 };
+  const flugPos = { x: 0, y: 0, z: 0 }, flugVel = { x: 0, y: 0, z: 0 };
+  function blasenFlug(d, dauer, deck, jung, kuehl, fn) {
+    const q = d.quelle, dist = q ? Math.hypot(d.pos.x - q.x, d.pos.y - q.y, d.pos.z - q.z) : 0;
+    let i = -1;
+    flugKonto += FLUG.anteil;
+    const mitFlug = flugKonto >= 1; if (mitFlug) flugKonto -= 1;
+    if (dist > 1 && mitFlug) for (let n = 0; n < FLUG.max; n++) { const k = (FR.zeiger + n) % FLUG.max; if (!FR.an[k]) { i = k; FR.zeiger = (k + 1) % FLUG.max; break; } }
+    if (i < 0) { blasenDetonation(d.pos, d.vel, dauer, deck, jung, kuehl, fn); return; }
+    const j = i * 3;
+    FR.an[i] = 1; FR.aktiv++;
+    FR.q[j] = q.x; FR.q[j + 1] = q.y; FR.q[j + 2] = q.z; FR.p[j] = d.pos.x; FR.p[j + 1] = d.pos.y; FR.p[j + 2] = d.pos.z;
+    FR.v[j] = d.vel.x; FR.v[j + 1] = d.vel.y; FR.v[j + 2] = d.vel.z; FR.t0[i] = uhr; FR.t1[i] = uhr + dist / FLUG.v;
+  }
+  /** R45: Flüge je Bild — fliegende als kurze Leuchtspur in den Schrot-Spurpuffer, angekommene explodieren. */
+  function blasenFluegeSchritt() {
+    if (!FR.aktiv) return;
+    let dauer = -1, deck = 0, jung = 0, kuehl = 0, fn = 0;
+    const KK = schrotSpur.puffer.aKopf.array, SS = schrotSpur.puffer.aSchweif.array, HH = schrotSpur.puffer.aHell.array;
+    for (let i = 0; i < FLUG.max; i++) {
+      if (!FR.an[i]) continue;
+      const j = i * 3, el = uhr - FR.t0[i], vx = FR.v[j], vy = FR.v[j + 1], vz = FR.v[j + 2];
+      if (uhr >= FR.t1[i]) {
+        if (dauer < 0) { dauer = rw('explosionDauer'); deck = rw('rauchDeckkraft'); jung = rw('ballenDeckkraft'); kuehl = rw('glutDauer'); fn = rw('funken'); }
+        flugPos.x = FR.p[j] + vx * el; flugPos.y = FR.p[j + 1] + vy * el; flugPos.z = FR.p[j + 2] + vz * el;
+        flugVel.x = vx; flugVel.y = vy; flugVel.z = vz;
+        FR.an[i] = 0; FR.aktiv--;
+        blasenDetonation(flugPos, flugVel, dauer, deck, jung, kuehl, fn);
+        continue;
+      }
+      if (cQ >= SCHROT.spurMax) continue;
+      const f = el / Math.max(1e-6, FR.t1[i] - FR.t0[i]);
+      const ax = FR.q[j] + vx * el, ay = FR.q[j + 1] + vy * el, az = FR.q[j + 2] + vz * el;
+      const bx = FR.p[j] + vx * el, by = FR.p[j + 1] + vy * el, bz = FR.p[j + 2] + vz * el;
+      const dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz) || 1, k = Math.min(f, FLUG.schweif / L);
+      const x = ax + dx * f, y = ay + dy * f, z = az + dz * f, n = cQ;
+      KK[n * 3] = x; KK[n * 3 + 1] = y; KK[n * 3 + 2] = z;
+      SS[n * 3] = x - dx * k; SS[n * 3 + 1] = y - dy * k; SS[n * 3 + 2] = z - dz * k;
+      HH[n] = FLUG.hell; cQ++;
+    }
   }
 
   /** R42 Blasen-Detonation: Kern + (über das eigene Konto) eine Glutwolke + Funken, alles treibt mit dem Schiff (v). */
@@ -673,6 +741,10 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     K[n * 3] = x; K[n * 3 + 1] = y; K[n * 3 + 2] = z;
     S[n * 3] = x - vx * l; S[n * 3 + 1] = y - vy * l; S[n * 3 + 2] = z - vz * l;
     schwerSpur.puffer.aHell.array[n] = hell; cS++;
+    if (cG < GRANATE.max) { // R43: Körper
+      gV.set(vx / v, vy / v, vz / v); gQ.setFromUnitVectors(gZ, gV); gV.set(x, y, z);
+      gM.compose(gV, gQ, gS); granaten.setMatrixAt(cG++, gM);
+    }
     // Rauchschweif (WELT): neuer Schweif, wenn der Platz vorher leer war oder neu belegt ist (Alter kleiner als zuletzt)
     const L = BS.letzt;
     if (!BS.an[i] || gs.alter[i] < BS.alter[i]) { L[j] = x; L[j + 1] = y; L[j + 2] = z; BS.an[i] = 1; }
@@ -774,7 +846,8 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     let n = 0;
     // R41: Platz-Gedächtnis des Rauchschweifs einmal anlegen (Größe des Pools; keine neuen Objekte pro Bild)
     if (!BS || BS.n !== gs.max) BS = { n: gs.max, letzt: new Float64Array(gs.max * 3), alter: new Float32Array(gs.max), an: new Uint8Array(gs.max) };
-    cS = 0; cQ = 0; cL = 0;
+    cS = 0; cQ = 0; cL = 0; cG = 0;
+    blasenFluegeSchritt(); // R45
     let schrotVoll = 0;
     // R41: die Schleife läuft über den ganzen Pool (vorher Abbruch bei vollem Hauptvorrat) — WARUM: schwere Granaten und
     // Schrot haben eigene Vorräte und dürfen nicht hinter ~900 Gatling-Spuren verloren gehen. Für die Hauptspur gilt der
@@ -833,6 +906,7 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
     spur.puffer.aKopf.needsUpdate = spur.puffer.aSchweif.needsUpdate = spur.puffer.aHell.needsUpdate = spur.puffer.aAnteil.needsUpdate = true;
     // R41: schwere Spuren, Schrot-Kugeln (in der Schleife oben geschrieben)
     schwerSpur.g.instanceCount = zaehler.schwerSpuren = cS;
+    granaten.count = zaehler.granaten = cG; if (cG) granaten.instanceMatrix.needsUpdate = true; // R43
     schrotSpur.g.instanceCount = zaehler.schrotSpuren = cQ;
     zaehler.schrotVerworfen += schrotVoll;
     for (const a of schwerListe) a.needsUpdate = cS > 0;

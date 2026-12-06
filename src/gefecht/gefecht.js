@@ -335,7 +335,6 @@ abwehrFeld.innerHTML =
   '<label>ZIELPRIORITÄT DER TÜRME</label><div class="zeile"><button type="button" class="a-p" data-p="auto">AUTO</button>' +
   '<button type="button" class="a-p" data-p="jaeger">JÄGER</button><button type="button" class="a-p" data-p="rakete">RAKETEN</button></div>' +
   // R37 (Nutzer: „einen Knopf hinzufügen, um bei den Dual-Gatlings die Flak-Geschosse auf normale zu wechseln“)
-  '<label>DUAL-GATLINGS · MUNITION</label><div class="zeile"><button type="button" class="a-gat"></button></div>' +
   // R40 (Nutzer: „die Gatlings auf Zielfeuer umstellen“, eigener Schalter): Zerleger + Hauptbatterie folgen der Betriebsart
   '<label>DUAL-GATLINGS · FEUERART</label><div class="zeile"><button type="button" class="a-gm" data-g="mit">WIE ALLE</button>' +
   '<button type="button" class="a-gm" data-g="zielfeuer">ZIELFEUER</button><button type="button" class="a-gm" data-g="sperrfeuer">SPERRFEUER</button></div>' +
@@ -452,23 +451,7 @@ function testSalve() {
 // WARUM nur ein Feld offen: beide klappen in der Brücke an derselben Stelle auf
 abwehrKnopf.addEventListener('click', () => { const an = !abwehrFeld.classList.contains('an'); abwehrFeld.classList.toggle('an', an); abwehrKnopf.classList.toggle('an', an); if (an) { reglerFeld.classList.remove('an'); reglerKnopf.classList.remove('an'); } });
 reglerKnopf.addEventListener('click', () => { if (reglerFeld.classList.contains('an')) { abwehrFeld.classList.remove('an'); abwehrKnopf.classList.remove('an'); } });
-// R37: Gatling-Munition FLAK ↔ NORMAL (Aufschlag, kein Zünder). Anzeige folgt dem Sim-Zustand (Neustart setzt FLAK).
-// Bei NORMAL zielen die Gatlings in der Sim selbst im Zielfeuer (Sperrfeuer trifft ohne Zünder kaum).
-// Kann Prüfer R37: in der Pause wartet der Befehl in der Schlange — Umschalten rechnet vom gewünschten, nicht vom Sim-Stand
-let gatlingSoll = null;
-const gatlingMun = () => { const ist = waffen().gatling ?? 'flak'; if (gatlingSoll === ist) gatlingSoll = null; return gatlingSoll ?? ist; };
-function gatlingAnzeige() {
-  const n = gatlingMun() === 'normal', k = aq('.a-gat'), t = n ? 'NORMAL (AUFSCHLAG) ▸ FLAK' : 'FLAK (ZÜNDER) ▸ NORMAL';
-  if (k.textContent !== t) k.textContent = t;
-  k.classList.toggle('an', n);
-}
-aq('.a-gat').addEventListener('click', () => {
-  const munition = gatlingMun() === 'normal' ? 'flak' : 'normal';
-  const r = zentrale.befehl({ station: 'waffen', art: 'gatlingMunition', munition });
-  gatlingSoll = r && r.ok === false ? null : munition;
-  zeigeMeldung(r && r.ok === false ? 'Gatling-Munition abgewiesen: ' + (r.grund ?? '?') : munition === 'normal' ? 'Dual-Gatlings: NORMALE Munition — Aufschlag, Zielfeuer' : 'Dual-Gatlings: FLAK-Munition — Zünder');
-  aq('.a-gat').blur(); gatlingAnzeige();
-});
+// R43 (Nutzer: „Flak-Munition bei allen Gatlings entfernen … FLAK/NORMAL-Knopf entfernen“): Knopf weg, Sim fährt immer NORMAL.
 for (const s of abwehrFeld.querySelectorAll('select')) s.addEventListener('change', () => s.blur());
 aq('.a-feuer').addEventListener('click', testSalve);
 addEventListener('keydown', (e) => { const z = e.target; if (e.code === 'KeyJ' && !e.repeat && !(z instanceof HTMLInputElement || z instanceof HTMLTextAreaElement || z instanceof HTMLSelectElement)) testSalve(); });
@@ -476,7 +459,6 @@ document.body.append(abwehrKnopf, abwehrFeld);
 let abwehrHudUhr = 0;
 function abwehrHud(dt) {
   if ((abwehrHudUhr += dt) < 0.25) return; abwehrHudUhr = 0;
-  gatlingAnzeige();
   const p = waffen().prioritaet ?? 'auto';
   for (const k of abwehrFeld.querySelectorAll('.a-p')) k.classList.toggle('an', k.dataset.p === p);
   const gmz = waffen().gatlingModus ?? 'mit'; // R40

@@ -346,7 +346,8 @@ export function erstelleGefecht({ typ, daten: formDaten, werte: formWerte, start
     // R37: Gatling-Munition (Seiten-/Testbefehl gatlingMunition vor der Zentrale). NORMAL = Vollgeschoss ohne Zünder →
     // die KI zielt im Zielfeuer (Vorhalt mit v0, keine Streukugel). WARUM erzwungen: Sperrfeuer legt Granaten in einen
     // Raum — ein Vollgeschoss ohne Zünder träfe dort nichts. Bei FLAK bleibt alles wie R36.
-    const gm = flakBefehl.gatlingMunition ?? wa.gatling;
+    // R43 (Nutzer: „Flak-Munition bei allen Gatlings entfernen“): immer NORMAL, Befehl/Zentrale wirken nicht mehr
+    const gm = 'normal';
     flak.setzeGatlingMunition(gm);
     fbZ.feuerFrei = (flakBefehl.feuerFrei ?? true) && wz.feuerFrei; fbZ.modus = flakBefehl.modus ?? wa.modus;
     // R40 (E-R40-5/6): eigener Gatling-Modus ('mit' → undefined = Gatlings folgen modus, alter Codepfad der KI). NORMAL

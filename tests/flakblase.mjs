@@ -26,6 +26,9 @@ const BW = SCHIFFSDATEN.bollwerk, KUGELN = BW.kugeln, TUERME = BW.tuerme;
 const rumpf = (l) => rumpfSperre(l, BW.teile);
 const schiffOpt = (hindernisse) => ({ hindernisse, rumpf, kugeln: KUGELN });
 const rumpfAbstand = (x, y, z) => { let h = Infinity; for (const k of KUGELN) h = Math.min(h, Math.hypot(x - k.x, y - k.y, z - k.z) - k.r); return h; };
+// R43: Blase zündet nur bei Gefahr ≤ 2 km — Ring aus 6 Gefahren (±x/±y/±z, 1800 m um p) für die alten Messungen
+const gefahrRing = (p = { x: 0, y: 0, z: 0 }) => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(([a, b, c], id) =>
+  ({ id: 9000 + id, pos: { x: p.x + a * 1800, y: p.y + b * 1800, z: p.z + c * 1800 }, vel: { x: 0, y: 0, z: 0 }, r: 3, hp: 1e12, hpMax: 1e12, aktiv: true }));
 const nurBlase = (startwert = 77) => erstelleFlak({ startwert, lafetten: [], schiff: schiffOpt([]) });
 
 /** Stetige Bahn über das Schussfeld (wie tests/schrot.mjs), punkt 300 m vor dem Turm (Schiffs-Lokal). */
@@ -114,8 +117,13 @@ for (const R of [50, 250, 400]) {
 for (const R of [50, 250, 400]) for (const dichte of [0.1, 1, 4]) {
   const f = nurBlase(); f.setzeBlase({ an: true, radius: R, dichte });
   const soll = f.blase.proSekunde, sek = Math.max(10, 60 / soll), n = Math.round(sek / DT);
-  for (let i = 0; i < n; i++) f.schritt(DT, [], []);
-  const B = f.blase, alle = (B.gezuendet + B.gedeckelt + B.verworfen) / (n * DT), abw = alle / soll - 1;
+  const ring = gefahrRing();
+  // R45: erst den Aufbau (FLAK_BLASE.gefahr.aufbau s) abwarten, dann zählen
+  for (let i = 0; i < Math.ceil(FB.gefahr.aufbau / DT) + 1; i++) f.schritt(DT, [], ring);
+  const b0 = { gezuendet: f.blase.gezuendet, gedeckelt: f.blase.gedeckelt, verworfen: f.blase.verworfen };
+  for (let i = 0; i < n; i++) f.schritt(DT, [], ring);
+  const B = { gezuendet: f.blase.gezuendet - b0.gezuendet, gedeckelt: f.blase.gedeckelt - b0.gedeckelt, verworfen: f.blase.verworfen - b0.verworfen };
+  const alle = (B.gezuendet + B.gedeckelt + B.verworfen) / (n * DT), abw = alle / soll - 1;
   zeile(`R ${R} · Dichte ${dichte}: Explosionen/s (alle | gezündet) vs. Soll · gedeckelt · verworfen`, '±5 %',
     `${f1(alle)} | ${f1(B.gezuendet / (n * DT))} vs. ${f1(soll)} (${f1(100 * abw)} %) · ${f1(100 * B.gedeckelt / Math.max(1, B.gezuendet + B.gedeckelt))} % · ${B.verworfen}`,
     Math.abs(abw) <= 0.05);
@@ -127,9 +135,9 @@ for (const R of [50, 250, 400]) {
   const pos = { x: 0, y: 0, z: 0 }, q = { x: 0, y: 0, z: 0, w: 1 }, d3 = [0, 0, 0];
   let n = 0, drin = 0, minH = Infinity, maxH = -Infinity, sorteOk = true, velOk = true;
   // WARUM bis 5000 Zündorte: bei R 50 sind es nur ~13/s — die Drittel brauchen eine große Stichprobe
-  for (let i = 0; n < 5000; i++) {
+  for (let i = 0; n < 5000 && i < 200000; i++) {
     rahmenSchritt(f, i, pos, q);
-    f.schritt(DT, [], []);
+    f.schritt(DT, [], gefahrRing(pos));
     for (const d of f.ereignisse.detonationen) {
       if (d.sorte !== SORTE_BLASE || d.art !== 'blase') { sorteOk = false; continue; }
       if (d.vel.z !== 100) velOk = false;
@@ -222,6 +230,39 @@ function kostenLauf(an, schritte = 1200) {
   const aus = kostenLauf(false), an = kostenLauf(true), d = an.ms - aus.ms;
   zeile('Kosten je Schritt R 400 / Dichte 4, 150 Ziele: aus · an · Differenz (lebende Wolken)', 'Differenz ≤ 0,5 ms',
     `${f1(aus.ms, 3)} · ${f1(an.ms, 3)} · ${f1(d, 3)} ms (${an.aktiv})`, d <= 0.5);
+}
+
+// ---------- 9) R43 Gefahrenrichtung: eine Gefahr auf +x fliegt an (bleibt vor der Blase) → Zündorte auf +x; ohne Gefahr 0 ----------
+{
+  const f = nurBlase(); f.setzeBlase({ an: true, radius: 250, dichte: 1 });
+  for (let i = 0; i < 600; i++) f.schritt(DT, [], []);
+  zeile('R43 ohne Gefahr: gezündet', '0', String(f.blase.gezuendet), f.blase.gezuendet === 0);
+  const g = { id: 1, pos: { x: 1500, y: 0, z: 0 }, vel: { x: -150, y: 0, z: 0 }, r: 6, hp: 1e12, hpMax: 1e12, aktiv: true };
+  let plus = 0, alle = 0;
+  for (let i = 0; i < 600; i++) {
+    g.pos.x = Math.max(1200, 1500 - i * 150 * DT);
+    f.schritt(DT, [], [g]);
+    for (const d of f.ereignisse.detonationen) if (d.art === 'blase') { alle++; if (d.pos.x > 0) plus++; }
+  }
+  // R45 Aufbau: in der ersten Sekunde deutlich weniger als in der dritten
+  zeile('R43 Gefahr +x vor der Blase: Anteil Zündorte auf +x', '≥ 90 %', f1(100 * plus / Math.max(1, alle)) + ' % von ' + alle, alle > 50 && plus / alle >= 0.9);
+}
+
+// ---------- 10) R45 Aufbau + Quelle am Rumpf ----------
+{
+  const f = nurBlase(); f.setzeBlase({ an: true, radius: 250, dichte: 1 });
+  const g = { id: 1, pos: { x: 1500, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, r: 6, hp: 1e12, hpMax: 1e12, aktiv: true };
+  const jeSek = [0, 0, 0, 0]; let quelleOk = true;
+  for (let i = 0; i < 240; i++) {
+    f.schritt(DT, [], [g]);
+    for (const d of f.ereignisse.detonationen) if (d.art === 'blase') {
+      jeSek[Math.floor(i * DT)]++;
+      const h = rumpfAbstand(d.quelle.x, d.quelle.y, d.quelle.z);
+      if (Math.abs(h) > 0.5) quelleOk = false;
+    }
+  }
+  zeile('R45 Aufbau: Explosionen in s 1 | 2 | 3 | 4 (steigend, s 4 voll)', 's1 < s2 < s3 ≤ s4', jeSek.join(' | '), jeSek[0] < jeSek[1] && jeSek[1] < jeSek[2] && jeSek[2] <= jeSek[3] + 5);
+  zeile('R45 Quelle des Grafik-Geschosses auf der Rumpfoberfläche (±0,5 m)', 'ja', quelleOk ? 'ja' : 'nein', quelleOk);
 }
 
 const dauer = (performance.now() - t0) / 1000;

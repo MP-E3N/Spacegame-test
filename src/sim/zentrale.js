@@ -141,12 +141,12 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     takt: 0, alarm: Z.alarmStart,
     energie: { ...Z.energieStandard },
     // R31: zuweisung[turm] = zielId oder −1 (automatisch); zugewiesen = Anzahl ≠ −1 (fester Vorrat)
-    waffen: { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zuweisung: new Int32Array(TURM_MAX).fill(-1), zugewiesen: 0,
+    waffen: { frei: true, modus: 'sperrfeuer', munition: 'panzer', zielVorgabe: null, zuweisung: new Int32Array(TURM_MAX).fill(-1), zugewiesen: 0,
       // R34 (E-R34-1/2): Handsteuerung (fest, Befehle werden hineinkopiert) und Flak-Reichweite
       hand: { turm: -1, rx: 0, ry: 0, rz: 0, feuer: false, zuender: ZUENDER_HAND.standard, still: 0 },
       reichweite: FLAK_REICHWEITE.standard,
       // R37: Gatling-Munition. WARUM nicht in munition: MUN_CODE (Prüfsumme) und die Hauptbatterie kennen kein 'normal'
-      gatling: 'flak',
+      gatling: 'normal', // R43: Gatlings nur noch normale Munition
       // R38: Zielpriorität der Türme ('auto' | 'jaeger' | 'rakete', Nutzer: „Prioritäten setzen können, Jäger, Rakete“)
       prioritaet: 'auto',
       // R40 (E-R40-6, Nutzer: „die Gatlinguns auf Zielfeuer umstellen“): 'mit' = Gatlings folgen modus,
@@ -194,7 +194,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
   function zuruecksetzen() {
     zustand.takt = 0; zustand.alarm = Z.alarmStart;
     Object.assign(zustand.energie, Z.energieStandard);
-    Object.assign(zustand.waffen, { frei: true, modus: 'sperrfeuer', munition: 'auto', zielVorgabe: null, zugewiesen: 0 });
+    Object.assign(zustand.waffen, { frei: true, modus: 'sperrfeuer', munition: 'panzer', zielVorgabe: null, zugewiesen: 0 });
     zustand.waffen.zuweisung.fill(-1);
     handAus(); zustand.waffen.reichweite = FLAK_REICHWEITE.standard; // R34
     zustand.waffen.gatling = 'flak'; // R37

@@ -146,7 +146,7 @@ export const BEFEHLE = {
     feuer: { frei: (f) => typeof f === 'boolean' },
     modus: { modus: (m) => m === 'sperrfeuer' || m === 'zielfeuer' },
     munition: { munition: (m) => m === 'auto' || m === 'flak' || m === 'panzer' },
-    gatlingMunition: { munition: (m) => m === 'flak' || m === 'normal' }, // R37
+    gatlingMunition: { munition: (m) => m === 'normal' }, // R37, R43: Flak für Gatlings entfernt
     prioritaet: { wert: (w) => w === 'auto' || w === 'jaeger' || w === 'rakete' }, // R38: Zielpriorität der Türme
     gatlingModus: { wert: (w) => w === 'mit' || w === 'zielfeuer' || w === 'sperrfeuer' }, // R40: eigener Gatling-Modus
     zielVorgabe: { zielId: (z) => z === null || (ganz(z) && z > 0) },

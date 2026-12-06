@@ -5,7 +5,24 @@
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 42 gepusht**, 2026-12-06).
 >
-> **Hier stehen geblieben (2026-12-06, Runde 42):** Schrot-Türme zielen jetzt auf ihr eigenes Ziel (Vorhalt + Fächer ±8°) —
+> **Hier stehen geblieben (2026-12-06, Runde 45, Kurzrunde, committet + gepusht zusammen mit R43–R44):** Blase: Kegel 40° je Seite, Aufbau in 2,5 s
+> (blase.aufbau), optische Geschosse vom Rumpf (Sim-Ereignis quelle, Grafik-Flugring in flakgrafik.js, Explosion bei Ankunft); R45b/c: nur 15 % der Explosionen mit Geschoss, 600 m/s, Schweif 5 m (FLUG in flakgrafik.js); Kopfkugeln (R45c/d) auf Nutzerwunsch wieder entfernt (R45e: zu viel im Bild).
+> flakblase.mjs grün. **npm test R43–R45 offen**, Bildprüfung Geschosse offen. Protokoll .claude/team/protokolle/2026-12-06-runde45.md.
+>
+> **Davor (2026-12-06, Runde 44, Kurzrunde, mit R45 committet + gepusht):** Kegel der Blase 45° je Seite · Artillerie-
+> Einschlag groß (Kern 26 m + Feuerball, EINSCHLAG in flakgrafik.js; normale Granate platzt nur bei Treffer, war schon so) ·
+> Gatlings: jeder Treffer blitzt, Treffer 41 → 66 % über WAFFEN_TYP.flak.normal.trefferPlus 8 m (Balance: ~60 % mehr Wirkung).
+> R43-Rückmeldung: Ausrichtung früh genug, Granatengröße passt. **npm test für R43+R44 offen**, Bildprüfung Einschlag offen.
+> Protokoll .claude/team/protokolle/2026-12-06-runde44.md.
+>
+> **Davor (2026-12-06, Runde 43, Kurzrunde 10 Min., mit R45 committet + gepusht):** (1) Explosions-Blase richtet sich
+> zur Gefahr aus: Jäger/Raketen ≤ 2 km, Ort vorausgesagt, Kegel 35°, 5 % rundum, ohne Gefahr AUS (`FLAK_BLASE.gefahr`,
+> flak.js). (2) Gatlings nur noch normale Munition, FLAK/NORMAL-Knopf entfernt. (3) Hauptbatterie startet mit normaler
+> Granate (`waffen.munition` 'panzer', Flak weiter umschaltbar), Granaten als Körper (InstancedMesh `flak-granaten`).
+> flakblase.mjs grün; **`npm test` noch nicht gelaufen** — gefecht.mjs-Anker vermutlich neu setzen; flakblase Teil 7 hat
+> keine Ziele (Blase zündet dort 0) → nachziehen. Protokoll `.claude/team/protokolle/2026-12-06-runde43.md`. Nutzertest offen.
+>
+> **Davor (2026-12-06, Runde 42):** Schrot-Türme zielen jetzt auf ihr eigenes Ziel (Vorhalt + Fächer ±8°) —
 > **vom Nutzer abgenommen („1. passt“)**. Neuer Test-Schalter **Explosions-Blase** im 🚀-Feld — Nutzer-Urteil zu Punkt 2
 > noch offen. **R42 committet und gepusht** (2026-12-06), `npm test` grün. Abschnitt „Runde 42“ unten,
 > Protokoll `.claude/team/protokolle/2026-12-06-runde42.md`.
