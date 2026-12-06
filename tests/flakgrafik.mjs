@@ -108,7 +108,14 @@ function rauchLauf(funken, mitZerleger) {
   const bef = LAFETTEN.map((l) => ({ turmId: l.id, zielId: null, punkt: { x: 0, y: 500, z: 900 }, feuer: true, toleranz: 0.03, zuender: 1.6, streuKugel: 150 }));
   for (let i = 0; i < 300; i++) {
     flak.schritt(DT, bef, []);
-    flak.ereignisse.zerlegungen = mitZerleger && i % 20 === 0 ? [{ pos: { x: 0, y: 500, z: 700 }, richtung: { x: 0, y: 0, z: 1 }, vel: { x: 0, y: 0, z: 950 }, turmIndex: 0 }] : [];
+    // WARUM leeren()/neu() statt neuer Liste (Prüfer R40): die Sim ruft im nächsten Schritt zerlegungen.leeren() auf —
+    // ein ersetztes Array hat diese Methode nicht (TypeError, npm test brach hier ab)
+    const Z = flak.ereignisse.zerlegungen; Z.leeren();
+    if (mitZerleger && i % 20 === 0) {
+      const e = Z.neu();
+      e.pos.x = 0; e.pos.y = 500; e.pos.z = 700; e.richtung.x = 0; e.richtung.y = 0; e.richtung.z = 1;
+      e.vel.x = 0; e.vel.y = 0; e.vel.z = 950; e.turmIndex = 0;
+    }
     grafik.nachSchritt(flak); grafik.aktualisiere(flak, 1, DT, i * DT, null);
   }
   const A = scene.getObjectByName('flak-rauch').geometry.attributes, n = grafik.zaehler.wolken;

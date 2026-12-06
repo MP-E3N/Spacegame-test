@@ -267,7 +267,7 @@ pruefeTreffer('Silberlanze', gs);
   const t0 = performance.now(), N = 600;
   for (let k = 0; k < N; k++) S.fl.zeichne(8 + k / 30);
   const ms = (performance.now() - t0) / N;
-  zeile('Zeichenzeit je Bild (17 Türme, 5 Kontakte)', '< 2 ms', ms.toFixed(3) + ' ms', ms < 2);
+  zeile(`Zeichenzeit je Bild (${g.flak.tuerme.length} Türme, 5 Kontakte)`, '< 2 ms', ms.toFixed(3) + ' ms', ms < 2);
   const h0 = process.memoryUsage().heapUsed;
   for (let k = 0; k < 3000; k++) S.fl.zeichne(30 + k / 30);
   const mb = (process.memoryUsage().heapUsed - h0) / 1048576;

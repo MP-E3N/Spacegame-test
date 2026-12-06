@@ -11,7 +11,8 @@
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER. MESSEN=1 → gibt nur die Anker aus (alter Stand).
 import * as THREE from 'three';
 import { erstelleGefecht } from '../src/sim/gefecht.js';
-import { registriereSchiff, sperrSektor } from '../src/sim/schiffe/index.js';
+import { registriereSchiff, sperrSektor, SCHIFFSDATEN } from '../src/sim/schiffe/index.js';
+import { WERTE } from '../src/sim/werte.js';
 import { koerperListe, profilPunkte, wendeK } from '../src/sim/form/form.js';
 import { formZuSchiff } from '../src/sim/form/bauteile.js';
 import { generiere, standardEinstellung } from '../src/sim/form/generator.js';
@@ -79,7 +80,12 @@ const LAEUFE = [['sperrfeuer', 'gerade', 3600], ['zielfeuer', 'manoever', 3600],
 // R38 (Sperrfeuer ohne Gegner, turmziel.js raumFeuer): Lauf 1 (Sperrfeuer) neu gemessen — WARUM: in der Wellenpause und
 // solange alle Angreifer > Reichweite + 400 m sind, bestreichen die Rohre die Räume nicht mehr (vorher 00a1494ca6868d6b).
 // Läufe 2 (Zielfeuer) und 3 (Halt) unverändert. Zweimal gemessen, gleich.
-const ANKER = ['db7c554f8887175f', '03a4b1b67e68ac4b', '42cfb6ec6d1b8815'];
+// R40 (Schiffbauer, Zerleger-Flak): vier neue Türme ids 17–20 am ENDE der Liste (Fingerabdruck hasht jeden Turm, die KI
+// verteilt die Zerleger eigene Wege, NORMAL nur noch Gatling-Zielfeuer E-R40-5). WARUM neue Anker: über ein registriertes
+// Bollwerk OHNE die Zerleger (ANKER_R39, Zeile unten) ist der Lauf weiter bitgleich zu den R38-Ankern — alle drei Läufe,
+// also auch Zielfeuer/Manöver. Neue Anker zweimal gemessen (Prüfer R40, c375343), gleich.
+const ANKER_R39 = ['db7c554f8887175f', '03a4b1b67e68ac4b', '42cfb6ec6d1b8815'];
+const ANKER = ['21d6e13ac3cf158c', '6a3ddec69d048cd2', 'bb2ee9faa9b7e83a'];
 if (process.env.MESSEN) {
   console.log(JSON.stringify(LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T).fp)));
   process.exit(0);
@@ -88,13 +94,18 @@ if (process.env.MESSEN) {
   const t0 = performance.now();
   const ist = LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T));
   const ok = ist.every((r, i) => r.fp === ANKER[i]);
-  zeile('Bollwerk-Gefecht bitgleich zu R23-Bezug (3 Läufe, Fingerabdruck alle 60 Takte)', 'gleich', ok ? `gleich (${ist.map((r) => r.schuesse).join('/')} Schüsse)` : ist.map((r) => r.fp).join(' / '), ok);
+  zeile('Bollwerk-Gefecht bitgleich zu R40-Bezug (3 Läufe, Fingerabdruck alle 60 Takte)', 'gleich', ok ? `gleich (${ist.map((r) => r.schuesse).join('/')} Schüsse)` : ist.map((r) => r.fp).join(' / '), ok);
   zeile('Bollwerk-Läufe schießen (Gegenprobe: Lauf ist nicht leer)', '> 0 Schüsse | Halt: 0', `${ist[0].schuesse} / ${ist[1].schuesse} | ${ist[2].schuesse}`, ist[0].schuesse > 0 && ist[1].schuesse > 0 && ist[2].schuesse === 0);
   const varianten = [() => erstelleGefecht({}), () => erstelleGefecht({ typ: 'bollwerk' })].map((neu) => sicher(() => lauf(neu(), 'sperrfeuer', 'gerade', 3600).fp, (e) => 'WIRFT ' + e.message));
   zeile('erstelleGefecht({}) und ({ typ: "bollwerk" }) = erstelleGefecht()', 'gleich', varianten.every((v) => v === ANKER[0]) ? 'gleich' : varianten.join(' / '), varianten.every((v) => v === ANKER[0]));
   const g = erstelleGefecht(); g.schritt(DT, steuer(0, 'gerade'), flakBefehl('sperrfeuer')); g.schiff.z.pos.x += 1e-9;
   const verf = lauf(g, 'sperrfeuer', 'gerade', 600, null, 1).fp, rein = lauf(erstelleGefecht(), 'sperrfeuer', 'gerade', 601).fp;
   zeile('Gegenprobe: 1e-9 m Versatz am Schiff ändert den Fingerabdruck', 'anders', verf !== rein ? 'anders' : 'GLEICH', verf !== rein);
+  // R40: Bollwerk ohne Zerleger (Türme 0–16) = Stand R39 bitgleich — WARUM: beweist, dass die neuen Türme die alten
+  // nicht verschieben (Nachbar-Sperre über hindernisse, KI-Räume, Pools) und der gatlingModus-undefined-Pfad alt bleibt
+  registriereSchiff('bollwerk_ohne_zerleger', { ...SCHIFFSDATEN.bollwerk, tuerme: SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ !== 'zerleger') }, WERTE.bollwerk);
+  const r39 = LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht({ typ: 'bollwerk_ohne_zerleger' }), m, f, T).fp);
+  zeile('R40: Bollwerk ohne die 4 Zerleger = R39-Anker (3 Läufe)', 'gleich', r39.every((h, i) => h === ANKER_R39[i]) ? 'gleich' : r39.join(' / '), r39.every((h, i) => h === ANKER_R39[i]));
   zeile('Laufzeit Bollwerk-Teil', 'Info', `${((performance.now() - t0) / 1000).toFixed(1)} s`, true);
 }
 

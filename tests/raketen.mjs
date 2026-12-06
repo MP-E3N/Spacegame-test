@@ -13,6 +13,8 @@
 import { erstelleGefecht } from '../src/sim/gefecht.js';
 import { pruefeBefehl } from '../src/netz/stationsbefehle.js';
 import { RAKETE } from '../src/sim/waffen/raketen.js';
+import { registriereSchiff, SCHIFFSDATEN } from '../src/sim/schiffe/index.js';
+import { WERTE } from '../src/sim/werte.js';
 import { performance } from 'node:perf_hooks';
 
 const START = performance.now(), DT = 1 / 60;
@@ -23,8 +25,8 @@ const zeile = (groesse, ziel, wert, ok, hart = true) => {
   zeilen.push({ groesse, ziel: String(ziel), wert: String(wert), ok: ok ? 'ok' : hart ? 'FEHLER' : 'WARN' });
 };
 const STILL = { hebel: 0 };
-function leer(fb = {}) {
-  const g = erstelleGefecht();
+function leer(fb = {}, typ = null) {
+  const g = typ ? erstelleGefecht({ typ }) : erstelleGefecht();
   g.befehl({ art: 'wellen', an: false }); g.schritt(DT, STILL, fb); g.befehl({ art: 'leeren' }); g.schritt(DT, STILL, fb);
   return g;
 }
@@ -75,8 +77,12 @@ const lauf = (g, s, fb = {}) => { for (let t = 0; t < s * 60; t++) g.schritt(DT,
 {
   const ok = pruefeBefehl({ station: 'waffen', art: 'prioritaet', wert: 'rakete' }), nein = pruefeBefehl({ station: 'waffen', art: 'prioritaet', wert: 'torpedo' });
   zeile('4 Schema prioritaet rakete | torpedo', 'ok | abgewiesen', `${ok.ok ? 'ok' : 'abgewiesen'} | ${nein.ok ? 'ok' : 'abgewiesen'}`, ok.ok && !nein.ok);
+  // R40 (Prüfer): Bollwerk OHNE die 4 Zerleger — WARUM: mit ihnen fallen die 6 Boote in ~3 s (Prioritaet JÄGER) bzw. alle
+  // Raketen (RAKETE), danach zielen alle Türme auf die übrige Art und der Anteil sagt nichts mehr über die Priorität
+  // (gemessen 51 % | 50 %). Ohne Zerleger ist der Lauf bitgleich zu R39 (tests/gefecht.mjs). Zerleger + Priorität: offen.
+  registriereSchiff('bollwerk_ohne_zerleger', { ...SCHIFFSDATEN.bollwerk, tuerme: SCHIFFSDATEN.bollwerk.tuerme.filter((t) => t.typ !== 'zerleger') }, WERTE.bollwerk);
   const zaehle = (prio) => {
-    const g = leer();
+    const g = leer({}, 'bollwerk_ohne_zerleger');
     g.zentrale.befehl({ station: 'waffen', art: 'prioritaet', wert: prio });
     g.zentrale.befehl({ station: 'waffen', art: 'modus', modus: 'zielfeuer' });
     g.befehl({ art: 'spawn', typ: 'boot', anzahl: 6, abstand: 1600, peilung: 0.3 });
