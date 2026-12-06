@@ -10,7 +10,7 @@ import { STREU_REGLER } from '../sim/ki/turmziel.js';
 import { WAFFEN_REGLER } from '../sim/waffen/flak.js';
 import { erstelleReglerfeld } from './regler.js';
 import { erstelleFlakLabor } from '../sim/flaklabor.js';
-import { STANDARD_SEKTOR, LABOR_LAFETTEN, LABOR_ARTEN } from '../sim/waffen/lafetten.js';
+import { STANDARD_SEKTOR, LABOR_LAFETTEN, LABOR_ARTEN, LABOR_VORRAT } from '../sim/waffen/lafetten.js';
 import { turm, materialien } from '../grafik/schiff/bauteile.js';
 import { erstellePruefstand } from './pruefstand.js';
 import { erstelleDrohnenGrafik } from './drohnen.js';
@@ -53,7 +53,7 @@ const turmModelle = LABOR_LAFETTEN.map((l) => turm(turmGruppe, turmMats, l, { ga
 const grafik = erstelleFlakGrafik(bild.scene, bild.camera, { turmModelle });
 const drohnenGrafik = erstelleDrohnenGrafik(bild.scene, 16);
 // WARUM größerer Vorrat: 11 Türme mit Gatling (36/s) und Zerleger (×7 Geschosse) sprengen 256/96 (Frühwarnung Waffentechniker).
-const labor = erstelleFlakLabor({ lafetten: LABOR_LAFETTEN, vorrat: { geschosse: 1024, splitter: 512 } });
+const labor = erstelleFlakLabor({ lafetten: LABOR_LAFETTEN, vorrat: LABOR_VORRAT });
 // folgen (Runde 7, Nutzerwunsch): Flak-Schirm zieht mit den Gegnern mit; +/− setzt einen festen Abstand (folgen aus), F schaltet um.
 // v0 (Runde 8): gilt für neu abgefeuerte Granaten; die KI rechnet den Vorhalt mit dem v0 der Türme.
 // streu (Runde 11): Schieberegler für die Streuung — Standardwerte aus der KI-Tabelle (eine Quelle), Sim liest sie je Takt.
