@@ -604,7 +604,9 @@ function freieRichtung(t) {
         const mw = t.muendungWelt;
         ortFehler = Math.max(ortFehler, Math.hypot(s.pos.x - mw.x, s.pos.y - mw.y, s.pos.z - mw.z));
       }
-      for (const d of flak.ereignisse.detonationen) {
+      // R40: Zerleger-Türme zerlegen sich am befohlenen Punkt (Ereignis zerlegungen) — ihre Teile (Sorte 8) zünden ~120 m
+      // weiter und gehören nicht in diesen Vergleich
+      for (const d of [...flak.ereignisse.detonationen.filter((x) => x.sorte !== 8), ...flak.ereignisse.zerlegungen]) {
         // zurück in Schiffs-Lokal (Schiff fliegt gleichförmig, keine Drehung → exakt bis auf den Bruch im Schritt)
         const lok = dreheQ(konj(q), { x: d.pos.x - pos.x, y: d.pos.y - pos.y, z: d.pos.z - pos.z });
         let best = Infinity;
@@ -749,7 +751,8 @@ function schiffLauf(startwert) {
   const reihenfolge = lafetten.map((l) => l.id).join(',') === BW.tuerme.map((t) => t.id).join(',');
   const fl0 = schiffsFlak(81), schwere = fl0.tuerme.filter((t) => t.typ === 'schwer').length;
   const felder = fl0.tuerme.every((t) => t.typ === t.lafette.typ && t.munition === 'flak' && t.nachladen === 0 && t.spin === 0 &&
-    t.v0 === (t.typ === 'schwer' ? WAFFEN_TYP.schwer.flak.v0 : WAFFEN_TYP.flak.v0));
+    t.v0 === (t.typ === 'schwer' ? WAFFEN_TYP.schwer.flak.v0 : t.typ === 'zerleger' ? WAFFEN_TYP.zerleger.v0 : WAFFEN_TYP.flak.v0) && // R40
+    t.gatling === (t.typ === 'flak'));
   zeile('R23 schiffsLafetten: alle Türme in Schiffs-Reihenfolge, Zustand typ/munition/v0/nachladen/spin', `${BW.tuerme.length} Türme, 3 schwer, Felder ok`,
     `${lafetten.length} Türme (${schwere} schwer), Reihenfolge ${reihenfolge ? 'gleich' : 'ANDERS'}, Felder ${felder ? 'ok' : 'FALSCH'}`,
     lafetten.length === BW.tuerme.length && schwere === 3 && reihenfolge && felder);
