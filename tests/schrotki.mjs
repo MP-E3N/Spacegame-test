@@ -4,19 +4,18 @@
 //   A) Bitgleich: Bollwerk-Türme 0–20 geben mit 4 angehängten Schrot-Türmen exakt dieselben Befehle wie ohne
 //      (Sperr-/Zielfeuer, gatlingModus, Schrot an/aus, Radius, Hand und Zuweisung auf einen Schrot-Turm)
 //   B) Bahn: Befehlstempo je Achse ≤ Richttempo, nie ein Ziel, Abdeckung der erreichbaren Richtungs-Zellen je 3 s
-//      (Ladungen mit 16 Kugeln im Kegel nachgebildet — die echte Waffe kommt vom Waffentechniker), Zeit bis 90 %
+//      (Ladungen im Kegel nachgebildet, Kugelzahl aus WAFFEN_TYP.schrot), Zeit bis 90 %; Verweilen im Sektor
+//      (Nachauftrag R41): Anteil ≤ anteilMax, Richtung zur Bedrohung, Abdeckung rundum je 10 s, sofort bei neuer Bedrohung
 //   C) Feuer: ohne Bedrohung 0, Beginn am Rand (Jäger, Rakete, Radius 50/400, Klemmung, ohne kugeln), Nachlauf,
 //      Feuer halt / Schrot aus / Typ aus, unabhängig von der Priorität
 //   D) Rechenzeit (Schrot-Anteil je Takt) · E) Gleichlauf und zuruecksetzen()
-// Plätze Bollwerk wie Schiffbauer-Vorschlag (x 0: oben z 76/−122, unten z 86/−122). Schiff steht im Ursprung
+// Plätze: die Schrot-Türme des Bollwerks (ids 21–24, Schiffbauer R41). Schiff steht im Ursprung
 // (Schiffsrahmen = Welt). Ersatz-Turm: keiner — gemessen wird der BEFEHL (die KI entscheidet, die Waffe führt aus).
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import { performance } from 'node:perf_hooks';
 import { erstelleTurmKi, TURMKI } from '../src/sim/ki/turmziel.js';
 import { erstelleAngreifer } from '../src/sim/ki/angreifer.js';
 import { SCHIFFSDATEN, rumpfSperre } from '../src/sim/schiffe/index.js';
-import { alleTeile } from '../src/sim/schiffe/rumpf.js';
-import { turmDaten } from '../src/sim/schiffe/turm.js';
 import { erstelleFlak, WAFFEN_TYP, schrotRadiusWert } from '../src/sim/waffen/flak.js';
 import { zufall } from '../src/sim/zufall.js';
 
@@ -32,10 +31,10 @@ const f1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
 const umbruch = (a) => a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
 
 // ---------- Aufbau: Bollwerk + 4 Schrot-Türme hinten angehängt ----------
-const B = SCHIFFSDATEN.bollwerk, ALT = B.tuerme, VOLL = [0, Math.PI], KUG = B.kugeln;
-const SCHROT = [[76, true], [-122, true], [86, false], [-122, false]]
-  .map(([z, oben], k) => turmDaten(ALT.length + k, { x: 0, z, oben, typ: 'schrot', s: 1, gier: VOLL, nick: [-0.15, 1.45] }, alleTeile(B.teile)));
+// WARUM ALT = ohne Schrot: der Vergleich A braucht das Bollwerk von R40 (Schrot-Türme hängen hinten an, ids 21–24)
+const B = SCHIFFSDATEN.bollwerk, KUG = B.kugeln, ALT = B.tuerme.filter((l) => l.typ !== 'schrot'), SCHROT = B.tuerme.filter((l) => l.typ === 'schrot');
 const LAF = ALT.concat(SCHROT), NA = ALT.length, IS = SCHROT.map((l, k) => NA + k);
+if (SCHROT.length !== 4 || B.tuerme.some((l, i) => l !== LAF[i])) throw new Error('Bollwerk: erwartet 21 alte + 4 Schrot-Türme am Ende');
 const rumpf = (l) => rumpfSperre(l, B.teile);
 const flakAlt = erstelleFlak({ lafetten: ALT, schiff: { hindernisse: ALT, rumpf } });
 const flakNeu = erstelleFlak({ lafetten: LAF, schiff: { hindernisse: LAF, rumpf } });
@@ -99,7 +98,8 @@ const ziel = (id, art, p, v) => ({ id, aktiv: true, angriff: false, r: 6, hp: 10
     zeigen.join(' · '), alleGleich);
 }
 
-// ---------- B) Bahn, Befehlstempo, Abdeckung ----------
+// ---------- B) Bahn, Befehlstempo, Abdeckung, Verweilen ----------
+const BEF0 = { modus: 'sperrfeuer', feuerFrei: true, folgen: true };
 // Richtungs-Zellen flächengleich: 12 Gier-Sektoren × 6 Bänder in y (je 1/3) = 72 Zellen à 0,175 sr (≈ 24° × 24°)
 const NG = 12, NB = 6;
 const zelle = (dx, dy, dz) => {
@@ -122,11 +122,17 @@ const erreichbarZ = new Uint8Array(NG * NB);
   for (let z = 0; z < NG * NB; z++) erreichbarZ[z] = treffer[z] >= 0.25 * alle[z] ? 1 : 0;
 }
 const nErreichbar = erreichbarZ.reduce((a, b) => a + b, 0);
-/** Lauf mit dauernder Bedrohung: Abdeckung je Fenster, Befehlstempo, Feueranteil. */
+// Bedrohung für B: steht 220 m vor dem Rumpf an Backbord auf Rumpfhöhe — WARUM dort: die oberen Rohre erreichen sie,
+// die unteren nicht (Rumpfschatten) → B prüft beides (Verweilen nur, wo der Sektor erreichbar ist)
+const PB = { x: 250, y: 2, z: 0 };
+const sektorErreichbar = (i) => { const l = LAF[i], m = zapfen(l), [g, n] = turmWinkel(l, PB.x - m.x, PB.y - m.y, PB.z - m.z); return flakNeu.erreichbar(i, g, n); };
+const nSektor = IS.filter(sektorErreichbar).length;
+/** Lauf mit dauernder Bedrohung (Ziel PB): Abdeckung je 3 s und je 10 s,
+ *  Befehlstempo, Feueranteil, Anteil im Sektor. */
 function bahnLauf(ki, T, befehl = { modus: 'sperrfeuer', feuerFrei: true, folgen: true }) {
-  const ziele = [ziel(1, 'boot', { x: 60, y: 0, z: 0 }, { x: 0, y: 0, z: 0 })]; // 100 m vor dem Rumpf → dauernd bedroht
-  const rnd = zufall(77), FEN = 180, fensterHit = new Uint8Array(NG * NB), gesamt = new Uint8Array(NG * NB);
-  const vor = IS.map(() => null), deckung = [];
+  const ziele = [ziel(1, 'boot', PB, { x: 0, y: 0, z: 0 })];
+  const rnd = zufall(77), FEN = 180, FEN10 = 600, fensterHit = new Uint8Array(NG * NB), f10 = new Uint8Array(NG * NB), gesamt = new Uint8Array(NG * NB);
+  const vor = IS.map(() => null), deckung = [], deckung10 = [];
   let maxG = 0, maxN = 0, mitZiel = 0, feuer = 0, takte = 0, bis90 = -1, ladungen = 0;
   const u = { x: 0, y: 0, z: 0 }, w = { x: 0, y: 0, z: 0 };
   for (let k = 0; k < T; k++) {
@@ -151,7 +157,7 @@ function bahnLauf(ki, T, befehl = { modus: 'sperrfeuer', feuerFrei: true, folgen
           w.x = u.x * ct + (px * Math.cos(ph) + qx * Math.sin(ph)) * st;
           w.y = u.y * ct + (py * Math.cos(ph) + qy * Math.sin(ph)) * st;
           w.z = u.z * ct + (pz * Math.cos(ph) + qz * Math.sin(ph)) * st;
-          const z = zelle(w.x, w.y, w.z); fensterHit[z] = 1; gesamt[z] = 1;
+          const z = zelle(w.x, w.y, w.z); fensterHit[z] = 1; f10[z] = 1; gesamt[z] = 1;
         }
       }
     });
@@ -160,23 +166,67 @@ function bahnLauf(ki, T, befehl = { modus: 'sperrfeuer', feuerFrei: true, folgen
       let c = 0; for (let z = 0; z < NG * NB; z++) c += fensterHit[z] & erreichbarZ[z];
       deckung.push(c / nErreichbar); fensterHit.fill(0);
     }
+    if (k % FEN10 === FEN10 - 1) {
+      let c = 0; for (let z = 0; z < NG * NB; z++) c += f10[z] & erreichbarZ[z];
+      deckung10.push(c / nErreichbar); f10.fill(0);
+    }
   }
   const mittel = deckung.reduce((a, b) => a + b, 0) / deckung.length, min = Math.min(...deckung);
-  return { maxG, maxN, mitZiel, feuerAnteil: feuer / takte, mittel, min, bis90, ladungen };
+  const mittel10 = deckung10.reduce((a, b) => a + b, 0) / deckung10.length, min10 = Math.min(...deckung10);
+  const st = ki.statistik;
+  return { maxG, maxN, mitZiel, feuerAnteil: feuer / takte, mittel, min, mittel10, min10, bis90, ladungen,
+    sektor: st.schrotTakte ? st.schrotSektor / st.schrotTakte : 0 };
 }
 {
+  // B1: Bahn allein (Verweilen abgeschaltet) — WARUM eigener Lauf: die Grundbahn muss die Blase für sich rundum füllen
+  const SKv = { ...SK };
+  SK.anteilMax = 0; SK.anteilWieder = -1;
+  const r1 = bahnLauf(neuKi(), 3600);
+  Object.assign(SK, SKv);
+  zeile(`B1 Bahn allein: Abdeckung erreichbarer Richtungs-Zellen je 3 s (${nErreichbar} von ${NG * NB} Zellen à 24°, Ladung nachgebildet)`, '≥ 65 % (Mittel) · ≥ 50 % (Min)',
+    `${f1(100 * r1.mittel)} % · ${f1(100 * r1.min)} %`, r1.mittel >= 0.65 && r1.min >= 0.5);
+  zeile('B1 Bahn allein: Zeit bis 90 % der erreichbaren Zellen getroffen · Anteil im Sektor', '≤ 10 s · 0', `${f1(r1.bis90)} s · ${f1(100 * r1.sektor)} %`, r1.bis90 > 0 && r1.bis90 <= 10 && r1.sektor === 0);
+  // B2: mit Verweilen (Standard)
   const r = bahnLauf(neuKi(), 3600);
+  // Anteil über alle 4 Rohre; die Rohre ohne Sicht auf den Sektor verweilen nie
+  zeile(`B2 Verweilen: Anteil der Rohr-Takte im Sektor (Bedrohung dauernd, 60 s, ${nSektor} von 4 Rohren erreichen ihn)`, `≤ ${f1(100 * SK.anteilMax + 2)} % · > 10 %`, `${f1(100 * r.sektor)} %`, r.sektor <= SK.anteilMax + 0.02 && r.sektor > 0.1);
+  zeile('B2 Verweilen: Abdeckung rundum je 10 s (Mittel · Min)', '≥ 80 % · ≥ 70 %', `${f1(100 * r.mittel10)} % · ${f1(100 * r.min10)} %`, r.mittel10 >= 0.8 && r.min10 >= 0.7);
+  zeile('B2 Verweilen: Abdeckung je 3 s (Info)', 'Info', `${f1(100 * r.mittel)} % · ${f1(100 * r.min)} %`, true);
   const rg = ST.richtGeschw[0] / GRAD, rn = ST.richtGeschw[1] / GRAD;
   zeile('B Befehlstempo Gier · Nick (max, 4 Rohre, 60 s)', `≤ ${f1(rg)} · ≤ ${f1(rn)} °/s`, `${f1(r.maxG / GRAD)} · ${f1(r.maxN / GRAD)} °/s`,
     r.maxG <= ST.richtGeschw[0] + 1e-9 && r.maxN <= ST.richtGeschw[1] + 1e-9);
   zeile('B nie ein Einzelziel (zielId ≠ null)', '0 Takte', r.mitZiel, r.mitZiel === 0);
   zeile('B Feueranteil bei dauernder Bedrohung (Rest: Richtung im Rumpfschatten)', '≥ 80 %', `${f1(100 * r.feuerAnteil)} %`, r.feuerAnteil >= 0.8);
-  zeile(`B Abdeckung erreichbarer Richtungs-Zellen je 3 s (${nErreichbar} von ${NG * NB} Zellen à 24°, Ladung nachgebildet)`, '≥ 70 % (Mittel) · ≥ 55 % (Min)',
-    `${f1(100 * r.mittel)} % · ${f1(100 * r.min)} %`, r.mittel >= 0.7 && r.min >= 0.55);
-  zeile('B Zeit bis 90 % der erreichbaren Zellen getroffen', '≤ 10 s', `${f1(r.bis90)} s`, r.bis90 > 0 && r.bis90 <= 10);
+  // B3: neue Bedrohung nach Ruhe → alle Rohre, die den Sektor erreichen, verweilen sofort (Anteil 0 nach Ruhe)
+  { const ki = neuKi(), zi = [ziel(1, 'boot', PB, { x: 0, y: 0, z: 0 })]; zi[0].aktiv = false;
+    for (let k = 0; k < 1200; k++) ki.schritt(DT, BEF0, zi, null);
+    zi[0].aktiv = true;
+    let sofort = -1, ankunft = 0; const nach = [];
+    const an = IS.map(() => -1);
+    for (let k = 0; k < 300; k++) {
+      const bb = ki.schritt(DT, BEF0, zi, null);
+      if (k === 0) sofort = IS.filter((i) => ki.schrot.verweilt[i]).length;
+      IS.forEach((i, q) => {
+        if (!ki.schrot.verweilt[i]) return;
+        const m = zapfen(LAF[i]), b = bb[i], dx = b.punkt.x - m.x, dy = b.punkt.y - m.y, dz = b.punkt.z - m.z;
+        const zx = PB.x - m.x, zy = PB.y - m.y, zz = PB.z - m.z;
+        const w = Math.acos(Math.max(-1, Math.min(1, (dx * zx + dy * zy + dz * zz) / (L(dx, dy, dz) * L(zx, zy, zz)))));
+        if (an[q] < 0 && w <= 1.2 * SK.sektorHalb) an[q] = k;
+        if (an[q] >= 0) nach.push(w);
+      });
+    }
+    for (const a of an) if (a >= 0) ankunft = Math.max(ankunft, a * DT);
+    const ankAlle = an.filter((a) => a >= 0).length;
+    nach.sort((x, y) => x - y);
+    const med = nach.length ? nach[nach.length >> 1] : NaN;
+    zeile('B3 neue Bedrohung nach 20 s Ruhe: Rohre im Sektor im ersten Takt (alle, die ihn erreichen)', `${nSektor} von 4`, `${sofort} von 4`, sofort === nSektor && nSektor >= 2);
+    // WARUM ≤ 3,5 s: Wendung höchstens 180° bei 0,9 · 60°/s; danach bestreicht das Rohr ± sektorHalb um die Bedrohung
+    zeile('B3 Rohre am Sektor (Winkel ≤ 1,2 · sektorHalb): Anzahl · spätestens nach · Median-Winkel danach', `${nSektor} · ≤ 3,5 s · ≤ ${f1(1.2 * SK.sektorHalb / GRAD)}°`,
+      `${ankAlle} · ${f1(ankunft)} s · ${f1(med / GRAD)}°`, ankAlle === nSektor && ankunft <= 3.5 && med <= 1.2 * SK.sektorHalb); }
   // WARUM nicht 80 % je 3 s (Ziel der PL): je Fenster schafft ein Rohr bei Richttempo 60/50°/s ≈ 3 rad Weg × 0,5 rad
   // Kegelbreite ≈ 1,5 sr, 4 Rohre ≈ 6 sr von 4π — aufeinanderfolgende Ladungen überdecken sich zwangsläufig (≤ 13° Weg
-  // je 0,25 s bei 15° Kegel). Gemessen 0,7 → 65 %, 0,95 → 73 %; mehr ginge nur über schnellere Türme oder mehr Rohre.
+  // je 0,25 s bei 15° Kegel). Gemessen (16 Kugeln) 0,7 → 65 %, 0,95 → 73 %; mit 12 Kugeln (Waffe R41) 0,9 → 67 %.
+  // Mehr ginge nur über schnellere Türme oder mehr Rohre; rundum je 10 s sind es > 90 %.
 }
 
 // ---------- C) Feuerbedingung ----------
