@@ -83,12 +83,24 @@
 //          befehl.typen = { zwilling, gatling, schwer, zerleger } (Labor, fehlt = an; Typ aus lafette.art): abgeschaltete
 //          Türme verlassen alle Gruppen (Räume, Killzone, Zielwahl) und feuern nicht. Ohne Zerleger/typen/gatlingModus
 //          bitgleich R39. erstelleTurmKi(...).zerleger = { mitte (Float64Array 3n, Fächermitte), gueltig (Uint8Array n) }.
+//        · R41 Schrot (Nutzer: „zielt NICHT auf einzelne Ziele, sondern feuert dauernd und füllt den ganzen Raum der
+//          Blase mit Flak … letzte Nahverteidigung“; Protokoll R41 E-R41-2/-4): lafetten enthalten auch `typ: 'schrot'`.
+//          Schrot gehört KEINER Feuerart (nicht in teil[], Räumen, Killzone, Zielwahl, gatlingModus, Zuweisung, Hand) und
+//          wählt nie ein Ziel. Jedes Rohr fährt eine stetige Bahn über sein GANZES Schussfeld (Gier dreht durch bzw.
+//          Dreieck, Nick Dreieck; je Achse ≤ TURMKI.schrot.tempo · Richttempo). befehle[i].punkt = Zapfen + Richtung ·
+//          (Radius + sicher) — nur die RICHTUNG zählt, die Zündabstände verteilt die Waffe (befehle[i].schrotRadius setzt
+//          sim/gefecht.js nach der KI); toleranz = halber Kegel, zielId null, keine Leuchtspur.
+//          Feuer: befehl.schrot !== false UND feuerFrei UND ein aktives Ziel (jede Art, unabhängig von prioritaet) mit
+//          Rumpfabstand ≤ R + max(randMin, Annäherung · randZeit), danach nachlauf s weiter; R = schrotRadiusWert(
+//          befehl.schrotRadius). Rumpfabstand über die Option `kugeln` (Schiffs-lokal), ohne kugeln Abstand zur Mitte.
+//          befehl.typen.schrot === false → schweigt. Ohne Schrot-Türme bitgleich R40. erstelleTurmKi(...).schrot =
+//          { bedroht, rest, radius } (Seite/Tests).
 // REGEL: Die KI ENTSCHEIDET, die Waffen (flak.js) FÜHREN AUS (Richten mit Grenzen, Feuern bei `ausgerichtet`).
 //        Simulation: kein DOM, kein Math.random, fester Schritt; keine neuen Objekte im Schritt.
 //        Abschuss-Zeitpunkt = aktuelle Drohnen-Lage (Schrittfolge Drohnen → Turm-KI → Waffen).
 import { zufall } from '../zufall.js';
 import { LAFETTEN, BATTERIE_MITTE, STANDARD_SEKTOR } from '../waffen/lafetten.js';
-import { FLAK, WAFFEN_REGLER, WAFFEN_TYP, zerlegerFaecher } from '../waffen/flak.js';
+import { FLAK, WAFFEN_REGLER, WAFFEN_TYP, zerlegerFaecher, SCHROT_RADIUS, schrotRadiusWert } from '../waffen/flak.js';
 
 // Deckel der Waffe (R10, Entscheidung 1): die KI liest sie aus FLAK, statt sie doppelt zu führen (· Entfernung ab Mündung).
 export const DECKEL = { querHell: FLAK.deckelQuerLeucht, querDunkel: FLAK.deckelQuer, laengs: FLAK.deckelTiefe };
@@ -242,6 +254,15 @@ export const TURMKI = {
     // liegen weit auseinander, nach N Schritten war jede Zelle genau einmal dran.
     gold: 0.618034,
   },
+  // R41 Schrot (E-R41-2). tempo = Anteil des Richttempos je Achse (WAFFEN_TYP.schrot.richtGeschw); Gier dreht gleichförmig
+  // durch (bzw. Dreieck), Nick läuft im Dreieck gleichförmig. WARUM stetig: der Turm folgt der Bahn ohne Rückstand, bleibt
+  // ausgerichtet und feuert im Lauf (Lehre R7: Sprünge im Befehl kosten Feuerzeit). Bei 0,25 s Ladungsabstand wandert
+  // das Rohr ≤ 13° je Ladung (< Kegel 15°) → lückenlos. WARUM 0,9 und kein flächengleiches Nick-Tempo: die Abdeckung je
+  // 3 s wächst mit dem Weg der Rohre (Messung tests/schrotki.mjs, 4 Rohre Bollwerk, 72 Richtungs-Zellen):
+  // tempo 0,7 → 65 %/90 % nach 5,9 s · 0,95 → 73 %/5,0 s; Nick schneller am Zenit (min(1, 0,3 / cos)) → 59 %/8,5 s.
+  // rand: Feuer ab Rumpfabstand ≤ R + max(randMin, Annäherung · randZeit); nachlauf s weiter (kein Flackern am Rand).
+  // gold: Phasen der Rohre einer Seite (oben/unten) im goldenen Schnitt versetzt → nie dieselbe Stelle gleichzeitig.
+  schrot: { tempo: 0.9, nickRand: 0.02, randMin: 50, randZeit: 1.5, nachlauf: 1, gold: 0.618034 },
 };
 
 /** Regler der Streuung (R11): m bzw. Faktor; Standard = TURMKI (R10). Die Seite baut ihre Schieberegler hieraus. */
@@ -354,7 +375,7 @@ export function grenzenOk(l, gier, nick) {
 }
 
 export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = BATTERIE_MITTE, sektor = STANDARD_SEKTOR,
-  killzone: kzWerte = TURMKI.killzone, erreichbar = null } = {}) {
+  killzone: kzWerte = TURMKI.killzone, erreichbar = null, kugeln = null } = {}) {
   // WARUM lokale Namen statt der Prüfstand-Importe: dieselbe KI läuft auf dem Prüfstand (Welt) und am Schiff (Schiffsrahmen)
   const LAF = lafetten, M = mitte, STANDARD = sektor;
   // WARUM kzWerte: die innere Funktion killzone() würde den gleichnamigen Parameter verdecken (Hoisting)
@@ -377,10 +398,13 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   const vorgabeOffen = new Uint8Array(n); // Gatling darf beim nächsten Bewertungstakt sofort aufs neue Vorgabeziel
   // R40: Zerleger (eigener Weg) und Labor-Typschalter. istFlak = Zwilling/Gatling (typ 'flak').
   const istZerleger = Uint8Array.from(LAF, (l) => (l.typ === 'zerleger' ? 1 : 0));
-  const istFlak = Uint8Array.from(LAF, (l, i) => (istSchwer[i] || istZerleger[i] ? 0 : 1));
+  // R41: Schrot (eigener Weg, keine Feuerart) — WARUM vor istFlak: sonst gälte er als Gatling (Räume, Killzone, Zielwahl)
+  const istSchrot = Uint8Array.from(LAF, (l) => (l.typ === 'schrot' ? 1 : 0));
+  const hatSchrot = istSchrot.indexOf(1) >= 0;
+  const istFlak = Uint8Array.from(LAF, (l, i) => (istSchwer[i] || istZerleger[i] || istSchrot[i] ? 0 : 1));
   const hatZerleger = istZerleger.indexOf(1) >= 0;
   // Schlüssel von befehl.typen je Turm: lafette.art (Labor), sonst aus dem Typ (am Schiff gibt es keine typen)
-  const artVon = LAF.map((l) => l.art ?? (l.typ === 'schwer' ? 'schwer' : l.typ === 'zerleger' ? 'zerleger' : l.gatling ? 'gatling' : 'zwilling'));
+  const artVon = LAF.map((l) => l.art ?? (l.typ === 'schwer' ? 'schwer' : l.typ === 'zerleger' ? 'zerleger' : l.typ === 'schrot' ? 'schrot' : l.gatling ? 'gatling' : 'zwilling'));
   const aus = new Uint8Array(n); // 1 = Typ im Labor abgeschaltet
   // Bezugs-v0 der Räume: erster Turm typ 'flak' (Prüfstand: 0). WARUM nicht „erster nicht schwerer“: ein Zerleger vorn
   // in der Liste ließe die Gatling-Räume mit 950 statt 1100 m/s vorhalten (Frühwarnung R40). Ohne Zerleger gleich R39.
@@ -390,7 +414,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   /** teil/nTeil aus manuell neu bilden. */
   function setzeTeil(manuell) {
     nTeil = 0;
-    for (let i = 0; i < n; i++) { teil[i] = !istSchwer[i] && !istZerleger[i] && !aus[i] && i !== manuell && zwSlot[i] < 0 ? 1 : 0; nTeil += teil[i]; }
+    for (let i = 0; i < n; i++) { teil[i] = !istSchwer[i] && !istZerleger[i] && !istSchrot[i] && !aus[i] && i !== manuell && zwSlot[i] < 0 ? 1 : 0; nTeil += teil[i]; }
   }
   // R40 Zerleger-Zustand: Ziel-Slot/-id/Haltezeit (Zielfeuer), Zellen-Zeiger + Takt (Sperrfeuer), Fächer je v0 (Zwischenspeicher)
   const zSlot = new Int32Array(n).fill(-1), zId = new Float64Array(n).fill(-1), zHalt = new Float64Array(n);
@@ -461,6 +485,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   function zuruecksetzen() {
     const rnd = zufall(startwert);
     phase0 = rnd(); // gemeinsamer Phasenversatz des Musters (nur Optik, deterministisch)
+    schrotGrund(); // R41
     takt = 0; zeit = 0; letzterModus = null; alarmRest = 0; anzahlGruppen = 1; seitUmgruppiert = 1e9; schirmeBereit = false; warFest = false;
     Object.assign(fest, STANDARD);
     for (const s of schirmVorrat) grundRaum(s);
@@ -1041,6 +1066,76 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     zSlot[i] = -1; zId[i] = -1; zHalt[i] = 0; zerleger.gueltig[i] = 0; // R40 (auch für abgeschaltete Typen)
   }
 
+  // R41 Schrot: Bahnphasen je Rohr (sGier rad bzw. Dreieck-Phase, sNick Dreieck-Phase), Platz unter den Schrot-Rohren
+  // derselben Seite (Phasenversatz), Rumpf-Reichweite für die schnelle Vorprüfung der Bedrohung
+  const SK = K.schrot, ST = WAFFEN_TYP.schrot;
+  const sGier = new Float64Array(n), sNick = new Float64Array(n), sPlatz = new Int32Array(n);
+  { const z = [0, 0]; for (let i = 0; i < n; i++) if (istSchrot[i]) sPlatz[i] = z[sgn[i] > 0 ? 0 : 1]++; }
+  const KUG = kugeln && kugeln.length ? kugeln : null;
+  let rumpfR = 0;
+  if (KUG) for (const k of KUG) rumpfR = Math.max(rumpfR, L(k.x - M.x, k.y - M.y, k.z - M.z) + k.r);
+  const schrot = { bedroht: false, rest: 0, radius: SCHROT_RADIUS.standard };
+  let schrotAn = true;
+  const sVoll = LAF.map((l) => !l.gier || l.gier[1] >= Math.PI - 1e-6);
+  function schrotGrund() {
+    for (let i = 0; i < n; i++) {
+      // WARUM feste Phasen statt Zufall: der Zufallsstrom von zuruecksetzen() bleibt unberührt (ohne Schrot bitgleich);
+      // Rohr 0 jeder Seite beginnt vorn am unteren Nick-Rand, Rohr 1 um den goldenen Schnitt / eine halbe Nick-Periode versetzt
+      const g = (sPlatz[i] * SK.gold) % 1;
+      sGier[i] = sVoll[i] ? g * 2 * Math.PI : g; sNick[i] = (sPlatz[i] * 0.5) % 1;
+    }
+    schrot.bedroht = false; schrot.rest = 0; schrot.radius = SCHROT_RADIUS.standard; schrotAn = true;
+  }
+
+  /** R41: Bedrohung der Blase (einmal je Takt): ein aktives Ziel jeder Art mit Rumpfabstand ≤ R + max(randMin,
+   *  Annäherung · randZeit). Rumpfabstand = nächste Kugel (Oberfläche), ohne kugeln Abstand zur Mitte. */
+  function schrotBedrohung(dt, ziele, R) {
+    let bed = false;
+    for (let j = 0; j < ziele.length && !bed; j++) {
+      const z = ziele[j]; if (!z.aktiv) continue;
+      const p = z.pos, v = z.vel, dm = L(p.x - M.x, p.y - M.y, p.z - M.z), vb = v ? L(v.x, v.y, v.z) : 0;
+      // Vorprüfung: selbst mit voller Geschwindigkeit auf den Rumpf zu nicht im Rand → weiter (die meisten Ziele)
+      if (dm - rumpfR > R + Math.max(SK.randMin, vb * SK.randZeit)) continue;
+      let d = dm, nx = p.x - M.x, ny = p.y - M.y, nz = p.z - M.z, nl = dm;
+      if (KUG) {
+        d = Infinity;
+        for (let c = 0; c < KUG.length; c++) {
+          const k = KUG[c], ex = p.x - k.x, ey = p.y - k.y, ez = p.z - k.z, e = L(ex, ey, ez);
+          if (e - k.r < d) { d = e - k.r; nx = ex; ny = ey; nz = ez; nl = e; }
+        }
+      }
+      const an = v && nl > 1e-9 ? -(v.x * nx + v.y * ny + v.z * nz) / nl : 0; // Annäherung an die nächste Kugel, m/s
+      if (d <= R + Math.max(SK.randMin, an * SK.randZeit)) bed = true;
+    }
+    schrot.bedroht = bed;
+    schrot.rest = bed ? SK.nachlauf : Math.max(0, schrot.rest - dt);
+  }
+
+  /** R41: Schrot-Rohr i — Bahn weiterführen, Richtung ausgeben, Feuer nach Bedrohung. Nie ein Ziel. */
+  function schrotSchritt(i, frei) {
+    const b = befehle[i], l = LAF[i], s = sgn[i], dt = nahDt, an = schrotAn;
+    b.zielId = null; b.leuchtspur = false; b.streuKugel = 0; b.streuTiefe = 0; b.munition = 'flak';
+    b.toleranz = 0.5 * ST.kegel;
+    const lim = l.nick ?? K.nick, n0 = lim[0] + SK.nickRand, n1 = lim[1] - SK.nickRand;
+    // Bahn (Turm-Rahmen). WARUM nur bei Schrot an: AUS = Rohr bleibt stehen; beim Einschalten geht es dort weiter (kein Sprung)
+    if (an) {
+      const wg = SK.tempo * ST.richtGeschw[0], wn = SK.tempo * ST.richtGeschw[1];
+      // Nick-Dreieck: Phase je Takt = Tempo / (2 · Spanne)
+      sNick[i] = (sNick[i] + dt * wn / (2 * Math.max(n1 - n0, 1e-3))) % 1;
+      if (sVoll[i]) sGier[i] = (sGier[i] + dt * wg) % (2 * Math.PI);
+      else sGier[i] = (sGier[i] + dt * wg / (4 * Math.max(l.gier[1], 1e-3))) % 1;
+    }
+    const nk = n0 + (n1 - n0) * 0.5 * (1 + dreieck(sNick[i]));
+    const g = sVoll[i] ? (l.gier?.[0] ?? 0) + sGier[i] : l.gier[0] + l.gier[1] * dreieck(sGier[i]);
+    const cn = Math.cos(nk), D = schrot.radius + SCHROT_RADIUS.sicher, m = ersatzM[i];
+    // WARUM vom Zapfen (ersatzM), nicht von der Mündung: die Mündung dreht mit dem Rohr — die Bahn bliebe sonst nicht
+    // unabhängig vom Turmzustand (Parallaxe 3,6 m auf ≥ 75 m < 3°, unter der Toleranz)
+    b.punkt.x = m.x + s * Math.sin(g) * cn * D; b.punkt.y = m.y + s * Math.sin(nk) * D; b.punkt.z = m.z + Math.cos(g) * cn * D;
+    b.zuender = D / ST.v0;
+    const ok = erreichbar ? erreichbar(i, g, nk) : grenzenOk(l, g, nk);
+    b.feuer = an && frei && schrot.rest > 0 && ok;
+  }
+
   /** Munition für ein Ziel nach hauptMunition (R23, E3): 'flak' | 'panzer' fest, sonst panzer ≥ 0,5 → 'panzer'. */
   const waehleMunition = (haupt, z) => (haupt === 'flak' || haupt === 'panzer' ? haupt
     : (z && z.panzer >= KS.panzerAb ? 'panzer' : 'flak'));
@@ -1320,7 +1415,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     for (let i = 0; i < n; i++) {
       let slot = -1;
       const id = zw ? zw[i] ?? -1 : -1;
-      if (id !== null && id >= 0 && i !== manuell && !aus[i]) for (let j = 0; j < ziele.length; j++) if (ziele[j].aktiv && ziele[j].id === id) { slot = j; break; }
+      if (id !== null && id >= 0 && i !== manuell && !aus[i] && !istSchrot[i]) for (let j = 0; j < ziele.length; j++) if (ziele[j].aktiv && ziele[j].id === id) { slot = j; break; }
       if (slot !== zwSlot[i]) { if ((slot < 0) !== (zwSlot[i] < 0)) zwNeu = true; zwSlot[i] = slot; }
     }
     if (manuell !== manuellVor || zwNeu || ausNeu) { setzeTeil(manuell); manuellVor = manuell; teilNeu = true; }
@@ -1344,6 +1439,8 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     const gSperr = gModus === 'sperrfeuer', zSperr = nZerAuto > 0 && raumModus, raeume = gSperr || zSperr;
     leseStreu(befehl?.streu); deckelDunkel = waffeWert(befehl?.waffe, 'deckelQuer'); nahDt = dt;
     prio = prioVon(befehl?.prioritaet);
+    // R41: Schrot — Schalter, Radius (geklemmt nach flak.js), Bedrohung einmal je Takt. Ohne Schrot-Türme: nichts
+    if (hatSchrot) { schrotAn = befehl?.schrot !== false; schrot.radius = schrotRadiusWert(befehl?.schrotRadius); schrotBedrohung(dt, ziele, schrot.radius); }
     // R38: Raumfeuer nur mit einem aktiven Ziel in Reichweite + Rand (Abstand zur Schiffsmitte M)
     { const rw = (turmZustand?.[ersteFlak]?.reichweite ?? K.reichweite) + K.feuerRand, rw2 = rw * rw;
       raumFeuer = false;
@@ -1474,6 +1571,7 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
     if (nTeil < n) for (let i = 0; i < n; i++) {
       if (teil[i]) continue;
       if (aus[i]) { const b = befehle[i]; manuellBefehl(i); b.leuchtspur = false; } // R40: Typ abgeschaltet → schweigt
+      else if (istSchrot[i]) schrotSchritt(i, frei); // R41: vor Hand/Zuweisung — Schrot kennt beides nicht (E-R41-4)
       else if (i === manuell) manuellBefehl(i);
       else if (zwSlot[i] >= 0) zugewiesenSchritt(i, ziele[zwSlot[i]], turmZustand, frei, leucht, haupt);
       else if (istZerleger[i]) zerlegerSchritt(i, ziele, turmZustand, frei, leucht, vorgabeNeu, S, R, folgen);
@@ -1486,5 +1584,5 @@ export function erstelleTurmKi({ startwert = 202, lafetten = LAFETTEN, mitte = B
   }
 
   zuruecksetzen();
-  return { befehle, lage, schritt, zuruecksetzen, statistik, zerleger, get raumFeuer() { return raumFeuer; } };
+  return { befehle, lage, schritt, zuruecksetzen, statistik, zerleger, schrot, get raumFeuer() { return raumFeuer; } };
 }
