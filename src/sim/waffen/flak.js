@@ -211,7 +211,36 @@ export const WAFFEN_TYP = {
     // Abfeuern (4 m auf 1000 m) — WARUM: die KI gibt Flak-Toleranzen (bis 0,08 rad) für Streufeuer.
     panzer: { v0: 1600, salve: 2.5, reichweite: 3000, schaden: 100, toleranz: 0.004 },
   },
+  // R40 Zerleger (Nutzer: „Autogeschütz … Geschoss explodiert vor oder in der Nähe des Ziels und löst ~6 Explosionen
+  // aus, die auf größerer Fläche Schaden machen — so gibt es weniger Explosionen“). GRUNDLAGE der PL nach der Frühwarnung
+  // (Vorschlag Waffentechniker, Protokoll R40 E-R40-1); der Waffentechniker stimmt die Zahlen per Messung ab.
+  // Einzelrohr (turm.js TURM_ZERLEGER, Mündung x = 0). Granate = Sorte 7 (kein eigener Schaden), Teilgeschoss = Sorte 8.
+  // teil.k: Teiltempo = Granatentempo × k (längs weiter in Flugrichtung), Kegel innen/außen abwechselnd um die
+  // Flugrichtung, Azimut phase + n · 360°/anzahl (1 Zufallswert je Granate), Teilzünder in ganzen Schritten (kein Zufall).
+  zerleger: {
+    v0: 950, schussAbstand: 20, richtGeschw: [45 * Math.PI / 180, 40 * Math.PI / 180], zuenderMinStrecke: 200,
+    teil: { anzahl: 6, k: 0.45, kegelInnen: 12 * Math.PI / 180, kegelAussen: 25 * Math.PI / 180, schritte: [15, 18, 21] },
+    sorte: { wirkRadius: 40, vollRadius: 8, schaden: 8, splitterRadius: 60, splitterDauer: 36, splitterDps: 45 },
+    gewicht: 0.8,
+  },
 };
+
+/**
+ * R40: Fächer der Zerleger-Granate für die Turm-KI (EINE Quelle, nicht doppelt führen). v0 = Granatentempo (m/s).
+ * → { zeit: mittlere Teilflugzeit (s), vorlauf: Strecke längs vom Zerlegepunkt bis zur Fächermitte (m),
+ *     radius: Fächerradius quer (m, äußere Teile), tiefe: halbe Tiefenstaffel längs (m) }.
+ * Die KI legt den Zerlegepunkt um `vorlauf` vor den Vorhaltepunkt (Zünder = Flugzeit bis dahin).
+ */
+export function zerlegerFaecher(v0 = WAFFEN_TYP.zerleger.v0) {
+  const T = WAFFEN_TYP.zerleger.teil, s = T.schritte, dt = 1 / 60;
+  const zeit = (s[0] + s[s.length - 1]) / 2 * dt, vt = T.k * v0;
+  return {
+    zeit,
+    vorlauf: vt * Math.cos(T.kegelAussen / 2 + T.kegelInnen / 2) * zeit,
+    radius: vt * Math.sin(T.kegelAussen) * zeit,
+    tiefe: vt * (s[s.length - 1] - s[0]) / 2 * dt,
+  };
+}
 
 /** Wirkwerte der Sorte k (0..4). WARUM live aus FLAK/WAFFEN_TYP gelesen: Tests und Labor stellen Werte zur Laufzeit um. */
 const sorteVon = (k) => (k < 2 ? FLAK.sorte[k] : k < 4 ? FLAK.sorte[k - 2] : WAFFEN_TYP.schwer.flak.sorte);

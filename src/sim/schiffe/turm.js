@@ -1,5 +1,6 @@
 // ZWECK: Maße und Datensatz eines Geschützturms — eine Quelle für Grafik (bauteile.js turm()) und Waffen-Simulation.
 // LIEFERT: TURM (Proportionen je Größe s = 1) · turmDaten(id, roh, teile) → Turm-Datensatz (Entscheidung 2, Runde 5)
+//          · TURM_ZERLEGER + muendungenFuer(typ, s) (R40, Einzelrohr-Turm 'zerleger')
 // REGEL (Entscheidung 1): Winkel im TURM-Rahmen (nach der Montage; unten = rotation.z = π). gier 0 = Rohr nach Turm-+Z,
 //        gier > 0 = zu Turm-+X; nick > 0 = Rohr vom Rumpf weg. Grenzen gier [mitte, halbweite], nick [min, max] (rad).
 //        Turm-Koordinaten: Ursprung im Fußpunkt (x, y, z) auf dem Rumpf, Kranzachse x = 0, z = 0, +Y vom Rumpf weg.
@@ -14,17 +15,28 @@ export const TURM = {
   mantelR: 0.45, mantelL: 1.2, mantelZ: 0.5,     // Rohrmantel an der Wiege
 };
 
+// R40 (Nutzer: „neue Flak … Autogeschütz, Geschoss zerlegt sich vor dem Ziel in ~6 Explosionen“): Zerleger-Turm mit
+// EINEM schweren Rohr auf der Mittelachse (x = 0). Rohr 1,2 × so lang wie das Flak-Rohr, dicker, Mitte weiter vorn.
+// WARUM hier (Grundlage PL vor dem parallelen Bauen): Grafik (turm()), Sim (Mündung) und Labor-Lafetten lesen dieselbe Zahl.
+export const TURM_ZERLEGER = { rohrR: 0.42, rohrL: 8.4, rohrZ: 3.9 };
+
+/** Mündungen je Turmtyp in Wiege-Koordinaten (nick 0), Größe s. Zerleger: 1 Mündung (Länge 1), sonst Zwilling ±rohrX. */
+export function muendungenFuer(typ, s) {
+  if (typ === 'zerleger') return [{ x: 0, y: 0, z: (TURM_ZERLEGER.rohrZ + TURM_ZERLEGER.rohrL / 2) * s }];
+  const mz = (TURM.rohrZ + TURM.rohrL / 2) * s;
+  return [{ x: TURM.rohrX * s, y: 0, z: mz }, { x: -TURM.rohrX * s, y: 0, z: mz }];
+}
+
 /** roh = { x, z, oben, typ, s, sockel?, gier, nick } → vollständiger Datensatz, y aus dem Rumpf (fusspunkt). */
 export function turmDaten(id, roh, teile) {
   const s = roh.s, sockel = roh.sockel ?? 0;
   const f = fusspunkt(teile, roh.x, roh.z, TURM.fussR * s, roh.oben);
   if (!f) throw new Error(`Turm ${id}: kein Rumpf unter (${roh.x}, ${roh.z})`);
-  const mz = (TURM.rohrZ + TURM.rohrL / 2) * s;
   return {
     id, x: roh.x, y: f.y, z: roh.z, oben: roh.oben, typ: roh.typ, s, sockel,
     schuerze: f.schuerze, // Grafik: so weit reicht der Sockel in den Rumpf (Spalt auf der tiefen Seite einer Schräge)
     zapfen: { y: sockel + TURM.zapfenY * s, z: TURM.zapfenZ * s },
-    muendungen: [{ x: TURM.rohrX * s, y: 0, z: mz }, { x: -TURM.rohrX * s, y: 0, z: mz }],
+    muendungen: muendungenFuer(roh.typ, s), // R40: Zerleger 1 Mündung, sonst bitgleich (gleiche Rechnung)
     gier: roh.gier, nick: roh.nick,
   };
 }
