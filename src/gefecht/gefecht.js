@@ -390,13 +390,19 @@ let blaseSoll = null, umrissImmer = false, umrissUhr = 0, blaseZuletzt = 0, blas
 const blaseZ = () => waffen().blase ?? { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard };
 const blaseAn = () => { const ist = !!blaseZ().an; if (blaseSoll === ist) blaseSoll = null; return blaseSoll ?? ist; };
 const fmtDichte = (d) => (+d).toFixed(1).replace('.', ',');
+// Bildprüfer R42 (Muss): gedrosselte Werte gingen verloren (zweiter Regler im selben 80-ms-Fenster, Ziehen ohne „change“)
+// → offene Werte sammeln und spätestens im nächsten Bild nach Ablauf der Drossel senden (blaseNachsenden)
+let blaseOffen = null;
 function blaseSenden(teil, endgueltig) {
+  blaseOffen = Object.assign(blaseOffen ?? {}, teil);
   const jetzt = performance.now();
   if (!endgueltig && jetzt - blaseZuletzt < 80) return;
   blaseZuletzt = jetzt;
-  const r = zentrale.befehl({ station: 'waffen', art: 'blase', ...teil });
+  const r = zentrale.befehl({ station: 'waffen', art: 'blase', ...blaseOffen });
+  blaseOffen = null;
   if (r && r.ok === false) zeigeMeldung('Blase abgewiesen: ' + (r.grund ?? '?'));
 }
+const blaseNachsenden = () => { if (blaseOffen && performance.now() - blaseZuletzt >= 80) blaseSenden({}, true); };
 aq('.a-blase').addEventListener('click', () => {
   const an = !blaseAn();
   const r = zentrale.befehl({ station: 'waffen', art: 'blase', an });
@@ -427,6 +433,7 @@ function blaseAnzeige() {
 /** Je Bild: Umriss an die Schiffslage, Radius = Reglerwert (Live-Vorschau). */
 function blaseDarstellen(dt) {
   umrissUhr = Math.max(0, umrissUhr - dt);
+  blaseNachsenden();
   blasenGrafik.setze(+aq('.a-br').value, umrissImmer || blaseZiehen || umrissUhr > 0);
   blasenGrafik.aktualisiere(lagePos, lageRot);
 }
