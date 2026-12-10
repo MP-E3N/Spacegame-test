@@ -13,10 +13,16 @@
 //      und Teil 8 als Menge gleich), Rauchschweif (Länge ≈ Tempo × Leben, lückenlos bis zum Kopf, Platzwechsel ohne Querlinie),
 //      Schrot-Ladung/-Detonation (keine Zusatz-Explosionen, Wolken-Konto, eigener Zufall, Füll-Flak schläft), 60 s Dauerfeuer
 //      nachgestellt (Bollwerk R41) ohne Überlauf. Sorte 9 kommt aus der Sim erst nach dem Merge → Ereignisse/Pool von Hand.
+//   8) R46 (Lichtsetzer): Zerleger-Muster zufällig — Versatz/Verzögerung/Größe der gezeichneten Teil-Explosionen gemessen
+//      (1200 Teile), Azimut gegen das 60°-Raster der Sim, zwei Granaten am selben Sim-Fächer ergeben verschiedene Muster,
+//      Nachflug-Spur endet ohne Lücke am Ballen, Ring läuft bei 72 Teil-Det./s nicht über.
+//   9) R46: grafik.groesse — Standard = 1 = NaN (bitgleiche Puffer), Klemme 0,5–2, Radien/Kerne exakt × 0,5 / × 2,
+//      Versatz der Zusatz-Explosionen und Funken-Weg × 2, Anzahl gleich. (Bitgleich zum Stand VOR R46: einmalig gegen
+//      die alte Datei gemessen, Bericht R46 — die alte Datei liegt nicht im Repo.)
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import * as THREE from 'three';
 import { readFileSync, readdirSync } from 'node:fs';
-import { erstelleFlakGrafik, GRAFIK_REGLER } from '../src/grafik/waffen/flakgrafik.js';
+import { erstelleFlakGrafik, GRAFIK_REGLER, FLAK_GROESSE } from '../src/grafik/waffen/flakgrafik.js';
 import { rauchMaterial, gluehMaterial, spurMaterial } from '../src/grafik/waffen/shader.js';
 import { flakLichtWerte, STIMMUNGEN, FLAK_LICHT } from '../src/grafik/renderer.js';
 import { erstelleFlak } from '../src/sim/waffen/flak.js';
@@ -84,7 +90,8 @@ const kamera = () => { const c = new THREE.PerspectiveCamera(55, 16 / 9, 1, 6000
     e.detonationen.push(k % 2 ? { pos: { x: gs.pos[j], y: gs.pos[j + 1], z: gs.pos[j + 2] }, sorte: 8, gewicht: 0.8, streu: 0, art: 'zeit' }
       : { pos: { x: gs.pos[j], y: gs.pos[j + 1], z: gs.pos[j + 2] }, sorte: 8, gewicht: 0.8, streu: 0, art: 'zeit', vel: { x: gs.vel[j], y: gs.vel[j + 1], z: gs.vel[j + 2] }, gruppe: 1 }); }
   grafik.nachSchritt(flak); leeren(e);
-  for (let s = 0; s < 3; s++) { grafik.aktualisiere(flak, 1, DT, 0, null); belegtMax = Math.max(belegtMax, grafik.zaehler.belegt); funkenMax = Math.max(funkenMax, grafik.zaehler.funken); }
+  // R46: 12 Bilder (Teil-Ballen bis 0,15 s verzögert, Nachflug vorbei — sonst zählte c) unten Nachflug-Spuren mit)
+  for (let s = 0; s < 12; s++) { grafik.aktualisiere(flak, 1, DT, 0, null); belegtMax = Math.max(belegtMax, grafik.zaehler.belegt); funkenMax = Math.max(funkenMax, grafik.zaehler.funken); }
   zeile('Zerlegung: Teil-Spuren (Sorte 8, spurImmer aus) / längste Spur / Wolken nach Zerlegung / nach 6 Teil-Det. (je Granate)', '6 / ≤ 9 m / 1 / 7',
     `${teilMax} / ${laengeMax.toFixed(1)} m / ${nachZerlegung} / ${belegtMax}`, teilMax === 6 && laengeMax <= 9.001 && laengeMax > 3 && nachZerlegung === 1 && belegtMax === 7);
   zeile('Zerlegung + Teil-Detonationen: Funken (Kegel + Teile) / Zähler zerlegungen / überschrieben', '> 40 / 1 / 0',
@@ -139,10 +146,10 @@ function rauchLauf(funken, mitZerleger) {
 {
   const scene = new THREE.Scene(), grafik = erstelleFlakGrafik(scene, kamera(), { turmModelle: modelle() });
   const netze = []; scene.traverse((o) => { if (o.isMesh && o.name.startsWith('flak-')) netze.push(o.name); });
-  // R41: + Rauchschweif, schwere Spur, Schrot-Spur (E-R41-6: 4 → 7)
-  const soll = ['flak-rauch', 'flak-gluehen', 'flak-funken', 'flak-spur', 'flak-rauchschweif', 'flak-spur-schwer', 'flak-spur-schrot'];
-  zeile('Effekt-Netze der Flak-Grafik (Draw-Calls ohne Türme)', '7: rauch, gluehen, funken, spur, rauchschweif, spur-schwer, spur-schrot', `${netze.length}: ${netze.map((n) => n.slice(5)).join(', ')}`,
-    netze.length === 7 && soll.every((s) => netze.includes(s)) && grafik.maxFunken === 12288);
+  // R41: + Rauchschweif, schwere Spur, Schrot-Spur (E-R41-6: 4 → 7); R43: + Granatenkörper 'flak-granaten' → 8
+  const soll = ['flak-granaten', 'flak-rauch', 'flak-gluehen', 'flak-funken', 'flak-spur', 'flak-rauchschweif', 'flak-spur-schwer', 'flak-spur-schrot'];
+  zeile('Effekt-Netze der Flak-Grafik (Draw-Calls ohne Türme)', '8: granaten, rauch, gluehen, funken, spur, rauchschweif, spur-schwer, spur-schrot', `${netze.length}: ${netze.map((n) => n.slice(5)).join(', ')}`,
+    netze.length === 8 && soll.every((s) => netze.includes(s)) && grafik.maxFunken === 12288);
 }
 
 // ---------- 5) Rumpf-Licht ----------
@@ -216,9 +223,9 @@ function poolMit(belegung, max = 64) {
   const ub = (n) => r.netz(n).material.uniforms;
   zeile('Hauptspur (Gatling 2/3/6 + Teil 8): Anzahl / Längen / Breite (unverändert R40: 16,7 m mit Brücke, Teil 9 m, 0,35 m)', '4 / 16.7/16.7/16.7/9.0 / 0,35',
     `${hp.spuren} / ${hl} / ${ub('flak-spur').uBreite.value}`, hp.spuren === 4 && hl === '16.7/16.7/16.7/9.0' && ub('flak-spur').uBreite.value === 0.35 && !('uMinPx' in ub('flak-spur')));
-  zeile('Schwere Spur (Sorten 4/5/7): Anzahl / Längen / Breite / Mindest-px (R40: 0,35 m, 1 px, 25/9/25 m)', '3 / 25.0/18.0/25.0 / 0,7 / 2',
+  zeile('Schwere Spur (Sorten 4/5/7): Anzahl / Längen / Breite / Mindest-px (R40: 0,35 m, 1 px, 25/9/25 m; R43 Panzer 8 m)', '3 / 25.0/8.0/25.0 / 0,7 / 2',
     `${hp.schwerSpuren} / ${sl} / ${ub('flak-spur-schwer').uBreite.value} / ${ub('flak-spur-schwer').uMinPx.value}`,
-    hp.schwerSpuren === 3 && sl === '25.0/18.0/25.0' && ub('flak-spur-schwer').uBreite.value === 0.7 && ub('flak-spur-schwer').uMinPx.value === 2);
+    hp.schwerSpuren === 3 && sl === '25.0/8.0/25.0' && ub('flak-spur-schwer').uBreite.value === 0.7 && ub('flak-spur-schwer').uMinPx.value === 2);
   zeile('Schrot-Spur (Sorte 9): Anzahl / Länge / Breite / Rauchschweif-Segmente (nur 4/5/7 → 3 lebende)', '1 / 5.0 / 0,25 / 3',
     `${hp.schrotSpuren} / ${spurLaenge(Q, 0).toFixed(1)} / ${ub('flak-spur-schrot').uBreite.value} / ${hp.baender}`,
     hp.schrotSpuren === 1 && spurLaenge(Q, 0).toFixed(1) === '5.0' && ub('flak-spur-schrot').uBreite.value === 0.25 && hp.baender === 3);
@@ -367,6 +374,141 @@ function poolMit(belegung, max = 64) {
     `${(detSchrot / 60).toFixed(0)} / ${((z.schrotDetonationen - z.schrotOhneWolke) / 60).toFixed(0)} / ${spitze.funken}, ${spitze.gluehen}, ${spitze.belegt}`,
     spitze.funken < 12288 && spitze.gluehen < 1280 && spitze.belegt < 3072 && z.schrotDetonationen === detSchrot);
   zeile('60 s Dauerfeuer: Node-Zeit je Bild nachSchritt + aktualisiere (nur Hinweis, Browser misst die PL)', '–', `${ms.toFixed(2)} ms`, true, false);
+}
+
+// ---------- 8) R46: Zerleger-Muster zufällig (nur Optik) ----------
+/** Sim-nahe Teil-Detonationen einer Zerleger-Granate am Zerlegepunkt Z (Flug +z, 950 m/s): 6 Teile, Kegel 12°/25°
+ *  abwechselnd, Azimut k · 60°, Teiltempo 0,45 · 950, Zünder 15/18/21 Schritte (WAFFEN_TYP.zerleger.teil). */
+function teilFaecher(Z) {
+  const vt = 0.45 * 950, S = [15, 18, 21], aus = [];
+  for (let k = 0; k < 6; k++) {
+    const kegel = (k % 2 ? 25 : 12) * Math.PI / 180, az = k * Math.PI / 3, t = S[k % 3] * DT;
+    const vx = vt * Math.sin(kegel) * Math.cos(az), vy = vt * Math.sin(kegel) * Math.sin(az), vz = vt * Math.cos(kegel) + 0;
+    aus.push({ pos: { x: Z.x + vx * t, y: Z.y + vy * t, z: Z.z + vz * t }, sorte: 8, gewicht: 0.8, streu: 0, art: 'zeit', vel: { x: vx, y: vy, z: vz }, gruppe: 1 });
+  }
+  return aus;
+}
+{
+  const scene = new THREE.Scene(), flak = falscheFlak(16), grafik = erstelleFlakGrafik(scene, kamera(), { turmModelle: modelle() });
+  grafik.regler.fuellen = 0;
+  const e = flak.ereignisse, GP = scene.getObjectByName('flak-gluehen').geometry.attributes.aPos;
+  const N = 200, versatz = [], verz = [], groesse = [], muster = [];
+  let azAbw = 0, azN = 0, querSumme = 0;
+  for (let g = 0; g < N; g++) {
+    const Z = { x: 0, y: 500, z: 1200 }, teile = teilFaecher(Z);
+    for (const d of teile) { e.detonationen.push(d); grafik.nachSchritt(flak); leeren(e);
+      versatz.push(grafik.zaehler.teilVersatz); verz.push(grafik.zaehler.teilVerz); groesse.push(grafik.zaehler.teilGroesse); }
+    // nach 10 Bildern (0,17 s > 0,15 s) sind alle 6 Kerne sichtbar, die der vorigen Granate (≤ 0,48 s) erloschen
+    for (let s = 0; s < 10; s++) grafik.aktualisiere(flak, 1, DT, 0, null);
+    const P = [];
+    for (let n = 0; n < grafik.zaehler.gluehen; n++) P.push([GP.array[n * 3] - Z.x, GP.array[n * 3 + 1] - Z.y, GP.array[n * 3 + 2] - Z.z]);
+    muster.push(P);
+    for (const [x, y] of P) { // Azimut um die Flugachse gegen das 60°-Raster der Sim (Sim: 0°)
+      const a = Math.atan2(y, x) * 180 / Math.PI, r = ((a % 60) + 60) % 60;
+      azAbw += Math.min(r, 60 - r); azN++; querSumme += Math.hypot(x, y);
+    }
+    for (let s = 0; s < 20; s++) grafik.aktualisiere(flak, 1, DT, 0, null);
+  }
+  const mittel = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const vMin = Math.min(...versatz), vMax = Math.max(...versatz), tMax = Math.max(...verz), tMin = Math.min(...verz), gMin = Math.min(...groesse), gMax = Math.max(...groesse);
+  zeile('R46 Zerleger 1200 Teil-Det.: Versatz Ballen ↔ Sim-Punkt min / Mittel / max (Splitter 110 m)', '≥ 0 / 30–60 / ≤ 83,5 m',
+    `${vMin.toFixed(1)} / ${mittel(versatz).toFixed(1)} / ${vMax.toFixed(1)} m`, vMin >= 0 && mittel(versatz) > 30 && mittel(versatz) < 60 && vMax <= 83.5);
+  zeile('R46 Zerleger: Verzögerung min / Mittel / max | Größe min / Mittel / max', '0–0,15 s (~0,075) | 0,7–1,4 (~1,05)',
+    `${tMin.toFixed(3)} / ${mittel(verz).toFixed(3)} / ${tMax.toFixed(3)} s | ${gMin.toFixed(2)} / ${mittel(groesse).toFixed(2)} / ${gMax.toFixed(2)}`,
+    tMin >= 0 && tMax <= 0.15 && Math.abs(mittel(verz) - 0.075) < 0.01 && gMin >= 0.7 && gMax <= 1.4 && Math.abs(mittel(groesse) - 1.05) < 0.05);
+  // Muster: Azimut-Abweichung vom 60°-Raster (gleichverteilt wäre 15°), mittlerer Querabstand (Sim-Fächer ~40 m),
+  // zwei Granaten am selben Sim-Fächer: mittlerer Abstand nächster Nachbarn (Sim: 0 m = immer gleich)
+  const nachbar = (A, B) => mittel(A.map((p) => Math.min(...B.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])))));
+  const gleichAnzahl = muster.every((m) => m.length === 6);
+  let paar = 0; for (let g = 1; g < N; g++) paar += nachbar(muster[g - 1], muster[g]);
+  paar /= N - 1;
+  zeile('R46 Zerleger: Kerne je Granate / Azimut-Abweichung vom 60°-Raster / Querabstand Mittel / Nachbar-Abstand zweier Granaten', '6 / > 8° (Sim 0°) / 30–60 m / > 15 m (Sim 0)',
+    `${gleichAnzahl ? 6 : 'ANDERS'} / ${(azAbw / azN).toFixed(1)}° / ${(querSumme / azN).toFixed(1)} m / ${paar.toFixed(1)} m`,
+    gleichAnzahl && azAbw / azN > 8 && querSumme / azN > 30 && querSumme / azN < 60 && paar > 15);
+}
+{
+  // Nachflug: Teil fliegt sichtbar bis zum Ballen weiter, ohne Lücke, Spur 9 m; Ring läuft bei 72 Teil-Det./s nicht über
+  const scene = new THREE.Scene(), flak = falscheFlak(16), grafik = erstelleFlakGrafik(scene, kamera(), { turmModelle: modelle() });
+  grafik.regler.fuellen = 0;
+  const e = flak.ereignisse, A = scene.getObjectByName('flak-spur').geometry.attributes, GP = scene.getObjectByName('flak-gluehen').geometry.attributes.aPos;
+  let geprueft = 0, luecke = 0, ueberlapp = 0, endFehler = 0, laenge = 0;
+  for (let g = 0; g < 60 && geprueft < 20; g++) {
+    const d = teilFaecher({ x: 0, y: 500, z: 1200 })[g % 6];
+    e.detonationen.push(d); grafik.nachSchritt(flak); leeren(e);
+    let letzterKopf = null, letztesNach = -1, ersterKern = -1, kern = null;
+    for (let s = 0; s < 40; s++) {
+      grafik.aktualisiere(flak, 1, DT, 0, null);
+      if (grafik.zaehler.teilNachflug) { letztesNach = s; letzterKopf = [A.aKopf.array[0], A.aKopf.array[1], A.aKopf.array[2]]; laenge = Math.max(laenge, spurLaengeR46(A, 0)); }
+      if (ersterKern < 0 && grafik.zaehler.gluehen) { ersterKern = s; kern = [GP.array[0], GP.array[1], GP.array[2]]; }
+    }
+    if (letztesNach < 0) continue; // ohne Nachflug (Knick > 45° oder < 1 Bild Verzögerung)
+    geprueft++;
+    if (ersterKern > letztesNach + 1) luecke++;
+    if (ersterKern <= letztesNach - 1) ueberlapp++;
+    // Kopf im letzten Nachflug-Bild höchstens einen Bild-Schritt vor dem Ballen (Kern-Lage im ersten Bild des Kerns)
+    const schritt = Math.hypot(kern[0] - d.pos.x, kern[1] - d.pos.y, kern[2] - d.pos.z) * DT / Math.max(grafik.zaehler.teilVerz, DT);
+    if (Math.hypot(kern[0] - letzterKopf[0], kern[1] - letzterKopf[1], kern[2] - letzterKopf[2]) > schritt * 1.05 + 0.01) endFehler++;
+  }
+  zeile('R46 Nachflug: geprüfte Teile / Lücke Spur→Ballen > 1 Bild / Überlappung > 1 Bild / Kopf endet nicht am Ballen / Spurlänge', '≥ 10 / 0 / 0 / 0 / 9 m',
+    `${geprueft} / ${luecke} / ${ueberlapp} / ${endFehler} / ${laenge.toFixed(1)} m`, geprueft >= 10 && luecke === 0 && ueberlapp === 0 && endFehler === 0 && Math.abs(laenge - 9) < 0.01);
+  // Last: 4 Zerleger × 3 Granaten/s × 6 Teile = 72 Teil-Det./s, 10 s
+  let nachMax = 0;
+  for (let s = 0; s < 600; s++) {
+    if (s % 5 === 0) for (const d of teilFaecher({ x: s, y: 500, z: 1200 })) e.detonationen.push(d);
+    grafik.nachSchritt(flak); leeren(e); grafik.aktualisiere(flak, 1, DT, 0, null);
+    nachMax = Math.max(nachMax, grafik.zaehler.teilNachflug);
+  }
+  zeile('R46 Nachflug-Ring bei 72 Teil-Det./s (10 s): Spitze gleichzeitig / Ring voll / überschrieben', '< 64 / 0 / 0',
+    `${nachMax} / ${grafik.zaehler.nachflugVoll} / ${grafik.zaehler.ueberschrieben}`, nachMax < 64 && nachMax > 0 && grafik.zaehler.nachflugVoll === 0 && grafik.zaehler.ueberschrieben === 0);
+}
+function spurLaengeR46(A, n) { return Math.hypot(A.aKopf.array[n * 3] - A.aSchweif.array[n * 3], A.aKopf.array[n * 3 + 1] - A.aSchweif.array[n * 3 + 1], A.aKopf.array[n * 3 + 2] - A.aSchweif.array[n * 3 + 2]); }
+
+// ---------- 9) R46: Explosionsgröße grafik.groesse (nur Optik, alle Flak-Explosionen) ----------
+/** Alle Flak-Explosionsarten auf einmal (Granate mit Zusatz-Explosionen, Zerleger-Zerlegung + Teil, Schrot, Blase, puff),
+ *  nach `bilder` Bildern: Radien (Rauch), Kern-Größen (Glühen) sortiert, Anzahlen. groesse = Wert für grafik.groesse
+ *  (undefined = nicht setzen). Mündung/Einschlag/Abschuss kommen nicht vor. */
+function groessenLauf(groesse, { nur = null, bilder = 15 } = {}) {
+  const scene = new THREE.Scene(), flak = falscheFlak(16), grafik = erstelleFlakGrafik(scene, kamera(), { turmModelle: modelle() });
+  if (groesse !== undefined) grafik.groesse = groesse;
+  const e = flak.ereignisse, P = { x: 0, y: 400, z: 1000 };
+  if (!nur || nur === 'granate') e.detonationen.push({ pos: P, sorte: 0, gewicht: 1, streu: 100, art: 'zeit' });
+  if (!nur) {
+    e.detonationen.push(teilFaecher({ x: 100, y: 500, z: 1100 })[1]);
+    e.detonationen.push({ pos: { x: -200, y: 300, z: 800 }, sorte: 10, gewicht: 0.25, streu: 0, art: 'zeit', vel: { x: 0, y: 0, z: 0 } });
+    e.zerlegungen.push({ pos: { x: 100, y: 500, z: 1100 }, richtung: { x: 0, y: 0, z: 1 }, vel: { x: 0, y: 0, z: 950 }, turmIndex: 0 });
+  }
+  if (!nur || nur === 'schrot') e.detonationen.push({ pos: { x: 200, y: 300, z: 800 }, sorte: 9, gewicht: 0.25, streu: 0, art: 'zeit' });
+  grafik.nachSchritt(flak); leeren(e);
+  if (!nur) grafik.puff({ x: -100, y: 350, z: 900 }, 1);
+  for (let s = 0; s < bilder; s++) grafik.aktualisiere(flak, 1, DT, 0, null);
+  const R = scene.getObjectByName('flak-rauch').geometry.attributes.aRadius.array, G = scene.getObjectByName('flak-gluehen').geometry.attributes;
+  const F = scene.getObjectByName('flak-funken').geometry.attributes.aKopf.array, z = grafik.zaehler;
+  const sortiert = (a, n) => Array.from(a.slice(0, n)).sort((p, q) => p - q);
+  const gp = []; for (let n = 0; n < z.gluehen; n++) gp.push(Math.hypot(G.aPos.array[n * 3] - P.x, G.aPos.array[n * 3 + 1] - P.y, G.aPos.array[n * 3 + 2] - P.z));
+  const fp = []; for (let n = 0; n < z.funken; n++) fp.push(Math.hypot(F[n * 3] - 200, F[n * 3 + 1] - 300, F[n * 3 + 2] - 800));
+  return { radien: sortiert(R, z.wolken), kerne: sortiert(G.aGroesse.array, z.gluehen), kernAbstand: gp.sort((p, q) => p - q), funkenWeg: fp, n: [z.wolken, z.gluehen, z.funken].join('/') };
+}
+{
+  const s1 = groessenLauf(undefined), s2 = groessenLauf(1), sNaN = groessenLauf(NaN), sText = groessenLauf('2'), h = groessenLauf(0.5), d = groessenLauf(2);
+  const lo = groessenLauf(0.1), hi = groessenLauf(5);
+  const gleich = (a, b) => a.radien.length === b.radien.length && a.radien.every((v, i) => Object.is(v, b.radien[i])) && a.kerne.every((v, i) => Object.is(v, b.kerne[i])) && a.n === b.n;
+  zeile('R46 groesse: Standard / 1 / NaN / Text „2“ → gleiche Puffer | 0,1 → wie 0,5, 5 → wie 2 | FLAK_GROESSE', 'gleich | gleich | 0,5–2, Std 1, Schritt 0,05, eingefroren',
+    `${gleich(s1, s2) && gleich(s1, sNaN) && gleich(s1, sText) ? 'gleich' : 'ANDERS'} | ${gleich(lo, h) && gleich(hi, d) ? 'gleich' : 'ANDERS'} | ${FLAK_GROESSE.min}–${FLAK_GROESSE.max}, ${FLAK_GROESSE.standard}, ${FLAK_GROESSE.schritt}, ${Object.isFrozen(FLAK_GROESSE)}`,
+    gleich(s1, s2) && gleich(s1, sNaN) && gleich(s1, sText) && gleich(lo, h) && gleich(hi, d) && FLAK_GROESSE.min === 0.5 && FLAK_GROESSE.max === 2 && FLAK_GROESSE.standard === 1 && Object.isFrozen(FLAK_GROESSE) && !('groesse' in GRAFIK_REGLER));
+  // Verhältnisse: Rauchradien und Kerne exakt × 0,5 / × 2 (Float32), Anzahl gleich
+  const verh = (a, b, f) => a.length === b.length && a.length > 0 && a.every((v, i) => Math.abs(b[i] - v * f) <= 1e-5 * Math.max(1, v * f));
+  const rOk = verh(s1.radien, h.radien, 0.5) && verh(s1.radien, d.radien, 2), kOk = verh(s1.kerne, h.kerne, 0.5) && verh(s1.kerne, d.kerne, 2);
+  zeile('R46 groesse 0,5 / 2: Rauchradien × 0,5 / × 2 | Kerne (Lichthof hängt am Kern) × 0,5 / × 2 | Anzahl Wolken/Glühen/Funken gleich', 'ja | ja | gleich',
+    `${rOk ? 'ja' : 'NEIN'} (größter ${s1.radien.at(-1).toFixed(1)} → ${h.radien.at(-1).toFixed(1)} / ${d.radien.at(-1).toFixed(1)} m) | ${kOk ? 'ja' : 'NEIN'} | ${s1.n} · ${h.n} · ${d.n}`,
+    rOk && kOk && s1.n === h.n && s1.n === d.n);
+  // Zusatz-Explosionen: Abstand der Kerne vom Zündpunkt (nur Granate) × 2; Funken-Weg (nur Schrot) × 2
+  const z1 = groessenLauf(1, { nur: 'granate', bilder: 20 }), z2 = groessenLauf(2, { nur: 'granate', bilder: 20 });
+  const f1 = groessenLauf(1, { nur: 'schrot', bilder: 10 }), f2 = groessenLauf(2, { nur: 'schrot', bilder: 10 });
+  const mittel = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const zv = mittel(z2.kernAbstand) / mittel(z1.kernAbstand), fv = mittel(f2.funkenWeg) / mittel(f1.funkenWeg);
+  zeile('R46 groesse 2: Versatz der Zusatz-Explosionen / Funken-Weg (Mittel, Verhältnis zu 1)', '2,00 / 2,00',
+    `${zv.toFixed(3)} (${mittel(z1.kernAbstand).toFixed(1)} → ${mittel(z2.kernAbstand).toFixed(1)} m) / ${fv.toFixed(3)} (${mittel(f1.funkenWeg).toFixed(1)} → ${mittel(f2.funkenWeg).toFixed(1)} m)`,
+    Math.abs(zv - 2) < 0.002 && Math.abs(fv - 2) < 0.002 && z1.kernAbstand.length > 3);
 }
 
 // ---------- Ausgabe ----------
