@@ -47,6 +47,7 @@
 import * as THREE from 'three';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const START = performance.now();
 let M;
@@ -62,8 +63,9 @@ if (process.argv[2] === '--vorschau') {
 if (!process.argv[2]) {
   // ---------- Elternlauf: Varianten-Liste + gleiche Schlüssel, dann jede Variante als eigener Prozess ----------
   const V = M.BRUECKEN_VARIANTEN, fehl = [];
-  if (!Array.isArray(V) || V.map((v) => v.id).join() !== 'a,b' || !V.every((v) => typeof v.name === 'string' && v.name)) fehl.push('BRUECKEN_VARIANTEN ≠ [{a,…},{b,…}]');
-  const R = Object.fromEntries(['a', 'b'].map((id) => [id, M.erstelleBruecke({ zufall: lcg(27), variante: id })]));
+  if (!Array.isArray(V) || V.map((v) => v.id).join() !== 'a,b,c' || !V.every((v) => typeof v.name === 'string' && v.name)) fehl.push('BRUECKEN_VARIANTEN ≠ [{a,…},{b,…},{c,…}]');
+  if (V?.find((v) => v.id === 'c')?.anker !== true || V.some((v) => v.id !== 'c' && v.anker)) fehl.push('anker: nur C braucht den Brückenanker');
+  const R = Object.fromEntries(['a', 'b', 'c'].map((id) => [id, M.erstelleBruecke({ zufall: lcg(27), variante: id })]));
   /** Schlüssel-Gerüst (Funktionen/Box3/Vector3/Mesh als Typ, Objekte rekursiv bis Tiefe 3). */
   const geruest = (o, tiefe = 0) => {
     if (o === null) return 'null';
@@ -78,19 +80,44 @@ if (!process.argv[2]) {
     const a = gA.split(','), b = gB.split(',');
     fehl.push('Schlüssel ungleich: nur A ' + a.filter((x) => !b.includes(x)).join(' ') + ' · nur B ' + b.filter((x) => !a.includes(x)).join(' '));
   }
+  // R47: C hat alle Schlüssel von A/B; dazu (nur C) glas, aussenLicht, podest, kapitaenAuge, begehbar.boden/ebenen, kapitaenRing.hoehe
+  const C_EXTRA = ['glas', 'aussenLicht', 'podest', 'kapitaenAuge'];
+  const ohneExtra = (r) => {
+    const o = Object.fromEntries(Object.keys(r).filter((k) => !C_EXTRA.includes(k)).map((k) => [k, r[k]]));
+    o.begehbar = { grenze: r.begehbar.grenze, hindernisse: r.begehbar.hindernisse };
+    o.kapitaenRing = Object.fromEntries(Object.entries(r.kapitaenRing).filter(([k]) => k !== 'hoehe'));
+    return o;
+  };
+  const gC = geruest(ohneExtra(R.c)).replace('haengeschirme:null', 'haengeschirme:mesh');
+  if (gC !== gB) {
+    const c = gC.split(','), b = gB.split(',');
+    fehl.push('Schlüssel C ungleich: nur C ' + c.filter((x) => !b.includes(x)).join(' ') + ' · nur B ' + b.filter((x) => !c.includes(x)).join(' '));
+  }
+  if (!C_EXTRA.every((k) => k in R.c) || typeof R.c.begehbar.boden !== 'function' || !Array.isArray(R.c.begehbar.ebenen)) fehl.push('C: glas/aussenLicht/podest/begehbar.boden/ebenen fehlen');
+  // R47: A und B bitgleich zum Stand vor R47 (Fingerabdruck über Szene-Geometrie, Matrizen, Materialien, Lichter und die
+  // Schnittstellen-Zahlen). WARUM fest eingetragen: C teilt Bausteine mit A/B (station() mit Pultform) — eine
+  // Ergänzung dort darf A/B nicht verschieben. Ändert eine spätere Runde A/B ABSICHTLICH, neuen Wert hier eintragen.
+  const FINGERABDRUCK = { a: '2824194fa47aa1cc', b: '868cb10e5b7c5ce5' };
+  const fp = fingerabdruck(R.a), fpB = fingerabdruck(R.b);
+  if (fp !== FINGERABDRUCK.a || fpB !== FINGERABDRUCK.b) fehl.push(`A/B nicht bitgleich: a ${fp} (soll ${FINGERABDRUCK.a}) · b ${fpB} (soll ${FINGERABDRUCK.b})`);
+  // Gegenprobe Fingerabdruck: ein um 1 mm verschobener Schirm MUSS auffallen
+  R.b.posten.navigator.schirm.position.x += 0.001;
+  const fpGegen = fingerabdruck(R.b) !== fpB;
+  R.b.posten.navigator.schirm.position.x -= 0.001; R.b.szene.updateMatrixWorld(true);
   const unbekannt = M.erstelleBruecke({ zufall: lcg(27), variante: 'xyz' });
   if (unbekannt.variante !== 'a') fehl.push('unbekannte Variante ≠ a');
-  if (R.a.variante !== 'a' || R.b.variante !== 'b') fehl.push('variante-Feld falsch');
+  if (R.a.variante !== 'a' || R.b.variante !== 'b' || R.c.variante !== 'c') fehl.push('variante-Feld falsch');
   if (R.a.haengeschirme !== null || R.b.haengeschirme?.material !== R.b.uebersicht.material) fehl.push('haengeschirme: A null, B Material der Übersicht');
   // Gegenprobe: ein fehlender Schlüssel MUSS auffallen
   const kaputt = { ...R.b, posten: { ...R.b.posten, navigator: { ...R.b.posten.navigator, lage: undefined } } };
   const gegen = geruest(kaputt) !== gB;
   for (const r of [...Object.values(R), unbekannt]) r.entsorge();
-  console.log(`\nVarianten: ${V?.map((v) => v.id + ' „' + v.name + '“').join(' · ')} · Schlüssel-Gerüst ${gA === gB ? 'gleich' : 'UNGLEICH'} (${gB.length} Zeichen) · Gegenprobe fehlendes navigator.lage ${gegen ? 'erkannt' : 'NICHT erkannt'}`);
-  if (fehl.length || !gegen) console.log('FEHLER: ' + fehl.join('; '));
-  let code = fehl.length || !gegen ? 1 : 0;
+  console.log(`\nVarianten: ${V?.map((v) => v.id + ' „' + v.name + '“').join(' · ')} · Schlüssel-Gerüst ${gA === gB && gC === gB ? 'gleich (A/B/C)' : 'UNGLEICH'} (${gB.length} Zeichen) · Gegenprobe fehlendes navigator.lage ${gegen ? 'erkannt' : 'NICHT erkannt'}`);
+  console.log(`R47 A/B bitgleich: a ${fp} · b ${fpB} ${fp === FINGERABDRUCK.a && fpB === FINGERABDRUCK.b ? 'gleich' : 'UNGLEICH'} · Gegenprobe Schirm +1 mm ${fpGegen ? 'erkannt' : 'NICHT erkannt'}`);
+  if (fehl.length || !gegen || !fpGegen) console.log('FEHLER: ' + fehl.join('; '));
+  let code = fehl.length || !gegen || !fpGegen ? 1 : 0;
   const datei = fileURLToPath(import.meta.url);
-  for (const v of ['a', 'b']) {
+  for (const v of ['a', 'b', 'c']) {
     const r = spawnSync(process.execPath, [datei, v], { encoding: 'utf8' });
     process.stdout.write(r.stdout); process.stderr.write(r.stderr);
     if (r.status !== 0) code = 1;
@@ -178,7 +205,7 @@ const zaehle = () => {
   return { dc, dreiecke, objekte, lichter: lichter.sort().join(',') };
 };
 const z0 = zaehle();
-const DC_MAX = VARIANTE === 'a' ? 40 : 60;
+const DC_MAX = { a: 40, b: 60, c: 55 }[VARIANTE]; // R47: C ≤ 55 (Auftrag PL)
 zeile('Draw-Calls (ohne Holo, keine Schatten; R26: 24, R27: 28)', '≤ ' + DC_MAX, z0.dc, z0.dc <= DC_MAX);
 zeile('Dreiecke (Instanzen mitgezählt)', '≤ 60 000', z0.dreiecke, z0.dreiecke <= 60000, false);
 zeile('Bauzeit erstelleBruecke (node, ohne Umgebung)', '< 1500 ms', bauMs.toFixed(0) + ' ms', bauMs < 1500, false);
@@ -325,6 +352,9 @@ zeile('Nach Alarm + Störung + 20 s aktualisiere: Objekte/Lichter/DC gleich', z0
 
 // ---------------- 6) Begehbar ----------------
 const RADIUS = 0.3;
+// R47 C: flache Pulte (Feld 65° aus der Senkrechten, Oberkante ≤ 1,15 m) — vom Stand (Auge 1,7 m) liegt die Normale der
+// Schirme flacher zum Blick; die Rahmen-Ansicht (tafeln.rahmen) schaut senkrecht darauf. Grenzen dafür etwas tiefer.
+const N_FLACH = VARIANTE === 'c' ? 0.65 : 0.7, N_FLACH_AUF = VARIANTE === 'c' ? 0.58 : 0.7, AUG_MAX = VARIANTE === 'c' ? 2.25 : 2.1;
 const abstandKasten = (x, z, k) => Math.hypot(Math.max(k.minX - x, 0, x - k.maxX), Math.max(k.minZ - z, 0, z - k.maxZ));
 const freiheit = (x, z, hind = H) => {
   let d = Math.min(x - G.minX, G.maxX - x, z - G.minZ, G.maxZ - z);
@@ -332,6 +362,11 @@ const freiheit = (x, z, hind = H) => {
   return d;
 };
 const stande = Object.fromEntries(POSTEN.map((p) => [p, B.posten[p].stand]));
+// R47: in C steht der Kapitän auf dem Podest (Kulisse, nicht begehbar); posten.kapitaen.stand ist dort der Aufstiegspunkt
+// auf dem Hauptboden. Alle Blick- und Augprüfungen des Kapitäns gehen vom Ringpunkt 0° aus (Auge aufrecht 2,3 m =
+// B.kapitaenAuge), die Lauf-Prüfungen vom Aufstiegspunkt.
+const kapPlatz = VARIANTE === 'c' ? B.kapitaenAuge.clone() : stande.kapitaen;
+const podestH = VARIANTE === 'c' ? new Set(B.podest.hindernisse) : new Set();
 const standText = Object.entries(stande).map(([k, v]) => `${k} ${freiheit(v.x, v.z).toFixed(2)}`).join(' · ') + ` · eingang ${freiheit(B.eingang.pos.x, B.eingang.pos.z).toFixed(2)}`;
 zeile('Abstand stand → Wand/Hindernis (eingang ≥ 0,3)', '≥ 0,40 m', standText,
   Object.values(stande).every((v) => freiheit(v.x, v.z) >= 0.4) && freiheit(B.eingang.pos.x, B.eingang.pos.z) >= RADIUS);
@@ -364,14 +399,16 @@ const FREI = freiRaster(H);
 const vomEingang = wege(FREI, [B.eingang.pos]);
 const ringPunkte = [];
 for (let w = KR.winkelMin; w <= KR.winkelMax + 1e-9; w += 5 * Math.PI / 180) ringPunkte.push({ w, p: KR.punkt ? KR.punkt(w) : new THREE.Vector3(KR.mitte.x - Math.sin(w) * KR.radius, 0, KR.mitte.z - Math.cos(w) * KR.radius) });
-const ringFrei = ringPunkte.filter(({ p }) => freiheit(p.x, p.z) < RADIUS).map(({ w }) => grad(w));
+// R47 C: Podest-Kästen zählen nicht (der Ring liegt darauf), alles andere schon
+const ringFrei = ringPunkte.filter(({ p }) => freiheit(p.x, p.z, H.filter((h) => !podestH.has(h))) < RADIUS).map(({ w }) => grad(w));
+// R47 C: der Ring liegt auf dem Podest (Kulisse) — statt „erreichbar“ muss jeder Ringpunkt auf dem Podest liegen
 const nichtErreicht = [...Object.entries(stande).filter(([, v]) => !isFinite(vomEingang(v))).map(([k]) => k),
-  ...ringPunkte.filter(({ p }) => !isFinite(vomEingang(p))).map(({ w }) => 'Ring ' + grad(w))];
-zeile('Vom Eingang erreichbar: alle stand + ganzer Kapitänsring (Körper r 0,3)', 'alle', nichtErreicht.length ? nichtErreicht.join(', ') : 'alle', !nichtErreicht.length);
+  ...ringPunkte.filter(({ p }) => (VARIANTE === 'c' ? B.begehbar.boden(p.x, p.z) !== B.podest.hoehe : !isFinite(vomEingang(p)))).map(({ w }) => 'Ring ' + grad(w))];
+zeile(VARIANTE === 'c' ? 'Vom Eingang erreichbar: alle stand (Kapitän: Aufstiegspunkt) · Ring ganz auf dem Podest (C)' : 'Vom Eingang erreichbar: alle stand + ganzer Kapitänsring (Körper r 0,3)', 'alle', nichtErreicht.length ? nichtErreicht.join(', ') : 'alle', !nichtErreicht.length);
 const sperre = wege(freiRaster([...H, { minX: G.minX, maxX: G.maxX, minZ: B.eingang.pos.z + 0.5, maxZ: B.eingang.pos.z + 0.7 }]), [B.eingang.pos]);
 zeile('Gegenprobe: Querwand hinter dem Eingang', 'Navigator unerreichbar', isFinite(sperre(B.posten.navigator.stand)) ? 'erreichbar' : 'unerreichbar', !isFinite(sperre(B.posten.navigator.stand)));
 zeile('Kapitänsring frei (alle 5°, Körper r 0,3)', `${grad(KR.winkelMin)} … ${grad(KR.winkelMax)}, r ${KR.radius}`, ringFrei.length ? 'blockiert bei ' + ringFrei.join(', ') : `${ringPunkte.length} Punkte frei`,
-  !ringFrei.length && KR.winkelMax >= 100 * Math.PI / 180 && KR.winkelMin <= -100 * Math.PI / 180);
+  !ringFrei.length && KR.winkelMax >= (VARIANTE === 'c' ? 75 : 100) * Math.PI / 180 && KR.winkelMin <= -(VARIANTE === 'c' ? 75 : 100) * Math.PI / 180);
 const ringKiste = KR.punkt ? KR.punkt(Math.PI / 2) : null;
 zeile('Gegenprobe: Kiste auf dem Ring bei +90°', 'blockiert', ringKiste && freiheit(ringKiste.x, ringKiste.z, [...H, { minX: ringKiste.x - 0.1, maxX: ringKiste.x + 0.1, minZ: ringKiste.z - 0.1, maxZ: ringKiste.z + 0.1 }]) < RADIUS ? 'blockiert' : 'frei',
   !!ringKiste && freiheit(ringKiste.x, ringKiste.z, [...H, { minX: ringKiste.x - 0.1, maxX: ringKiste.x + 0.1, minZ: ringKiste.z - 0.1, maxZ: ringKiste.z + 0.1 }]) < RADIUS);
@@ -379,12 +416,17 @@ zeile('Gegenprobe: Kiste auf dem Ring bei +90°', 'blockiert', ringKiste && frei
 const vomRing = wege(FREI, ringPunkte.map(({ p }) => p));
 const vomKap = wege(FREI, [stande.kapitaen]);
 const STATIONEN = ['navigator', 'waffen', 'technik'];
-zeile('Weg Kapitänsring (A/D) → Station', '≤ 1,0 m', STATIONEN.map((s) => `${s} ${vomRing(stande[s]).toFixed(2)}`).join(' · '), STATIONEN.every((s) => vomRing(stande[s]) <= 1.0));
+if (VARIANTE === 'c') {
+  // R47 C: vom Ring geht man nicht zu Fuß (Podest); bruecke.js bietet den Kapitänsplatz an, wenn man ≤ 1,5 m (NAH) vom
+  // Aufstiegspunkt oder vom Ring (im Winkelbereich) steht → Aufstiegspunkt ≤ 1,5 m vom Ringende, frei, erreichbar
+  const ende = [KR.punkt(KR.winkelMin), KR.punkt(KR.winkelMax)].map((p) => Math.hypot(p.x - stande.kapitaen.x, p.z - stande.kapitaen.z));
+  zeile('C: Aufstiegspunkt Kapitän → nächstes Ringende (bruecke.js NAH 1,5 m)', '≤ 1,5 m', ende.map((d) => d.toFixed(2)).join(' / ') + ' m', Math.min(...ende) <= 1.5);
+} else zeile('Weg Kapitänsring (A/D) → Station', '≤ 1,0 m', STATIONEN.map((s) => `${s} ${vomRing(stande[s]).toFixed(2)}`).join(' · '), STATIONEN.every((s) => vomRing(stande[s]) <= 1.0));
 zeile('Weg Kapitänsplatz (fest, Heck) → Station', '≤ 3,5 m (Navigator geometrisch ≥ 6 m)', STATIONEN.map((s) => `${s} ${vomKap(stande[s]).toFixed(2)}`).join(' · '),
   STATIONEN.every((s) => vomKap(stande[s]) <= 3.5), false);
 const luft = STATIONEN.map((s) => stande[s].distanceTo(stande.kapitaen)).map((d) => d.toFixed(2)).join(' / ');
 zeile('Luftlinie Kapitänsplatz → Station (R24: 6,5 m Wandpulte)', 'Info', luft + ' m', true);
-const tischAbstand = Math.hypot(stande.kapitaen.x - L.mitte.x, stande.kapitaen.z - L.mitte.z) - L.radius;
+const tischAbstand = Math.hypot(kapPlatz.x - L.mitte.x, kapPlatz.z - L.mitte.z) - L.radius;
 // R36: das Kapitänspult steht jetzt ZWISCHEN Ring und Tisch (r 1,87–2,19) → aufrecht 1,05 m; gemessen wird zusätzlich das
 // Arbeitsauge (gebeugt, r = Ring − vorbeugen.gebeugt), das wie vor R36 nah über dem Rand liegt.
 const beugAbstand = KR.radius - VOR.gebeugt - L.radius;
@@ -429,18 +471,18 @@ const lageText = (schirm, auge) => {
 };
 // Augpunkte des Kapitäns wie die Projektleitung (bruecke.js): gebeugt 2,02 m, Draufsicht 3,15 m, je kapitaenRing.vorbeugen
 // vor stand Richtung Tisch (R36: 0,75 / 1,80 m bei Ring 2,65 → Augpunkte wie vor R36 bei r 1,90 / 0,85)
-const zumTisch = new THREE.Vector3(tischM.x - stande.kapitaen.x, 0, tischM.z - stande.kapitaen.z).normalize();
+const zumTisch = new THREE.Vector3(tischM.x - kapPlatz.x, 0, tischM.z - kapPlatz.z).normalize();
 const auge = {
-  gebeugt: stande.kapitaen.clone().addScaledVector(zumTisch, VOR.gebeugt).setY(2.02),
-  draufsicht: stande.kapitaen.clone().addScaledVector(zumTisch, VOR.draufsicht).setY(3.15),
+  gebeugt: kapPlatz.clone().addScaledVector(zumTisch, VOR.gebeugt).setY(2.02),
+  draufsicht: kapPlatz.clone().addScaledVector(zumTisch, VOR.draufsicht).setY(3.15),
   eingang: B.eingang.pos.clone(),
 };
 const schirmFehler = [], schirmText = [];
 for (const p of POSTEN) {
-  const s = B.posten[p].schirm, a = B.posten[p].stand;
+  const s = B.posten[p].schirm, a = p === 'kapitaen' ? kapPlatz : B.posten[p].stand;
   const l = lageText(s, a), v = sicht(a, s);
   schirmText.push(`${p} ${l.zumBediener.toFixed(2)}${l.obenOk ? '' : ' KOPF'} ${v}`);
-  if (l.zumBediener < 0.7 || !l.obenOk || v !== 'frei') schirmFehler.push(p);
+  if (l.zumBediener < (p === 'kapitaen' ? 0.7 : N_FLACH) || !l.obenOk || v !== 'frei') schirmFehler.push(p);
 }
 zeile('Pultschirme: Normale·Blick ≥ 0,7, Bild oben = oben, Sichtlinie frei', 'alle', schirmText.join(' · '), !schirmFehler.length);
 const hauptGr = STATIONEN.map((s) => { const g = B.posten[s].schirm.geometry.parameters; return `${g.width.toFixed(2)}×${g.height.toFixed(2)}`; });
@@ -454,8 +496,10 @@ const U = B.uebersicht, up = U.geometry.parameters;
 const ecke = (fx, fy) => new THREE.Vector3(fx * up.width / 2 * 0.97, fy * up.height / 2 * 0.97, 0).applyMatrix4(U.matrixWorld);
 const uPunkte = { mitte: ecke(0, 0), lo: ecke(-1, 1), ro: ecke(1, 1), lu: ecke(-1, -1), ru: ecke(1, -1) };
 const unterkante = Math.min(uPunkte.lu.y, uPunkte.ru.y);
-zeile('Übersicht: Größe · Unterkante', '≥ 4,5 × 2,5 m · ≥ 1,95 m', `${up.width.toFixed(2)} × ${up.height.toFixed(3)} · ${unterkante.toFixed(2)} m`,
-  up.width >= 4.5 && up.height >= 2.5 && Math.abs(up.width / up.height - 16 / 9) < 0.01 && unterkante >= 1.95);
+// R47 C: Übersicht als Ersatz an der Backbord-Wand (vorn ist Glas) — 3,6 m statt 4,6 m
+const UE_MIN = VARIANTE === 'c' ? { b: 3.5, h: 1.95, w: 25 } : { b: 4.5, h: 2.5, w: 31 };
+zeile('Übersicht: Größe · Unterkante', `≥ ${UE_MIN.b} × ${UE_MIN.h} m · ≥ 1,95 m`, `${up.width.toFixed(2)} × ${up.height.toFixed(3)} · ${unterkante.toFixed(2)} m`,
+  up.width >= UE_MIN.b && up.height >= UE_MIN.h && Math.abs(up.width / up.height - 16 / 9) < 0.01 && unterkante >= 1.95);
 const ueText = [], ueFehler = [];
 for (const [an, a] of Object.entries(auge)) {
   const l = lageText(U, a);
@@ -466,7 +510,7 @@ for (const [an, a] of Object.entries(auge)) {
 zeile('Übersicht: Mitte + 4 Ecken frei, Normale·Blick ≥ 0,7 (Kapitän gebeugt / Draufsicht / Eingang)', 'alle', ueText.join(' · '), !ueFehler.length);
 // Bildwinkel der Übersicht vom gebeugten Kapitän (R24: 3,0 m breit in 5,4 m ≈ 31°)
 const breiteWinkel = uPunkte.lo.clone().sub(auge.gebeugt).angleTo(uPunkte.ro.clone().sub(auge.gebeugt));
-zeile('Übersicht: Bildbreite vom Kapitän (gebeugt)', '> 31° (R24)', grad(breiteWinkel), breiteWinkel > 31 * Math.PI / 180);
+zeile('Übersicht: Bildbreite vom Kapitän (gebeugt)', `> ${UE_MIN.w}° (R24; C Ersatz an der Wand)`, grad(breiteWinkel), breiteWinkel > UE_MIN.w * Math.PI / 180);
 // Holo nicht verdeckt: Punkte über der Platte (0,16 und 0,66 m) in Mitte und am fernen Rand
 const holo = [];
 for (const h of [0.16, 0.66]) {
@@ -507,7 +551,7 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
       : p === 'navigator' ? Math.abs(format - 2.2) < 0.1 && g.width >= 1.0 : format >= 16 / 9 - 0.01 && format <= 2.01 && g.width >= 0.7;
     const gleich = nH.dot(nS) > 0.9999 && Math.abs(mH.y - mS.y) < 0.001;
     text.push(`${p} ${g.width.toFixed(2)}×${g.height.toFixed(2)} (${format.toFixed(2)}:1) Normale·Blick ${l.zumBediener.toFixed(2)} ${v} · Neigung gleich ${gleich ? 'ja' : 'NEIN'} · Rahmenlücke ${(luecke * 100).toFixed(0)} cm · außen ${aussen.toFixed(3)} m`);
-    if (!okF || !gleich || l.zumBediener < 0.7 || !l.obenOk || v !== 'frei' || luecke < 0.02 || aussen > M.PULT_BREITE[p] / 2) fehl.push(p);
+    if (!okF || !gleich || l.zumBediener < N_FLACH || !l.obenOk || v !== 'frei' || luecke < 0.02 || aussen > M.PULT_BREITE[p] / 2) fehl.push(p);
   }
   zeile('Lageschirme: Format, gleiche Neigung/Höhe wie Haupt, Sicht frei, Rahmen nicht über den Wangen (≤ halbe PULT_BREITE)', 'Navigator 2,2:1 ≥ 1,0 · Waffen 4:3 ≥ 0,6 · Technik 16:9–2:1 ≥ 0,7', text.join(' | '), !fehl.length);
   // Bildanteil beider Schirme (mit Rahmen): vom Stand und gebeugt (Abstand wie tafeln.rahmen: 88 % × 86 % füllen)
@@ -534,7 +578,7 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     const vorFront = vor.dot(aug.clone().sub(front));
     const frei = [P.schirm, P.lage].filter(Boolean).every((s) => sicht(aug, s) === 'frei');
     bild.push(`${p}: Stand ${(st.b * 100).toFixed(0)} × ${(st.h * 100).toFixed(0)} %${st.drin ? '' : ' RAUS'} · gebeugt d ${d.toFixed(2)} m, Auge y ${aug.y.toFixed(2)}, ${vorFront >= 0 ? vorFront.toFixed(2) + ' m vor' : (-vorFront).toFixed(2) + ' m über'} der Front, ${(ge.b * 100).toFixed(0)} × ${(ge.h * 100).toFixed(0)} %${frei ? '' : ' VERDECKT'}`);
-    if (!st.drin || !ge.drin || !frei || aug.y < 1.3 || aug.y > 2.1 || vorFront < -0.45) bFehl.push(p);
+    if (!st.drin || !ge.drin || !frei || aug.y < 1.3 || aug.y > AUG_MAX || vorFront < -0.45) bFehl.push(p);
   }
   zeile('Haupt + Lage zusammen im Bild (70°, 16:9): vom Stand · gebeugt (Feld 88 × 86 %)', 'ganz drin · Auge 1,3–2,1 m, ≤ 0,45 m über der Front', bild.join(' | '), !bFehl.length);
 }
@@ -571,8 +615,9 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
   // R28 (Lehre R27): je Station ein Augpunkt 15 cm HINTER der Pult-Rückwand auf 1,2 m (unter der Haube) — von dort MUSS
   // mindestens ein Schirm verdeckt sein (Strahl UND Box), sonst prüft die Sichtprüfung nichts
   const hinter = STATIONEN.map((s) => {
-    const d = new THREE.Vector3(stande[s].x - tischM.x, 0, stande[s].z - tischM.z), r = d.length() + 0.6 + 1.0 + 0.15;
-    return ['hinter-' + s, tischM.clone().addScaledVector(d.normalize(), r).setY(1.2)];
+    // R47 C: Pult 1,44 m tief und nur 1,15–1,29 m hoch → Punkt 6 cm hinter der Rückwand auf 0,8 m (sonst sieht man darüber)
+    const d = new THREE.Vector3(stande[s].x - tischM.x, 0, stande[s].z - tischM.z), r = d.length() + 0.6 + (VARIANTE === 'c' ? 1.5 : 1.15);
+    return ['hinter-' + s, tischM.clone().addScaledVector(d.normalize(), r).setY(VARIANTE === 'c' ? 0.8 : 1.2)];
   });
   augen.push(...hinter);
   const zuJe = {};
@@ -723,7 +768,7 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     const unten = Math.min(...Object.values(ecke).map((q) => q.y)), oben = Math.max(...Object.values(ecke).map((q) => q.y));
     const mOk = b >= 3.2 && b <= 4.0 && Math.abs(b / h - 880 / 480) < 0.005 && Math.abs(b - PJ.breite) < 1e-3 && Math.abs(h - PJ.hoehe) < 1e-3
       && nGeo.dot(PJ.normal) > 0.9999 && mGeo.distanceTo(PJ.mitte) < 1e-3 && ecke['01'].y > ecke['00'].y + 0.5 && ecke['11'].y > ecke['10'].y + 0.5 && unten >= 1.85;
-    zeile('R30: Fläche ' + (VARIANTE === 'a' ? 'A' : 'B') + ' — Breite 3,2–4 m, 880:480, Mitte/Normale = Geometrie, v = 1 oben, Unterkante ≥ 1,85 m', 'alle',
+    zeile('R30: Fläche ' + VARIANTE.toUpperCase() + ' — Breite 3,2–4 m, 880:480, Mitte/Normale = Geometrie, v = 1 oben, Unterkante ≥ 1,85 m', 'alle',
       `${b.toFixed(2)} × ${h.toFixed(3)} m (${(b / h).toFixed(4)}:1) · Mitte ${f2(PJ.mitte)} · Normale ${f2(PJ.normal)} · y ${unten.toFixed(2)}–${oben.toFixed(2)} m`, mOk);
 
     // Lesbarkeit: Kapitän (gebeugt/Stand), Ring alle 20° (gebeugt), Eingang → Vorderseite, Proben (11 × 6) frei
@@ -733,7 +778,7 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     for (let i = 0; i <= 10; i++) for (let j = 0; j <= 5; j++) proben.push(ecke['00'].clone().addScaledVector(x, b * (0.005 + 0.99 * i / 10)).addScaledVector(y, h * (0.005 + 0.99 * j / 5)));
     const rr = new THREE.Raycaster();
     const freiZu = (a, p, liste = ohne) => { const r = p.clone().sub(a), d = r.length(); rr.set(a, r.normalize()); rr.near = 0; rr.far = d - 0.02; return !rr.intersectObjects(liste, false)[0]; };
-    const lAugen = [['Kapitän gebeugt', auge.gebeugt], ['Kapitän Stand', stande.kapitaen], ['Eingang', B.eingang.pos]];
+    const lAugen = [['Kapitän gebeugt', auge.gebeugt], ['Kapitän Stand', kapPlatz], ['Eingang', B.eingang.pos]];
     for (const { w, p } of ringPunkte) if (Math.round(w * 180 / Math.PI) % 20 === 0) {
       const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize();
       lAugen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, VOR.gebeugt).setY(2.02)]);
@@ -893,7 +938,7 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
   if (SI?.licht !== heck || !heck?.isPointLight) fFehl.push('sirenen.licht ≠ Heck-Punktlicht');
   if (!SI.gehaeuse?.every((b) => B.verdecker.includes(b))) fFehl.push('Sirenen-Gehäuse nicht in verdecker');
   const meshe = []; B.szene.traverse((o) => { if (/^sirene:/.test(o.name)) meshe.push(o.name); if (/^leuchten:/.test(o.name)) meshe.push(o.name); });
-  const DC_VOR = { a: 33, b: 34 }[VARIANTE];
+  const DC_VOR = { a: 33, b: 34, c: 45 }[VARIANTE]; // R47: C neu — 45 + 10 = Grenze 55 aus Abschnitt 2
   const zR = zaehle();
   zeile('R31: Form — sirene/schwinge/setzeNeigung · leuchten 2 × InstancedMesh (3) · Sirenen-Licht additiv · Gehäuse in verdecker', 'vollständig',
     (fFehl.length ? fFehl.join('; ') : 'ok') + ` · ${SI.zentren.length} Sirenen · Netze ${meshe.join(', ')}`, !fFehl.length);
@@ -1125,7 +1170,7 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
   zeile('Gegenprobe: technik.bedien.waffen ohne treffer', 'erkannt', gegenForm ? 'erkannt' : 'NICHT erkannt', gegenForm);
 
   // ---- Übersicht im 21 × 11-Raster (R34 Frühwarnung: die 5 Punkte sahen die R33e-Monitore nicht) ----
-  const kapAugen = { gebeugt: auge.gebeugt, stand: stande.kapitaen, draufsicht: auge.draufsicht, eingang: auge.eingang };
+  const kapAugen = { gebeugt: auge.gebeugt, stand: kapPlatz, draufsicht: auge.draufsicht, eingang: auge.eingang };
   const raster = [];
   for (let i = 0; i <= 20; i++) for (let j = 0; j <= 10; j++) raster.push(new THREE.Vector3((i / 20 - 0.5) * up.width * 0.98, (j / 10 - 0.5) * up.height * 0.98, 0).applyMatrix4(U.matrixWorld));
   const zaehleUe = (liste) => {
@@ -1146,6 +1191,12 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
     k.position.copy(nSt).addScaledVector(vorN, -(0.6 + 0.76)).addScaledVector(rechtsN, sx * 0.49).setY(2.04);
     k.lookAt(k.position.clone().add(vorN)); k.rotateX(0.24); k.updateMatrixWorld(); return k;
   });
+  // R47 C: die Navigator-Monitore stünden dort nicht in der Blicklinie zur Seitenwand → Gegenprobe = je Auge ein Kasten
+  // (0,8 × 0,6 × 0,8 m) auf halbem Weg zur Übersichts-Mitte
+  if (VARIANTE === 'c') alt.splice(0, alt.length, ...Object.values(kapAugen).map((a) => {
+    const k = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.8)); k.name = 'Gegenprobe';
+    k.position.copy(a).lerp(U.getWorldPosition(new THREE.Vector3()), 0.5); k.updateMatrixWorld(); return k;
+  }));
   const ueAlt = zaehleUe([...ziele, ...alt]);
   const ueSumme = Object.values(ueJe).reduce((a, b) => a + b, 0), altSumme = Object.values(ueAlt).reduce((a, b) => a + b, 0);
   zeile('R34: Übersicht 21 × 11 Punkte frei (Kapitän gebeugt/Stand/Draufsicht, Eingang) · Gegenprobe R33e-Monitore', '0 · ≥ 10 je Auge (R33e: 16)',
@@ -1189,14 +1240,14 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
     for (const [n, m] of Object.entries(P.oben)) {
       const l = lageText(m, P.stand), oben = Math.max(...eckenVon(m, 0.025).map((q) => q.y));
       aText.push(`${p}.${n} n·Blick ${l.zumBediener.toFixed(2)} ↑${oben.toFixed(2)}`);
-      if (l.zumBediener < 0.7 || !l.obenOk) aFehl.push(p + '.' + n);
+      if (l.zumBediener < N_FLACH_AUF || !l.obenOk) aFehl.push(p + '.' + n);
     }
   }
   const kamM = B.posten.waffen.oben.kamera, kamOben = Math.max(...eckenVon(kamM, 0.03).map((q) => q.y)), kamP = kamM.getWorldPosition(new THREE.Vector3());
   const kamHind = freiheit(kamP.x, kamP.z);
   if (kamOben > 1.86) aFehl.push('Kamera über der Haube');
   if (kamHind > 0.001) aFehl.push('Kamera nicht im Hindernis');
-  zeile('R34: Aufsatz/Kamera — Bildseite zum Stand (≥ 0,7), Bild oben = oben · Kamera-Oberkante ≤ 1,86 m · Kamera im Hindernis', 'alle',
+  zeile(`R34: Aufsatz/Kamera — Bildseite zum Stand (≥ ${N_FLACH_AUF}), Bild oben = oben · Kamera-Oberkante ≤ 1,86 m · Kamera im Hindernis`, 'alle',
     aText.join(' · ') + ` · Kamera ↑${kamOben.toFixed(2)} m, Freiheit ${kamHind.toFixed(2)}`, !aFehl.length);
 
   // ---- Bewegliche Teile: ganzer Weg (17 Stellungen) — Griff auf der Achse, im treffer, kein Anstoßen, keine neuen Objekte ----
@@ -1259,15 +1310,15 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
   // rechts vom Kapitän (gebeugt, Blick zur Tischmitte): Winkel der Mitte
   const zuT = new THREE.Vector3(tischM.x - auge.gebeugt.x, 0, tischM.z - auge.gebeugt.z).normalize(), zuA = new THREE.Vector3(AS.mitte.x - auge.gebeugt.x, 0, AS.mitte.z - auge.gebeugt.z).normalize();
   const winkelRechts = Math.atan2(zuT.x * zuA.z - zuT.z * zuA.x, zuT.dot(zuA)) / GRAD; // + = rechts (−X)
-  zeile('R34: Außen-Schirm — 3,0 m 16:9, Mitte/Normale = Geometrie, Bild oben = oben, Unterkante ≥ 1,85 m, Karte gesetzt, rechts vom Kapitän', 'alle · 20–60° rechts',
-    `${g.width.toFixed(2)} × ${g.height.toFixed(3)} · Mitte ${f2(AS.mitte)} · Normale ${f2(AS.normal)} · y ${unten.toFixed(2)}–${oben.toFixed(2)} · ${winkelRechts.toFixed(0)}° rechts`, formOk && winkelRechts > 20 && winkelRechts < 60);
+  zeile('R34: Außen-Schirm — 3,0 m 16:9, Mitte/Normale = Geometrie, Bild oben = oben, Unterkante ≥ 1,85 m, Karte gesetzt, rechts vom Kapitän', VARIANTE === 'c' ? 'alle · 20–100° rechts (C: Seitenwand, vorn Glas)' : 'alle · 20–60° rechts',
+    `${g.width.toFixed(2)} × ${g.height.toFixed(3)} · Mitte ${f2(AS.mitte)} · Normale ${f2(AS.normal)} · y ${unten.toFixed(2)}–${oben.toFixed(2)} · ${winkelRechts.toFixed(0)}° rechts`, formOk && winkelRechts > 20 && winkelRechts < (VARIANTE === 'c' ? 100 : 60));
   // lesbar: Proben 11 × 6 frei ≥ 95 % (Kapitän gebeugt/Stand, Eingang, Ring alle 20° mit Vorderseite)
   const pX = new THREE.Vector3().subVectors(eA[1], eA[0]).normalize(), pY = new THREE.Vector3().subVectors(eA[3], eA[0]).normalize();
   const proben = [];
   for (let i = 0; i <= 10; i++) for (let j = 0; j <= 5; j++) proben.push(eA[0].clone().addScaledVector(pX, g.width * (0.005 + 0.99 * i / 10)).addScaledVector(pY, g.height * (0.005 + 0.99 * j / 5)));
   const ohne = ziele.filter((o) => o !== ASm);
   const freiZu = (a, p, liste = ohne) => { const r = p.clone().sub(a), d = r.length(); ray.set(a, r.normalize()); ray.near = 0; ray.far = d - 0.02; return !ray.intersectObjects(liste, false)[0]; };
-  const lAugen = [['Kapitän gebeugt', auge.gebeugt], ['Kapitän Stand', stande.kapitaen], ['Eingang', B.eingang.pos]];
+  const lAugen = [['Kapitän gebeugt', auge.gebeugt], ['Kapitän Stand', kapPlatz], ['Eingang', B.eingang.pos]];
   for (const { w, p } of ringPunkte) if (Math.round(w / GRAD) % 20 === 0) { const r = new THREE.Vector3(tischM.x - p.x, 0, tischM.z - p.z).normalize(); lAugen.push(['Ring ' + grad(w), p.clone().addScaledVector(r, VOR.gebeugt).setY(2.02)]); }
   const L16 = lAugen.map(([an, a]) => ({ an, nd: AS.normal.dot(a.clone().sub(AS.mitte).normalize()), frei: proben.filter((p) => freiZu(a, p)).length }));
   const vorn = L16.filter((l) => l.nd >= 0.3);
@@ -1401,7 +1452,9 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
       const px43 = pxBei(e.schildH, 4 / 3), px169 = pxBei(e.schildH, 16 / 9), alt = pxBei(0.017, 4 / 3);
       const uL = feldLage(f, rechts, P.lage.getWorldPosition(new THREE.Vector3())).u, uT = feldLage(f, rechts, T.getWorldPosition(new THREE.Vector3())).u;
       const lagG = P.lage.geometry.parameters.width, randL = uL + Math.sign(uT - uL) * (lagG / 2 + 0.03), randT = uT - Math.sign(uT - uL) * (g.width / 2 + 0.03);
-      const us = ecken8(e.schilder).map((p) => feldLage(f, rechts, p).u), lo = Math.min(randL, randT), hi = Math.max(randL, randT);
+      // R47 C: Pult schräg im Raum (140°) → die Welt-Box der Schilder ist viel größer als die Schilder; dort zählen die
+      // Schild-Mitten ± halbe Schildhöhe quer
+      const us = (VARIANTE === 'c' ? e.schildFlaechen.flatMap((q) => [-1, 1].map((sg) => feldLage(f, rechts, q.mitte).u + sg * e.schildH / 2)) : ecken8(e.schilder).map((p) => feldLage(f, rechts, p).u)), lo = Math.min(randL, randT), hi = Math.max(randL, randT);
       const imFach = us.every((u) => u >= lo && u <= hi);
       const hell = B.netze.bedien.material.emissiveIntensity;
       zeile('R35: Schub-Schilder — Schrift ≥ 3,5 cm · Rahmen-Ansicht ≥ 10 px bei 768 px (4:3 / 16:9) · im Fach zwischen Lage- und Tafelrahmen · hinterleuchtet', 'alle',
@@ -1489,13 +1542,13 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
       e.setze(start);
       return pts;
     };
-    const zum = new THREE.Vector3(TM.x - stande.kapitaen.x, 0, TM.z - stande.kapitaen.z).normalize(); // Heck → Tischmitte
+    const zum = new THREE.Vector3(TM.x - kapPlatz.x, 0, TM.z - kapPlatz.z).normalize(); // Heck → Tischmitte
     const aQ = rahmenAuge(P.schirmfeld), pts = ziele36();
-    const augen36 = [['gebeugt', auge.gebeugt], ['Stand', stande.kapitaen], ['Q', aQ]];
+    const augen36 = [['gebeugt', auge.gebeugt], ['Stand', kapPlatz], ['Q', aQ]];
     const treffer = augen36.map(([n, a]) => [n, pts.filter((p) => ueberRing(a, p)).length]);
     // Gegenprobe: Pult (Ziele + Q-Auge) um ALT zurück zum Tisch, Stand auf dem alten Ring (2,35), gebeugtes Auge unverändert
     const ptsAlt = pts.map((p) => p.clone().addScaledVector(zum, ALT));
-    const standAlt = TM.clone().setY(stande.kapitaen.y).addScaledVector(zum, -2.35);
+    const standAlt = TM.clone().setY(kapPlatz.y).addScaledVector(zum, -2.35);
     const augenAlt = [['gebeugt', auge.gebeugt], ['Stand', standAlt], ['Q', aQ.clone().addScaledVector(zum, ALT)]];
     const trefferAlt = augenAlt.map(([n, a]) => [n, ptsAlt.filter((p) => ueberRing(a, p)).length]);
     zeile(`R36: Ring-Treffer (Ersatzscheibe r ${RING_I}–${RING_A.toFixed(3)}, y ${RING_Y.toFixed(3)}) auf Kapitänsschirm 21 × 11 + Schalter/Schild AUSSEN + Griff an/aus — gebeugt / Stand / Q`,
@@ -1525,7 +1578,7 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
 
     // Zahlen: 12 Punkte (alle 30°) auf r 1,80 in Ringhöhe — vom gebeugten und vom Stand-Auge ohne Verdeckung durch Geometrie
     const zahl = (y) => [...Array(12).keys()].map((k) => { const p = k * Math.PI / 6; return new THREE.Vector3(TM.x - Math.sin(p) * 1.8, y, TM.z + Math.cos(p) * 1.8); });
-    const zahlZu = (y) => { const zu = []; for (const [n, a] of [['gebeugt', auge.gebeugt], ['Stand', stande.kapitaen]]) zahl(y).forEach((p, k) => { const s = sichtAuf(a, p); if (s !== 'frei') zu.push(`${n} ${String(k * 30).padStart(3, '0')} ${s}`); }); return zu; };
+    const zahlZu = (y) => { const zu = []; for (const [n, a] of [['gebeugt', auge.gebeugt], ['Stand', kapPlatz]]) zahl(y).forEach((p, k) => { const s = sichtAuf(a, p); if (s !== 'frei') zu.push(`${n} ${String(k * 30).padStart(3, '0')} ${s}`); }); return zu; };
     const zuZ = zahlZu(RING_Y), zuR35 = zahlZu(L.platte + 0.003);
     zeile('R36: Gradring-Zahlen (12 × r 1,80, y 1,121) frei vom gebeugten + Stand-Auge', '0 von 24', zuZ.length ? zuZ.join(', ') : '0 von 24', !zuZ.length);
     zeile('Gegenprobe: Zahlen auf R35-Höhe (platte + 3 mm, im Tischrand)', '≥ 20 von 24 verdeckt', zuR35.length + ' verdeckt', zuR35.length >= 20);
@@ -1557,25 +1610,26 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
 // Vorher (R36–R38): Pult schwebte bei y 0,86–1,16 über r 1,87–2,19; seitlich 6770 von 7044 Strahlen frei durch, Boden unter
 // dem Pult vom Stand-Auge 361/760 und vom gebeugten 31/760 Rasterpunkten sichtbar (Messskript R39, feineres Raster).
 {
-  const TM = L.mitte, heck = new THREE.Vector3(stande.kapitaen.x - TM.x, 0, stande.kapitaen.z - TM.z).normalize();
+  const TM = L.mitte, heck = new THREE.Vector3(kapPlatz.x - TM.x, 0, kapPlatz.z - TM.z).normalize();
   const quer = new THREE.Vector3(-heck.z, 0, heck.x);
   /** Punkt quer x, Höhe y, Abstand r von der Tischmitte zur Heckseite (Pult-Achse). */
   const P = (x, y, r) => TM.clone().setY(y).addScaledVector(heck, r).addScaledVector(quer, x);
   const rTisch = (y) => (y < 0.1 ? 1.3 : y < 0.84 ? 1.05 + (y - 0.1) / 0.76 * 0.45 : 1.83); // Rahmenfuß · Konus · Rand
   // 1) Seitlich (quer, beide Richtungen) zwischen Tischkörper und Fußnische (r ≤ 2,08), y 0,02–0,97: kein Durchblick
-  const seitlich = (r0, r1, mitTisch) => {
+  const seitlich = (r0, r1, mitTisch, y0 = 0.02) => {
     let frei = 0, n = 0;
-    for (let y = 0.02; y <= 0.971; y += 0.05) for (let r = r0; r <= r1 + 1e-9; r += 0.03) {
+    for (let y = y0; y <= 0.971; y += 0.05) for (let r = r0; r <= r1 + 1e-9; r += 0.03) {
       if (mitTisch && r < rTisch(y) + 0.01) continue;
       for (const s of [1, -1]) { n++; if (sichtAuf(P(s * 0.6, y, r), P(-s * 0.6, y, r)) === 'frei') frei++; }
     }
     return { frei, n };
   };
-  const s1 = seitlich(1.0, 2.08, true), s1G = seitlich(2.27, 2.45, false);
+  // R47 C: hinter dem Pult beginnt bei r 2,25 das Podest (0,6 m) und bei r 2,36 die Lehne → Gegenprobe dort über dem Podest
+  const s1 = seitlich(1.0, 2.08, true), s1G = VARIANTE === 'c' ? seitlich(2.27, 2.33, false, 0.67) : seitlich(2.27, 2.45, false);
   zeile('R39: Durchblick seitlich unter dem Kapitänspult und zwischen Pult und Tischkörper (y 0,02–0,97, bis r 2,08)', '0', `${s1.frei} von ${s1.n}`, s1.n > 300 && s1.frei === 0);
   zeile('Gegenprobe: dieselben Strahlen hinter dem Pult (r 2,27–2,45, Kapitänsseite)', '≥ 90 % frei', `${s1G.frei} von ${s1G.n}`, s1G.frei >= 0.9 * s1G.n);
   // 2) Boden in der Sockel-Grundfläche (|x| ≤ 0,36, r 1,30–2,08) von gebeugt, Stand, vorn, beiden Seiten (tief/hoch): unsichtbar
-  const augen39 = { gebeugt: auge.gebeugt, Stand: stande.kapitaen, vorn: P(0, 1.0, 3.2), 'links tief': P(1.6, 0.5, 1.9),
+  const augen39 = { gebeugt: auge.gebeugt, Stand: kapPlatz, vorn: P(0, 1.0, 3.2), 'links tief': P(1.6, 0.5, 1.9),
     'rechts tief': P(-1.6, 0.5, 1.9), 'links hoch': P(1.6, 1.4, 1.9), 'rechts hoch': P(-1.6, 1.4, 1.9) };
   const boden = (xs, rs) => Object.entries(augen39).map(([n, a]) => {
     let k = 0; for (const x of xs) for (const r of rs) if (sichtAuf(a, P(x, 0.0005, r)) === 'frei') k++;
@@ -1586,8 +1640,10 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
   const bG = boden([-0.55, 0.55], reihe(1.90, 2.10, 0.05));
   zeile('R39: Boden unter Kapitänspult/Steg sichtbar (10 × 14 Punkte je Auge) — ' + b1.map(([n]) => n).join(' / '), '0 je Auge',
     b1.map(([, k]) => k).join(' / '), b1.every(([, k]) => k === 0));
-  zeile('Gegenprobe: Boden 0,55 m neben der Pult-Achse (2 × 5 Punkte) von denselben Augen', '> 0 bei Stand + Seiten hoch',
-    bG.map(([, k]) => k).join(' / '), bG[1][1] > 0 && bG[5][1] > 0 && bG[6][1] > 0);
+  // R47 C: Podestkante und Lehne verdecken den Spalt Tisch | Podest von Stand und den hohen Seitenaugen — dort genügt
+  // ein Auge, das den Boden neben dem Pult sieht (die Prüfung oben kann also anschlagen)
+  zeile('Gegenprobe: Boden 0,55 m neben der Pult-Achse (2 × 5 Punkte) von denselben Augen', VARIANTE === 'c' ? '> 0 bei ≥ 1 Auge (C: Podest)' : '> 0 bei Stand + Seiten hoch',
+    bG.map(([, k]) => k).join(' / '), VARIANTE === 'c' ? bG.some(([, k]) => k > 0) : bG[1][1] > 0 && bG[5][1] > 0 && bG[6][1] > 0);
   // 3) Gradring-Regel (E-R39-3): keine Ecke der Netze pult/rahmen/spanten innerhalb r 1,856 zwischen y 1,02 und 1,5
   let hoch = 0, sockelY = Infinity; const v = new THREE.Vector3();
   B.szene.traverse((o) => {
@@ -1604,6 +1660,114 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
   zeile('R39: tiefste Ecke unter dem Kapitänspult (|x| < 0,39, r 1,87–2,19) = Abstand zum Boden', '0,000 m', sockelY.toFixed(3) + ' m', sockelY < 0.001);
 }
 
+// ---------------- 19) R47 Variante C „Kommandokanzel“: Glasfront, 16°-Blick, flache Pulte, Licht, aussenLicht ----------------
+if (VARIANTE === 'c') {
+  const GR = Math.PI / 180, GL = B.glas, F = GL?.facetten ?? [];
+  B.szene.updateMatrixWorld(true);
+  // ---- Glas: Netz, Material (MeshBasic, durchsichtig, ohne Tiefe schreiben, Schmutzkarte), Facetten ----
+  const gm = GL?.netze?.[0], mat = gm?.material, karte = mat?.map?.image?.data;
+  let aMin = 1, aMax = 0;
+  if (karte) for (let i = 3; i < karte.length; i += 4) { aMin = Math.min(aMin, karte[i] / 255); aMax = Math.max(aMax, karte[i] / 255); }
+  const wirkMin = aMin * (mat?.opacity ?? 0), wirkMax = aMax * (mat?.opacity ?? 0);
+  const fOk = F.length === 5 && F.every((f) => f.mitte?.isVector3 && f.normal?.isVector3 && Math.abs(f.normal.length() - 1) < 1e-6 && f.breite > 3 && f.hoehe > 3
+    && f.normal.dot(f.mitte.clone().sub(tischM)) > 0);
+  const glasOk = gm?.isMesh && gm.parent === B.szene && mat?.isMeshBasicMaterial && mat.transparent && mat.depthWrite === false && mat.map?.isDataTexture
+    && wirkMin >= 0.06 - 1e-3 && wirkMax <= 0.10 + 1e-3 && gm.name !== 'raum:glas' && fOk && GL.nah > 0 && typeof GL.nahVon === 'function';
+  zeile('C: Glas — 1 Netz, MeshBasic durchsichtig, depthWrite aus, Schmutzkarte (wirksam 0,06–0,10) · 5 Facetten, Normale nach außen · nah', 'alle',
+    `${GL?.netze?.length} Netz ${gm?.name} · wirksam ${wirkMin.toFixed(3)}–${wirkMax.toFixed(3)} · ${F.map((f) => `${f.breite.toFixed(2)}×${f.hoehe.toFixed(2)}`).join(' ')} · nah ${GL?.nah} m (Kapitän ${GL?.nahVon?.(B.kapitaenAuge).toFixed(1)} m)`, glasOk);
+  // ---- Nichts vom Raum hinter der Scheibe: (1) jede Netz-Ecke (Welt) innerhalb aller Glasebenen (Raum ist konvex), (2) Strahlen
+  // von 7 Augen durch 9 × 7 Punkte je Facette treffen hinter dem Glaspunkt nichts ----
+  const ebenen = F.map((f) => ({ p: f.mitte, n: f.normal }));
+  const v = new THREE.Vector3(), aussen = {};
+  let ecken = 0;
+  B.szene.traverse((o) => {
+    if (!o.isMesh || o === gm || !o.geometry?.attributes?.position) return;
+    const pos = o.geometry.attributes.position, inst = o.isInstancedMesh ? o.count : 1, im = new THREE.Matrix4();
+    for (let k = 0; k < inst; k++) {
+      if (o.isInstancedMesh) o.getMatrixAt(k, im);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i); if (o.isInstancedMesh) v.applyMatrix4(im); v.applyMatrix4(o.matrixWorld); ecken++;
+        for (const e of ebenen) if (e.n.dot(v.clone().sub(e.p)) > 0.002) { aussen[o.name] = Math.max(aussen[o.name] ?? 0, e.n.dot(v.clone().sub(e.p))); break; }
+      }
+    }
+  });
+  const gAugen = [B.kapitaenAuge, auge.gebeugt, auge.draufsicht, B.eingang.pos, ...STATIONEN.map((s) => stande[s]), new THREE.Vector3(0, 1.7, F[2].mitte.z - 1.5)];
+  const andere = ziele.filter((o) => o !== gm);
+  let strahlen = 0; const hinter = new Set();
+  for (const a of gAugen) for (const f of F) {
+    const [lu, ru, ro, lo] = f.ecken;
+    for (let i = 1; i <= 9; i++) for (let j = 1; j <= 7; j++) {
+      const u = i / 10, w = j / 8, q = lu.clone().lerp(ru, u).lerp(lo.clone().lerp(ro, u), w);
+      const r = q.clone().sub(a), d = r.length(); ray.set(a, r.normalize()); ray.near = d + 0.002; ray.far = 200; strahlen++;
+      const t = ray.intersectObjects(andere, false)[0]; if (t) hinter.add(t.object.name);
+    }
+  }
+  ray.near = 0;
+  zeile('C: hinter der Glasfront nichts vom Raum — Netz-Ecken außerhalb einer Glasebene · Strahlen hinter dem Glaspunkt', '0 · 0',
+    `${Object.keys(aussen).length ? Object.entries(aussen).map(([k, d]) => k + ' ' + d.toFixed(3)).join(', ') : '0'} von ${ecken} Ecken · ${hinter.size ? [...hinter].join(',') : '0'} von ${strahlen} Strahlen`,
+    !Object.keys(aussen).length && !hinter.size && strahlen > 2000);
+  // Gegenprobe: Kasten 0,5 m vor der Mittelfacette (außen) MUSS anschlagen
+  const kisteG = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5)); kisteG.position.copy(F[2].mitte).addScaledVector(F[2].normal, 0.5); kisteG.updateMatrixWorld();
+  ray.set(B.kapitaenAuge, F[2].mitte.clone().sub(B.kapitaenAuge).normalize()); ray.near = B.kapitaenAuge.distanceTo(F[2].mitte) + 0.002; ray.far = 200;
+  const gegenG = !!ray.intersectObjects([...andere, kisteG], false)[0]; ray.near = 0;
+  zeile('Gegenprobe: Kasten 0,5 m vor der Mittelfacette', 'Treffer', gegenG ? 'Treffer' : 'NICHT erkannt', gegenG);
+  // ---- 16°-Blick (PL R47): vom Kapitänsauge (2,3 m, Ringpunkt 0°) geradeaus und ±4° Gier — erster Treffer = Scheibe ----
+  const ersterGlas = (a, gier, neig) => {
+    const r = new THREE.Vector3(-Math.sin(gier) * 0 + Math.sin(gier), -Math.tan(neig), Math.cos(gier)).normalize();
+    ray.set(a, r); ray.far = 30; const t = ray.intersectObjects(ziele, false)[0]; return t?.object === gm;
+  };
+  const steilster = (a, gier) => { let best = 0; for (let n = 5; n <= 35; n += 0.25) if (ersterGlas(a, gier, n * GR)) best = n; return best; };
+  const kA = B.kapitaenAuge, blick16 = [-4, 0, 4].map((g) => ersterGlas(kA, g * GR, 16 * GR));
+  const stK = steilster(kA, 0), stG = steilster(auge.gebeugt, 0), stD = steilster(auge.draufsicht, 0);
+  const tischRand = Math.atan2(kA.y - 0.99, L.mitte.z + 1.83 - kA.z) / GR;
+  zeile('C: Kapitän (Auge 2,3 m auf dem Podest) sieht ≥ 16° nach unten durchs Glas (geradeaus, ±4° Gier) · steilster freier Blick · ferner Tischrand', '16° frei · ≥ 16°',
+    `16°: ${blick16.map((b) => (b ? 'frei' : 'ZU')).join('/')} · steilster ${stK.toFixed(2)}° (gebeugt ${stG.toFixed(2)}°, Draufsicht ${stD.toFixed(2)}°) · Tischrand ${tischRand.toFixed(1)}°`,
+    blick16.every(Boolean) && stK >= 16 && tischRand >= 16);
+  // Gegenprobe: Kasten 0,5 m hoch vor die Brüstung (Mittelgang) MUSS den 16°-Blick sperren
+  const kisteB = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.3)); kisteB.position.set(0, 0.5, F[2].ecken[0].z - 0.6); kisteB.updateMatrixWorld();
+  ziele.push(kisteB); const gegen16 = !ersterGlas(kA, 0, 16 * GR); ziele.pop();
+  zeile('Gegenprobe: 1 m hohe Kiste im Mittelgang vor der Brüstung', '16° gesperrt', gegen16 ? 'gesperrt' : 'NICHT erkannt', gegen16);
+  // ---- Flache Pulte: Schirmreihe ≤ 1,15 m, Hülle (mit Aufsatz) ≤ 1,35 m ----
+  const pText = [], pFehl = [];
+  for (const s of STATIONEN) {
+    const P = B.posten[s], g = (m) => { const p = m.geometry.parameters; return Math.max(...[[-1, 1], [1, 1]].map(([a, b]) => new THREE.Vector3(a * p.width / 2, b * p.height / 2, 0).applyMatrix4(m.matrixWorld).y)); };
+    const reihe = Math.max(g(P.schirm), P.lage ? g(P.lage) : 0) + 0.03, oben = P.huelle.max.y;
+    pText.push(`${s} ${reihe.toFixed(3)} / ${oben.toFixed(3)}`);
+    if (reihe > 1.15 || oben > 1.35) pFehl.push(s);
+  }
+  zeile('C: Pult-Höhe — Schirmreihe (mit Rahmen) ≤ 1,15 m · Hülle mit Aufsatz ≤ 1,35 m', 'alle', pText.join(' · '), !pFehl.length);
+  // ---- Licht: kein Punktlicht < 3 m an einer Glasfacette (Ruhe, Pendel 15° in 8 Richtungen, Sirenenlicht 1 Umlauf) ----
+  const abQuad = (p, [a, b, c, d]) => { // Abstand Punkt → ebenes Viereck (konvex)
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a)).normalize(), h = n.dot(p.clone().sub(a)), q = p.clone().addScaledVector(n, -h);
+    const ecken4 = [a, b, c, d]; let innen = true;
+    for (let i = 0; i < 4; i++) { const e0 = ecken4[i], e1 = ecken4[(i + 1) % 4]; if (new THREE.Vector3().subVectors(e1, e0).cross(new THREE.Vector3().subVectors(q, e0)).dot(n) < 0) innen = false; }
+    if (innen) return Math.abs(h);
+    let m = Infinity; for (let i = 0; i < 4; i++) { const l = new THREE.Line3(ecken4[i], ecken4[(i + 1) % 4]); m = Math.min(m, l.closestPointToPoint(p, true, new THREE.Vector3()).distanceTo(p)); }
+    return m;
+  };
+  const glasAb = (p) => Math.min(...F.map((f) => abQuad(p, f.ecken)));
+  const LS = B.leuchten; let tL = 50, minL = Infinity, wo = '';
+  const miss = (was) => { for (const l of B.lichter) if (l.isPointLight) { const d = glasAb(l.position); if (d < minL) { minL = d; wo = was; } } };
+  B.aktualisiere(tL, 0); miss('Ruhe');
+  for (let j = 0; j < 8; j++) { const b = j * 45 * GR; for (let k = 0; k < 3; k++) LS.stelle(k, M.PENDEL.max * Math.cos(b), M.PENDEL.max * Math.sin(b)); B.aktualisiere(tL, 0); miss('Pendel ' + j * 45 + '°'); }
+  for (let k = 0; k < 3; k++) LS.stelle(k, 0, 0);
+  B.sirene(true); for (let i = 0; i < 120; i++) { tL += 1 / 60; B.aktualisiere(tL, 1 / 60); miss('Sirene'); }
+  B.sirene(false); for (let i = 0; i < 60; i++) { tL += 1 / 60; B.aktualisiere(tL, 1 / 60); }
+  zeile('C: Punktlichter ≥ 3 m von jeder Glasfacette (Ruhe, Pendel 15°, Sirenenlicht)', '≥ 3,0 m', `min ${minL.toFixed(2)} m (${wo})`, minL >= 3.0);
+  // ---- Kein Hintergrund, kein Nebel ----
+  zeile('C: Szene ohne background und Nebel (Innenraum über dem Außenbild)', 'null · null', `${B.szene.background} · ${B.szene.fog}`, B.szene.background == null && B.szene.fog == null);
+  // ---- aussenLicht(staerke 0..2, sRGB-Hex): Halbkugel heller/wärmer, gedeckelt, Lichtanzahl fest, 0 = genau Ruhe ----
+  const H0 = B.lichter[0]; const nLicht = B.lichter.length, typen = zaehle().lichter;
+  B.aussenLicht(0); B.aktualisiere(tL, 0); const ruhe = { i: H0.intensity, r: H0.color.r, b: H0.color.b };
+  const r1 = B.aussenLicht(1, 0xff8a3c); B.aktualisiere(tL, 0); const eins = { i: H0.intensity, r: H0.color.r, b: H0.color.b };
+  const r2 = B.aussenLicht(5); B.aktualisiere(tL, 0); const zwei = { i: H0.intensity };
+  B.aussenLicht(0); B.aktualisiere(tL, 0); const zurueck = { i: H0.intensity, r: H0.color.r, b: H0.color.b };
+  const alOk = r1 === 1 && r2 === 2 && eins.i > ruhe.i && eins.r > eins.b && zwei.i > eins.i && zwei.i <= 30 && Math.abs(zurueck.i - ruhe.i) < 1e-9
+    && Math.abs(zurueck.r - ruhe.r) < 1e-9 && B.lichter.length === nLicht && zaehle().lichter === typen;
+  zeile('C: aussenLicht(1, 0xff8a3c) heller + wärmer · aussenLicht(5) → 2, ≤ 30 · aussenLicht(0) = Ruhe · Lichter gleich', 'alle',
+    `Ruhe I ${ruhe.i.toFixed(2)} · 1: I ${eins.i.toFixed(2)} r/b ${eins.r.toFixed(2)}/${eins.b.toFixed(2)} · 2: I ${zwei.i.toFixed(2)} · zurück I ${zurueck.i.toFixed(2)} · ${typen}`, alOk);
+}
+
 // ---------------- Ausgabe ----------------
 console.log('\nKoordinaten: ' + POSTEN.map((p) => `${p} stand ${f2(B.posten[p].stand)} blick ${f2(B.posten[p].blick)}`).join(' | ')
   + ` | uebersicht ${f2(B.uebersicht.position)} ${up.width}×${up.height.toFixed(3)} | lagetisch ${f2(L.mitte)} r ${L.radius} platte ${L.platte}`
@@ -1617,6 +1781,36 @@ process.exit(harte ? 1 : 0);
 
 // ---------------- Vorschau (nur mit --vorschau): Grundriss + Blicke als PNG, ohne Browser ----------------
 /** PNG (RGB, 8 bit) aus Float-Bild 0..1 schreiben. */
+/** R47: Fingerabdruck einer Brücke (sha1, 16 Hex) — Szene (Typ, Name, Weltmatrix, Geometrie-Daten, Instanzen, Material-
+ *  Zahlen + Karten-Bytes, Lichter) und die Schnittstelle (Posten, Tisch, Begehbar, Ring, Verdecker, Anker, Projektion,
+ *  Außen-Schirm, Sirenen, Leuchten). WARUM eigene Serialisierung: toJSON() schreibt zufällige uuids. */
+function fingerabdruck(R) {
+  const h = createHash('sha1');
+  const buf = (a) => h.update(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+  const ser = (v, t = 0) => {
+    if (v === null || v === undefined || typeof v !== 'object') return typeof v === 'function' ? 'fn' : String(v);
+    if (v.isVector3) return `v${v.x},${v.y},${v.z}`;
+    if (v.isBox3) return `b${v.min.x},${v.min.y},${v.min.z},${v.max.x},${v.max.y},${v.max.z}`;
+    if (v.isObject3D) return 'o:' + v.name;
+    if (v.isMaterial || v.isTexture || v.isBufferGeometry) return v.type;
+    if (t > 6) return '…';
+    if (Array.isArray(v) || ArrayBuffer.isView(v)) return '[' + Array.from(v, (x) => ser(x, t + 1)).join() + ']';
+    return '{' + Object.keys(v).map((k) => k + ':' + ser(v[k], t + 1)).join() + '}';
+  };
+  R.szene.updateMatrixWorld(true);
+  R.szene.traverse((o) => {
+    h.update(o.type + '|' + o.name + '|' + o.matrixWorld.elements.join(','));
+    if (o.isLight) h.update([o.color.getHexString(), o.intensity, o.groundColor?.getHexString()].join());
+    if (o.geometry) for (const [k, a] of Object.entries(o.geometry.attributes)) { h.update(k); buf(a.array); }
+    if (o.geometry?.index) buf(o.geometry.index.array);
+    if (o.isInstancedMesh) { buf(o.instanceMatrix.array); if (o.instanceColor) buf(o.instanceColor.array); }
+    const m = o.material;
+    if (m) { h.update(m.type + JSON.stringify({ c: m.color?.toArray(), e: m.emissive?.toArray(), r: m.roughness, me: m.metalness, ei: m.emissiveIntensity, t: m.transparent, o: m.opacity, s: m.side, b: m.blending, dw: m.depthWrite })); if (m.map?.image?.data) buf(m.map.image.data); }
+  });
+  h.update(ser({ posten: R.posten, lagetisch: R.lagetisch, begehbar: R.begehbar, eingang: R.eingang, ring: R.kapitaenRing, verdecker: R.verdecker, funken: R.funken, rauch: R.rauch, k: R.kleinteile, proj: R.projektion, aus: R.aussenSchirm, sir: R.sirenen, leu: R.leuchten, hell: R.schirmHell, dc: R.decke }));
+  return h.digest('hex').slice(0, 16);
+}
+
 async function schreibePng(datei, b, h, rgb) {
   const { deflateSync } = await import('node:zlib'), fs = await import('node:fs');
   const roh = Buffer.alloc((b * 3 + 1) * h);

@@ -66,3 +66,12 @@
   nach unten; maßgeblich ist nur Augenhöhe über Platte zu Abstand Tischkante, ein höheres Podest hilft nicht, wenn der Tisch
   mitkommt. V2: Tisch eine Stufe tiefer (16° statt 10°). Lehre: Sichtwinkel durch Fenster VOR dem Grundriss rechnen und dem
   Schiffbauer als Blickkegel melden.
+- 2026-12-10 Runde 47 Bau (Variante C „Kommandokanzel“) — Beobachtung: mit einem Pult in der Mitte (wie im Hufeisen) sah der
+  Kapitän nur ≈ 8° nach unten, egal wie tief die Brüstung lag; die schräge Glasebene verschob die Brüstungs-Außenkante bei y 0
+  nach innen, das ergab 3 cm Raum hinter der Scheibe; seitlich hängende Schirme wurden von Deckenträgern, Sirenen und der
+  Projektion in den Eingangs-Sichtlinien verdeckt. Änderung: Mittelgang (Navigator +140°, Waffen −140°), Tisch nach vorn,
+  Fensterbank bündig 0,10 m, flaches Pult (FORM_FLACH, Schirmreihe ≤ 1,15 m), Brüstung aus glasPunkt(k, 0), Träger nur bis
+  x ±6, Tür und Projektion in einen Quergang hinter dem Podest. Messung: 16,25° geradeaus, 16° bei ±4° frei; 0/65565 Ecken und
+  0/2520 Strahlen hinter dem Glas; Licht ≥ 3,32 m am Glas; DC 41; A/B-Fingerabdruck gleich. Lehre: Blickkegel und „nichts hinter
+  dem Glas“ ZUERST als Test, dann Grundriss; schräge Ebenen an JEDER Höhe schneiden; Wandschirme brauchen freie Sichtlinien
+  vom Eingang — Tür und Kulissen danach legen.
