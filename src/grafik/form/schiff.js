@@ -2,7 +2,9 @@
 //        Haupttriebwerke und Manöverdüsen-Blöcke als feste Geometrie, Geschütze über turm(), Düsen-Glut und
 //        Steuer-Puffs über ausstattung() — und die Grafik eines einzelnen Bauteils für die Werkstatt-Vorschau.
 // LIEFERT: erstelleFormSchiff(scene, schiff, { mats, effekte }) → { name, kennung, laenge, gruppe, tuerme,
-//          darstellen(pos, rot, z, zeit, dt), drawCalls } (wie erstelleBollwerk) · bauteilGrafik(eintrag, mats, form)
+//          darstellen(pos, rot, z, zeit, dt), drawCalls, bruecke, turmkopf } (wie erstelleBollwerk)
+//          R47: bruecke = schiff.bruecke ({ pos, blick } im Schiffs-Lokal | null) · turmkopf = THREE.Group (Kind von gruppe)
+//          mit allen Netzen des Turmkopfs (Körper teil 'kopf', eigene CSG, je Material ein Netz) | null ohne Anker · bauteilGrafik(eintrag, mats, form)
 //          → THREE.Group in FORM-Koordinaten · steuerNamen(duesen) (Puff-Namen nach Lage) · STEUER_NAMEN
 // REGEL (Protokoll R19, Entscheidungen 7–11):
 //   - schiff = formZuSchiff(form): { name, kennung, laenge, kugeln, tuerme, duesen, werte, form, versatz, schwerpunkt }.
@@ -123,11 +125,28 @@ export function erstelleFormSchiff(scene, schiff, { mats = materialien(), effekt
   const eimer = leereEimer();
 
   // Hülle (CSG, einmal je Form) — UVs fallen weg, fuegeZusammen rechnet sie in Schiffskoordinaten neu
-  const schluessel = JSON.stringify(form.koerper);
-  let huelle = ablageHuelle.get(schluessel);
-  if (!huelle) { huelle = formGeometrie(form, { pruefen: false }); ablageHuelle.set(schluessel, huelle); }
   const m4 = new THREE.Matrix4().makeTranslation(v[0], v[1], v[2]);
+  const verschweisst = (f) => {
+    const schluessel = JSON.stringify(f.koerper);
+    let h = ablageHuelle.get(schluessel);
+    if (!h) { h = formGeometrie(f, { pruefen: false }); ablageHuelle.set(schluessel, h); }
+    return h;
+  };
+  // R47: mit Brückenanker werden die Turmkopf-Körper (teil 'kopf') getrennt verschweißt → eigene Gruppe turmkopf. WARUM:
+  // der Glasblick (Lichtsetzer) blendet sie für den Außen-Durchgang aus — die Kamera steht in ihr und sähe sonst die
+  // Innenseiten. Ohne Anker bleibt alles ein Netz je Material wie bisher.
+  const kopfK = schiff.bruecke ? form.koerper.filter((k) => k.teil === 'kopf') : [];
+  const huelle = verschweisst(kopfK.length ? { ...form, koerper: form.koerper.filter((k) => k.teil !== 'kopf') } : form);
   for (const [name, g] of Object.entries(huelle)) (eimer[name] ?? eimer.rumpf).push(nur(g.clone()).applyMatrix4(m4));
+  let turmkopf = null;
+  if (kopfK.length) {
+    turmkopf = new THREE.Group(); turmkopf.name = 'turmkopf';
+    const ek = leereEimer();
+    for (const [name, g] of Object.entries(verschweisst({ ...form, koerper: kopfK }))) (ek[name] ?? ek.rumpf).push(nur(g.clone()).applyMatrix4(m4));
+    fuegeZusammen(ek, mats, turmkopf, 'turmkopf');
+    for (const m of turmkopf.children) if (m.name === 'turmkopf-glas') m.castShadow = false; // Glas wirft keinen Schatten
+    gruppe.add(turmkopf);
+  }
 
   // Feste Bauteile (Haupttriebwerke, Manöverblöcke) aus der Bauteilliste der Form
   const meldungen = [];
@@ -160,6 +179,7 @@ export function erstelleFormSchiff(scene, schiff, { mats = materialien(), effekt
   }
   scene?.add(gruppe);
   let netze = 0; gruppe.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.isSprite) netze += o.castShadow ? 2 : 1; });
-  return { name: schiff.name ?? form.name, kennung: schiff.kennung ?? '', laenge, gruppe, tuerme, darstellen, meldungen, drawCalls: netze };
+  return { name: schiff.name ?? form.name, kennung: schiff.kennung ?? '', laenge, gruppe, tuerme, darstellen, meldungen, drawCalls: netze,
+    bruecke: schiff.bruecke ?? null, turmkopf };
 }
 

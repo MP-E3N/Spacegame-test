@@ -142,9 +142,12 @@ export function materialien() {
     duese: new THREE.MeshStandardMaterial({ color: 0x45403b, roughness: 0.5, metalness: 0.9, side: THREE.DoubleSide }),
     schacht: new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.9, metalness: 0.2 }),
     warn: new THREE.MeshStandardMaterial({ color: 0x7a2a22, roughness: 0.7, metalness: 0.3 }),
+    // R47: dunkles Fensterband des Brückenturms (TR-30 Warte) — glatt und metallisch (Sonnenglanz), schwach von innen
+    // beleuchtet. WARUM Leuchten ≤ 0,35: unter der Bloom-Schwelle; wirft keinen Schatten (schiff.js).
+    glas: new THREE.MeshStandardMaterial({ color: 0x0d1418, roughness: 0.15, metalness: 0.8, emissive: 0x1a3640, emissiveIntensity: 0.35 }),
   };
 }
-export const leereEimer = () => ({ rumpf: [], dunkel: [], metall: [], duese: [], schacht: [], warn: [] });
+export const leereEimer = () => ({ rumpf: [], dunkel: [], metall: [], duese: [], schacht: [], warn: [], glas: [] });
 
 /** Je Material ein Netz (wenige Draw-Calls), mit Schatten. */
 export function fuegeZusammen(eimer, mats, gruppe, praefix = 'schiff') {

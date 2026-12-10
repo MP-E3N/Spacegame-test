@@ -1,10 +1,12 @@
 // ZWECK: Drei Beispielformen der Form-Werkstatt (Runde 16) — Startinhalt der Werkstatt und Testvorlage.
 // LIEFERT: BEISPIEL_FORMEN = [Brückenturm, Rumpfstück eckig → rund, Triebwerksgondel] (Formen wie form.js)
-//          · BEISPIEL_SCHIFFE = [SL-01 Silberlanze, TR-20 Hochburg] (Runde 23/39: ganze Schiffe mit Bauteilen, für formZuSchiff/Gefecht;
-//            NICHT im Werkstatt-Startinhalt — BEISPIEL_FORMEN bleibt unverändert, tests/silberlanze.mjs + tests/traeger.mjs)
+//          · BEISPIEL_SCHIFFE = [SL-01 Silberlanze, TR-20 Hochburg, TR-30 Warte] (Runde 23/39/47: ganze Schiffe mit Bauteilen,
+//            für formZuSchiff/Gefecht; NICHT im Werkstatt-Startinhalt — BEISPIEL_FORMEN bleibt unverändert,
+//            tests/silberlanze.mjs + tests/traeger.mjs + tests/warte.mjs)
 // REGEL: ohne three. Jede Form zeigt etwas anderes: Spiegel, Plus/Minus, Drehung, mehrere Vorlagen, Rundung ↔ Fase.
 //        Jede Form dockt über formZuModul() in der Werft an (Andockpunkte nach Werft E1/E2/E9). Stil: industriell,
-//        kantig, gepanzert, keine Fenster (Brücke ohne Glas), eigene Entwürfe.
+//        kantig, gepanzert, keine Fenster (Brücke ohne Glas), eigene Entwürfe. Ausnahme R47 (Nutzerwunsch): das Glasband
+//        des Brückenturms der TR-30 Warte (Material 'glas', Brückenanker im Feld bruecke).
 //        Spant { z, b, h, x?, y?, rundung, fase } — b/h VOLLE Maße. Körper-Z = Loft-Richtung; dreh [−90, 0, 0] stellt
 //        einen Körper senkrecht (Körper-+Z → Form-+Y).
 const S = (z, b, h, { rundung = 0, fase = 0, x = 0, y = 0 } = {}) => ({ z, b, h, rundung, fase, ...(x && { x }), ...(y && { y }) });
@@ -218,4 +220,110 @@ const HOCHBURG = {
   ],
 };
 
-export const BEISPIEL_SCHIFFE = [SILBERLANZE, HOCHBURG];
+// ---------- 6) TR-30 Warte (Runde 47, Nutzer: „neuer Träger, dessen Brücke so sitzt, dass man das Schiff überblickt“) ----
+// Entwurf: .claude/team/protokolle/r47-entwurf/traeger.md (Nutzer-Wahl: Turm mittig im hinteren Drittel, 480 m, Brücke V2).
+// EIN kantiger Pfeilrumpf (Deck oben y 14, Kiel unten y −24 — anders als die Hochburg NICHT oben/unten gespiegelt) mit
+// Startgraben im Deck (oben offen, vorn als Tunnel durch den Bug = Bugmaul), zwei Seitenhangars mit Warnrahmen, Kielfinne,
+// Triebwerksblock am Heck und hohem Brückenturm (Sockel, gepanzerter Schaft, Turmkopf mit gerahmtem Glasband, Mast dahinter).
+// Turmkopf-Körper tragen teil 'kopf' (Grafik: eigene Gruppe modell.turmkopf), der übrige Turm teil 'turm' (eigene Kugeln).
+// WARUM Triebwerke auf Schwerpunkthöhe (WT_Y): das Schiff ist oben/unten nicht gespiegelt — sonst Warnung schub_versatz.
+// Brückenanker: Boden-Mitte der Kanzel (Setbauer V2: Raum 15 × 11 × 4,2 m, Glasmitte 5,5 m vor dem Anker).
+nr = 0; bt = 0;
+const KT = (teil, ...a) => ({ ...K(...a), teil });
+/** Rumpf-Spant mit Deck-Oberkante oben, Unterkante unten; Fase oben fo, unten fu (Meter, je Ecke — Kiel-Schrägen). */
+const RU = (z, b, oben, unten, fo = 1.5, fu = 12) => ({ z, b, h: oben - unten, rundung: 0, fase: 0, y: (oben + unten) / 2,
+  ecken: [{ f: fo }, { f: fo }, { f: fu }, { f: fu }] });
+/** Wie LANG, aber mit Ecken-Fasen (linear). WARUM eigene: LANG kennt ecken nicht — Zwischenspanten wären sonst knickig. */
+const LANG_E = (sp, schritt, off = 0) => sp.flatMap((b, i) => {
+  if (!i) return [b];
+  const a = sp[i - 1], aus = [], m = (x, y, t) => x + (y - x) * t;
+  for (let z = Math.ceil((a.z + off) / schritt) * schritt - off; z < b.z - 0.5; z += schritt) {
+    if (z <= a.z + 0.5) continue;
+    const t = (z - a.z) / (b.z - a.z);
+    aus.push({ z, b: m(a.b, b.b, t), h: m(a.h, b.h, t), rundung: 0, fase: 0, y: m(a.y, b.y, t), ecken: a.ecken.map((e, j) => ({ f: m(e.f, b.ecken[j].f, t) })) });
+  }
+  return [...aus, b];
+});
+// Turmkopf (Setbauer V2 „Kommandokanzel“, außen ≈ 17 × 13 × 5,5 m): Front = 5 Facetten à 3,5 m (Glas 3,2 m + Pfosten),
+// je 25° geknickt, Mittelfacette bei z KOPF_Z. Glasband y 58,45 … 61,95 (Brüstung 0,45 über dem Boden y 58).
+const KOPF_Z = -104, KOPF_U = 57.4, KOPF_O = 62.9, FW = 3.5, RAD = Math.PI / 180;
+// Facetten der Backbordseite (x ≥ 0): Mitte, 25°, 50° — Mittelpunkt [x, z] und Gierwinkel (Körper-Z = Flächennormale)
+const FACETTEN = (() => {
+  const aus = [{ x: 0, z: KOPF_Z, gier: 0 }];
+  let x = FW / 2, z = KOPF_Z;
+  for (const g of [25, 50]) {
+    const dx = FW * Math.cos(g * RAD), dz = FW * Math.sin(g * RAD);
+    aus.push({ x: x + dx / 2, z: z - dz / 2, gier: g }); x += dx; z -= dz;
+  }
+  aus.ende = [x, z];                                               // äußerer Glasrand: x ±7,17, z −108,16
+  return aus;
+})();
+const KOPF_SP = (z, b) => ({ z, b, h: KOPF_O - KOPF_U, rundung: 0, fase: 0, y: (KOPF_O + KOPF_U) / 2, ecken: [0, 1, 2, 3].map(() => ({ f: 0.35 })) });
+/**
+ * Aussparung an einer Facette (Minus, Körper um die Hochachse gedreht): quer t0 … t1 entlang der Facette, tief d0 (in
+ * den Kopf) … +1 m (davor), Höhe u … o. spiegel x bei den Seitenfacetten.
+ */
+const FENSTER = (f, mat, t0, t1, d0, u, o) => KT('kopf', 'quader', [S(d0, t1 - t0, o - u, { x: (t0 + t1) / 2, y: (o + u) / 2 }), S(1, t1 - t0, o - u, { x: (t0 + t1) / 2, y: (o + u) / 2 })],
+  { op: 'minus', mat, pos: [f.x, 0, f.z], dreh: [0, f.gier, 0], spiegel: f.gier ? ['x'] : [] });
+// Schaft: senkrecht verjüngt (unten 16 × 14, oben 12,5 × 11), Mitte z −116; Bänder bei y 33 und 46 aus derselben Verjüngung
+const SCHAFT_U = 21.5, SCHAFT_O = 57.6, SCHAFT_Z = -116;
+const SCHAFT_BAND = (y) => { const t = (y - SCHAFT_U) / (SCHAFT_O - SCHAFT_U), b = 16 - 3.5 * t + 0.6, d = 14 - 3 * t + 0.6;
+  return KT('turm', 'platte', [S(y - 1, b, d, { fase: 0.15 }), S(y + 1, b, d, { fase: 0.15 })], { mat: 'dunkel', pos: [0, 0, SCHAFT_Z], dreh: AUF }); };
+const UNTEN = [0, -1, 0];
+// Höhe der Triebwerke = Schwerpunkthöhe ohne Haupttriebwerke (gemessen; Fixpunkt — 3 Reihen symmetrisch dazu)
+const WT_Y = -4.5, WT_D = 11;
+const NAHT3 = (z) => K('quader', [S(z - 0.4, 100, 1.2, { y: 14 }), S(z + 0.4, 100, 1.2, { y: 14 })], { op: 'minus', mat: 'schacht' });
+const WARTE = {
+  name: 'TR-30 Warte', version: 1, art: 'rumpf',
+  koerper: [
+    // Pfeilrumpf: schmales Heck im Triebwerksblock → volle Breite 96 m → Pfeilbug; Kiel-Schrägen 12 m, Deckkanten 1,5 m
+    K('rumpf', LANG_E([RU(-200, 70, 14, -17, 1.5, 9), RU(-150, 96, 14, -24), RU(100, 96, 14, -24), RU(140, 88, 14, -22, 1.5, 11),
+      RU(200, 60, 14, -12, 1.5, 8), RU(250, 34, 12.5, -1.5, 1.2, 4)], 30, 7)),
+    K('quader', [F(-233, 82, 38.5, 0.12, { y: -3.25 }), F(-190, 82, 38.5, 0.12, { y: -3.25 })]),                                       // Triebwerksblock
+    // Startgraben (oben offen), Mittellinie im Grabenboden, Warnrahmen am Grabenende; vorn Tunnel durch den Bug + Bugmaul
+    K('quader', LANG([S(-60, 24, 14, { y: 13 }), S(198, 24, 14, { y: 13 })], 20, 3), { op: 'minus', mat: 'schacht' }),
+    K('quader', LANG([S(-56, 1.2, 1, { y: 6 }), S(194, 1.2, 1, { y: 6 })], 20, 9), { op: 'minus', mat: 'warn' }),
+    K('quader', [S(-62, 27, 17, { y: 13.5 }), S(-58.5, 27, 17, { y: 13.5 })], { op: 'minus', mat: 'warn' }),
+    K('quader', [S(196, 23, 4.8, { y: 8 }), S(252, 23, 4.8, { y: 8 })], { op: 'minus', mat: 'schacht' }),
+    K('quader', [S(248, 26, 7.4, { y: 8 }), S(252, 26, 7.4, { y: 8 })], { op: 'minus', mat: 'warn' }),
+    // Seitenhangars Bb/Stb mit Warnrahmen
+    K('quader', [S(-40, 10, 12, { x: 45 }), S(20, 10, 12, { x: 45 })], { op: 'minus', mat: 'schacht', spiegel: ['x'] }),
+    K('quader', [S(-42, 3, 15, { x: 48.5 }), S(22, 3, 15, { x: 48.5 })], { op: 'minus', mat: 'warn', spiegel: ['x'] }),
+    // Kielfinne (Sensoren), Segmentnähte quer übers Deck
+    K('trapez', [S(-45, 4, 3, { fase: 0.2, y: -23.5 }), S(-28, 8, 9, { fase: 0.2, y: -26.5 }), S(45, 8, 9, { fase: 0.2, y: -26.5 }),
+      S(62, 4, 3, { fase: 0.2, y: -23.5 })], { mat: 'dunkel' }),
+    NAHT3(-28), NAHT3(65),
+    // Brückenturm: Sockel (vorn/hinten abgeschrägt), Schaft, zwei Panzerbänder
+    KT('turm', 'trapez', [S(-131, 26, 0.6, { y: 13.3 }), S(-125, 26, 9, { y: 17.5 }), S(-100, 26, 9, { y: 17.5 }), S(-94, 26, 0.6, { y: 13.3 })]),
+    KT('turm', 'trapez', [S(SCHAFT_U, 16, 14, { fase: 0.15 }), S(SCHAFT_O, 12.5, 11, { fase: 0.15 })], { pos: [0, 0, SCHAFT_Z], dreh: AUF }),
+    SCHAFT_BAND(33), SCHAFT_BAND(46),
+    // Turmkopf: kragt 6,5 m vor den Schaft (Setbauer: ≥ 5 m, sonst verdeckt der Schaft den Blick nach unten)
+    KT('kopf', 'rumpf', [KOPF_SP(-117, 17), KOPF_SP(-111, 17), KOPF_SP(FACETTEN.ende[1], 2 * FACETTEN.ende[0]),
+      KOPF_SP(KOPF_Z - FW * Math.sin(25 * RAD), FW + 2 * FW * Math.cos(25 * RAD)), KOPF_SP(KOPF_Z, FW)]),
+    // Glasband: Rahmen (dunkel, 0,25 m tief) und je Facette eine Glasfläche (0,6 m tief) — dazwischen bleiben 0,3-m-Pfosten
+    ...FACETTEN.map((f, i) => FENSTER(f, 'dunkel', -FW / 2, FW / 2 - (i === 2 ? 0.35 : 0), -0.25, 58.3, 62.1)),
+    ...FACETTEN.map((f, i) => FENSTER(f, 'glas', -FW / 2 + 0.15, FW / 2 - (i === 2 ? 0.5 : 0.15), -0.6, 58.45, 61.95)),
+    // Hinter dem Kopf auf dem Schaft: Gerätekasten und Mast mit Querträger (nichts vor oder über der Scheibe)
+    KT('turm', 'quader', [S(-121, 6, 2, { y: 58.3 }), S(-117.6, 6, 2, { y: 58.3 })], { mat: 'dunkel' }),
+    KT('turm', 'quader', [S(57.3, 0.9, 0.9), S(76, 0.5, 0.5)], { mat: 'metall', pos: [0, 0, -119.5], dreh: AUF }),
+    KT('turm', 'quader', [S(-4.5, 0.4, 0.4, { y: 71 }), S(4.5, 0.4, 0.4, { y: 71 })], { mat: 'metall', pos: [0, 0, -119.5], dreh: [0, 90, 0] }),
+  ],
+  andock: [],
+  bruecke: { pos: [0, 58, -110], blick: [0, 0, 1] },
+  bauteile: [
+    T('schwer', [25, 14, 150], OBEN, ['x']), T('schwer', [20, -23.5, 110], UNTEN, ['x']),                       // Hauptbatterie Vordeck + Kiel
+    T('flak', [42, 14, 90], OBEN, ['x']), T('flak', [42, 14, 10], OBEN, ['x']), T('flak', [42, 14, -60], OBEN, ['x']), // Decksränder
+    T('flak', [20, -24, 50], UNTEN, ['x']), T('flak', [20, -24, -80], UNTEN, ['x']),                            // Kiel
+    T('pdc', [31, 14, 180], OBEN, ['x']), T('pdc', [44, 14, 40], OBEN, ['x']), T('pdc', [44, 14, -140], OBEN, ['x']),
+    T('pdc', [24, -22.125, 135], UNTEN, ['x']), T('pdc', [34, -24, 30], UNTEN, ['x']), T('pdc', [32, -24, -140], UNTEN, ['x']),
+    ...[WT_Y + WT_D, WT_Y, WT_Y - WT_D].flatMap((y) => [T('triebwerk_l', [0, y, -233], HECK), T('triebwerk_l', [16, y, -233], HECK, ['x']),
+      T('triebwerk_l', [32, y, -233], HECK, ['x'])]),                                                                     // 3 Reihen × 5
+    T('steuer', [20, 13.25, 225], OBEN, ['x']), T('steuer', [10, -6.75, 225], UNTEN, ['x']),
+    T('steuer', [30, 16, -212], OBEN, ['x']), T('steuer', [30, -22.5, -212], UNTEN, ['x']),
+    // Zerleger und Schrot am Ende der Turmliste (Reihenfolge wie bei der Hochburg); kein Turm mittig hinter dem Turm
+    T('zerleger', [30, 14, -170], OBEN, ['x']), T('zerleger', [16, -24, -125], UNTEN, ['x']),
+    T('schrot', [0, KOPF_O, -112], OBEN), T('schrot', [18, 13.85, 205], OBEN, ['x']), T('schrot', [0, -24, -105], UNTEN),
+  ],
+};
+
+export const BEISPIEL_SCHIFFE = [SILBERLANZE, HOCHBURG, WARTE];

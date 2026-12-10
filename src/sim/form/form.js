@@ -12,8 +12,10 @@
 //            n: Flächennormale nach außen (auf eine Achse gerastet), spiegel (wie Körper), fest? } — normalisiere kennt
 //            den Katalog NICHT (keine Zirkel-Imports); ob typ gültig ist, prüfen flug.js/geschuetze.js.
 //   Körper { id, typ, op: 'plus'|'minus', mat, pos: [x,y,z], dreh: [rx,ry,rz] (Grad, Reihenfolge X→Y→Z), spiegel,
-//            spanten: [Spant] (z aufsteigend, mind. 2) }
-//   Spant  { z, b, h, x?, y?, rundung (0..1), fase (0..1), p? } — b/h = VOLLE Breite/Höhe (anders als TEILE der Werft!)
+//            spanten: [Spant] (z aufsteigend, mind. 2), teil? (R47: 'turm' | 'kopf', Brückenturm) }
+//   bruecke (R47, optional) { pos: [x,y,z] Boden-Mitte der Brücke, blick: Achse } — Form-Koordinaten; formZuSchiff
+//            verschiebt pos mit dem Schwerpunkt-Versatz.
+//   Spant { z, b, h, x?, y?, rundung (0..1), fase (0..1), p? } — b/h = VOLLE Breite/Höhe (anders als TEILE der Werft!)
 //          ecken (Runde 21, optional, nur ohne p): [e0, e1, e2, e3] je null | { f: m } (Fase-Abstand) | { r: m } (Radius);
 //          Ecke 0 = (+x, +y), 1 = (−x, +y), 2 = (−x, −y), 3 = (+x, −y) — überschreibt rundung/fase NUR an dieser Ecke.
 //          kf (Runde 21, optional, nur am End-Spant): Kappenkanten-Fase/-Rundung { seiten: ['o'|'u'|'l'|'r'], art:
@@ -90,7 +92,11 @@ export function neuerKoerper(vorlage, id, { pos = [0, 0, 0], op = 'plus', mat = 
 }
 
 // ---------------- Prüfen / Normalisieren ----------------
-const MATERIALIEN = ['rumpf', 'dunkel', 'metall', 'duese', 'schacht', 'warn'];
+// R47: 'glas' = dunkles Fensterband (Brückenturm TR-30 Warte). WARUM am Ende: alte Reihenfolge bleibt.
+const MATERIALIEN = ['rumpf', 'dunkel', 'metall', 'duese', 'schacht', 'warn', 'glas'];
+// R47: Teile eines Brückenturms (Körper-Feld teil). 'kopf' = Turmkopf (Grafik: eigene Gruppe modell.turmkopf, der
+// Glasblick blendet sie aus), 'turm' = übriger Turm. Beide bekommen eigene Kollisionskugeln (kugeln.js).
+export const TEILE = ['turm', 'kopf'];
 const ARTEN = ['kommando', 'bug', 'rumpf', 'uebergang', 'heck', 'hangar', 'anbau', 'turm'];
 export const GRENZEN = { koerper: 64, spanten: 24, mass: 400, weit: 1000, bauteile: 96 };
 
@@ -104,7 +110,7 @@ export function normalisiere(form) {
       id: Number.isInteger(x?.id) ? x.id : i,
       typ: String(x?.typ ?? 'quader'), op: x?.op === 'minus' ? 'minus' : 'plus',
       mat: MATERIALIEN.includes(x?.mat) ? x.mat : 'rumpf',
-      pos: vec(x?.pos).map((v) => klemme(v, -GRENZEN.weit, GRENZEN.weit)), dreh: vec(x?.dreh).map((g) => ((g % 360) + 360) % 360), spiegel: spiegelAchsen(x?.spiegel), ...(x?.fest === true && { fest: true }),
+      pos: vec(x?.pos).map((v) => klemme(v, -GRENZEN.weit, GRENZEN.weit)), dreh: vec(x?.dreh).map((g) => ((g % 360) + 360) % 360), spiegel: spiegelAchsen(x?.spiegel), ...(x?.fest === true && { fest: true }), ...(TEILE.includes(x?.teil) && { teil: x.teil }),
       spanten: umrisse((Array.isArray(x?.spanten) ? x.spanten : []).slice(0, GRENZEN.spanten).map((s) => ({
         z: klemme(zahl(s?.z), -GRENZEN.weit, GRENZEN.weit), b: klemme(zahl(s?.b, 1), 0.1, GRENZEN.mass), h: klemme(zahl(s?.h, 1), 0.1, GRENZEN.mass),
         x: klemme(zahl(s?.x), -GRENZEN.mass, GRENZEN.mass), y: klemme(zahl(s?.y), -GRENZEN.mass, GRENZEN.mass), rundung: klemme(s?.rundung), fase: klemme(s?.fase), ...eckenFeld(s?.ecken), ...kfFeld(s?.kf), ...(s?.p !== undefined && { p: s.p }),
@@ -118,7 +124,16 @@ export function normalisiere(form) {
       n: vec(b?.n).some((v) => v !== 0) ? einrasten(b.n) : [0, 1, 0],
       spiegel: spiegelAchsen(b?.spiegel), ...(b?.fest === true && { fest: true }),
     })),
+    ...brueckeFeld(form?.bruecke),
   };
+}
+/**
+ * R47: Brückenanker säubern — Feld nur, wenn pos aus drei endlichen Zahlen besteht. WARUM nur dann: alte Formen bleiben
+ * JSON-bitgleich (Prüfsummen in tests/traeger.mjs, Idempotenz in tests/bauteile.mjs).
+ */
+function brueckeFeld(b) {
+  if (!Array.isArray(b?.pos) || b.pos.length !== 3 || !b.pos.every(Number.isFinite)) return {};
+  return { bruecke: { pos: b.pos.map((v) => klemme(v, -GRENZEN.weit, GRENZEN.weit) + 0), blick: vec(b.blick).some((v) => v !== 0) ? einrasten(b.blick) : [0, 0, 1] } };
 }
 const zahl = (x, d = 0) => (Number.isFinite(x) ? x : d);
 const raster = (v) => Math.round(v * 2) / 2 + 0; // + 0: kein −0
