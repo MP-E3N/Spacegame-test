@@ -5,7 +5,23 @@
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
 > Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 45 gepusht** 2026-12-06, R46 lokal).
 >
-> **Hier stehen geblieben (2026-12-10, Runde 46 = Teil A, Team, lokal committet, NICHT gepusht):**
+> **Hier stehen geblieben (2026-12-10, Runde 47 = Teil B, Team, lokal committet, NICHT gepusht):**
+> - **Neuer Träger TR-30 „Warte“** (483 m, Pfeilrumpf, Startgraben + Bugtunnel, 2 Seitenhangars, 34 Türme, 15 Triebwerke,
+>   Brückenturm mittig hinten, Kopf mit dunklem Fensterband). Gefecht-Schiffswahl, `freiflug.html?form=beispiel:TR-30 Warte`,
+>   Werkstatt-Beispiele. Anker `daten.bruecke.pos` [0, 62.461, −78.687]; `modell.turmkopf` eigene Group. Test `tests/warte.mjs`.
+> - **Brücke 'c' „Kommandokanzel“** (`raum_c.js`): gebogene Glasfront 5 Facetten, Podest (Kulisse, Kapitänsplatz per F),
+>   Tisch eine Stufe tiefer, Navigator/Waffen/Technik flach im Halbkreis mit Mittelgang, Kapitän sieht 16° nach unten.
+>   Startet automatisch mit dem Träger; F8 schaltet A/B/C, alte Schiffe sehen nie C (`anker: true`).
+> - **Glasblick** (`glasblick.js`, `renderer.zeichnenGlas`): Außenwelt aus der echten Brückenlage + Innenraum in einem HDR-Bild,
+>   near je Bild (`glas.nahVon`), Turmkopf nur im Außen-Durchgang aus, Raum glimmt bei Flak (`aussenLicht`).
+>   Gemessen ~350 Draw-Calls (außen 285 + innen 65), Glas-Bild ≈ 2,6 ms im verdeckten Tab, Programme unverändert.
+> - **Nicht geprüft:** FPS auf dem Laptop (nur Nutzer), Zittern während der Fahrt, Turm-Glas von außen (Leuchten 0,35),
+>   F8 im Browser gedrückt (nur Node), Freiflug/Werkstatt mit TR-30 im Browser.
+> - **Kann/Ideen:** Außen-Feed in der Glasbrücke standardmäßig aus (spart einen Durchgang) · Raumlicht folgt noch nicht der Sonne ·
+>   Werkstatt-Materialliste kennt `glas` nicht · Podest nicht begehbar (feste Augenhöhe in bruecke.js).
+> - Protokoll `.claude/team/protokolle/2026-12-10-runde47.md`, Bilder `r47-entwurf/bild-kanzel-*.png`.
+>
+> **Davor (2026-12-10, Runde 46 = Teil A, Team, lokal committet, NICHT gepusht):**
 > - **Blase in Korridoren:** je Gefahrenrichtung ein Korridor, wächst in 1,5 s vom Rumpf nach außen + wird dichter, baut beim
 >   Abbau ebenso lange ab (zündet weiter), Richtung schwenkt ≤ 90 °/s. Cheat-Menü **BLASE AUFBAU** 0,5–3 s.
 > - **Zerleger** zeichnet seine 6 Teil-Explosionen gestreut (Lage, 0–0,15 s, Größe) — nur Optik, Sim bitgleich.
@@ -15,7 +31,6 @@
 > - **Nutzer fragen:** Gatlings seit R43 fast wirkungslos gegen Boote (Batterie in ~10 s still) — Balance nachziehen? ·
 >   Hochburg: 20/34 Gatlings schweigen (`maxJeZiel 2`) · mehrere Korridore = mehr Explosionen (6 Richtungen 469/s) ok?
 > - **Kann:** BLASE-AUFBAU-Regler springt in der Pause zurück (wie SCHROT).
-> - **Teil B = Runde 47, ENTWURF FERTIG + Nutzer-Wahl:** Brücke V2 „Kommandokanzel“, Träger TR-30 „Warte“ 480 m, Turm mittig hinteres Drittel, Bugkamera + Außen-Feed bleiben; Entwurf `.claude/team/protokolle/r47-entwurf/`, Protokoll `2026-12-10-runde47.md`. **Bau noch nicht gestartet.**
 > - **Regel ab R46:** `npm test` in JEDER Runde laufen lassen, auch in Kurzrunden.
 >
 > **Davor (2026-12-06, Runde 45, Kurzrunde, committet + gepusht zusammen mit R43–R44):** Blase: Kegel 40° je Seite, Aufbau in 2,5 s

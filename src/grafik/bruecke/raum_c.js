@@ -57,6 +57,9 @@ export const RAUM_C = {
 export const GLAS_C = {
   facetten: 5, breite: 3.2, knick: 25, mitteZ: 5.6, unten: 0.1, oben: 3.9, neigung: 15,
   pfosten: { b: 0.3, t: 0.28, ab: 0.05 }, bruestung: 0.35, deckkraft: 0.1,
+  // R47 (Lichtsetzer-Messung): weiße Scheibe hob Schwarz im Fenster 30 → 62 sRGB (Milchschleier); dunkelgrau 0x5a646e
+  // hält die Schmutzstruktur und lässt das All dunkel (74/71/81 ohne → 73/72/82 mit Scheibe).
+  farbe: 0x5a646e,
   /** Zuschlag auf nah: Außenhaut des Turmkopfs (senkrechtes Glasband + Rahmen) liegt bis so weit vor dem Innenglas (m). */
   aussenHaut: 0.6,
 };
@@ -231,7 +234,7 @@ export function erstelleRaumC({ renderer, zufall = Math.random }) {
   // Scheibe: EIN Netz, 5 Trapeze (Knick zu Knick, die Pfosten decken die Stöße), UV je Facette ein Fünftel der Schmutzkarte
   T.glasSchmutz = schmutzKarte();
   const glasMat = new THREE.MeshBasicMaterial({
-    map: T.glasSchmutz, color: 0xffffff, transparent: true, opacity: GLAS_C.deckkraft, depthWrite: false, side: THREE.DoubleSide,
+    map: T.glasSchmutz, color: GLAS_C.farbe, transparent: true, opacity: GLAS_C.deckkraft, depthWrite: false, side: THREE.DoubleSide,
   });
   glasMat.name = 'glas:scheibe';
   const facetten = [];

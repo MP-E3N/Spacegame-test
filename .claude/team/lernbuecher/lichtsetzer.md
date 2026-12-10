@@ -32,3 +32,10 @@
   Messung: Versatz Mittel 42 / max 81 m (< 110 m Splitter), Raster-Abweichung 0° → 14°, `groesse` 1 bitgleich in 25 Puffern.
   Lehre: „× 1“ hält alte Werte bitgleich, Vergleich gegen die alte Datei beweist es; vor einer Warteschlange prüfen, ob der Vorrat
   schon ein negatives Alter kennt; eigene Testdatei vor dem Start laufen lassen.
+
+- 2026-12-10 Runde 47 (Glasblick Teil 1+2) — Zwei Durchgänge (außen, innen) ins selbe HDR-Ziel. Fallen in three: Farb-Hintergrund
+  erzwingt immer Farb-Löschen; RenderPass.clearDepth löscht VOR setRenderTarget. Änderung: eigener GlasInnenPass (abgeschaltet im
+  Komponisten → zeichnen() textgleich), bild.camera + Staub folgen der Glasblick-Kamera, near je Bild aus Tiefe der Glasecken entlang
+  des Blicks (nahVon, 9,1 statt 16,9 m). Messung: 343–350 Draw-Calls (außen ~285 + innen ~60), Glas-Bild 2,6 ms, Programme 83 → 83;
+  weiße Scheibe 0,1 hob Schwarz 30 → 62 sRGB → Glasfarbe 0x5a646e. Lehre: „gleiche Matrix für Raum und Außen“ gegen Zittern;
+  Scheiben vor dem All dunkel färben, sonst Nebel.

@@ -173,3 +173,8 @@
   Bau je Experte in EINEM Aufruf, 3 Worktrees parallel, dann Prüfer: lief ohne Konflikt. Schlecht: `npm test` war seit R43 nicht
   gelaufen → alle Experten stolperten über fremde rote Tests, der Prüfer brauchte ~19 min. Lehre: `npm test` gehört in JEDE Runde,
   auch Kurzrunden — sonst zahlt die nächste Runde. Beim Spieltest im Pane: Viewport 1280×720 setzen, sonst sieht man nichts.
+- 2026-12-10 Runde 47 (Teil B: Glasfront-Brücke + Träger TR-30) — Entwurf mit SVG-Skizzen zuerst (2 Experten, kein Code), Nutzer
+  wählte per Dialog; dann Schnittstellen schriftlich (Anker-Feld, Turmkopf als Group statt Layer, glas-Objekt, zeichnenGlas) →
+  3 Worktrees parallel. Wichtig: Befund eines Experten (Kapitänssicht 14°) per SendMessage an den noch laufenden Setbauer →
+  in derselben Runde gelöst. Integrations-Experte (Lichtsetzer) in 2 Teilen: Teil 1 gegen Attrappen, Teil 2 am echten Stand mit
+  eigenem Vite-Server im Worktree (launch.json-Eintrag, danach entfernt). Lehre: Durchsicht-Flächen im Bild messen.
