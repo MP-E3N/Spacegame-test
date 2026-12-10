@@ -24,8 +24,8 @@
 //              gatling (R37: 'flak' | 'normal' — Gatling-Munition, eigenes Feld neben munition der Hauptbatterie),
 //              gatlingModus (R40: 'mit' | 'zielfeuer' | 'sperrfeuer'), schrot (R41: bool, Schrot-Türme an),
 //              schrotRadius (R41: m ab Rumpf; Start = waffen.schrotStandard des Gefechts, fehlt → SCHROT_RADIUS.standard),
-//              blase (R42, Test-Ansicht: { an, radius m ab Rumpf, dichte } — Blase ohne Türme mit Flak-Explosionen füllen,
-//              Grenzen FLAK_BLASE in flak.js, Start AUS; unabhängig von „Feuer halt“)},
+//              blase (R42, Test-Ansicht: { an, radius m ab Rumpf, dichte, aufbau s (R46: Auf-/Abbauzeit je Korridor) } —
+//              Blase ohne Türme mit Flak-Explosionen füllen, Grenzen FLAK_BLASE in flak.js, Start AUS; unabhängig von „Feuer halt“)},
 //              navigator {kursAktiv, peilung, hoehe, rolle (R29), fahrtAktiv, stufe}, bereiche [{ id, name, punkte, max, zustand 0..1,
 //              rumpfSchaden, treffer }], trupps [{ nr, bereich, weg, arbeit ('frei'|'unterwegs'|'repariert'|'bereit') }],
 //              route (R24, src/sim/route.js: { anzahl, punkte, ziel, folgt, phase, restWeg, restZeit, drossel, … }),
@@ -155,7 +155,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
       // R41 (E-R41-3, Nutzer: „Schrotflinte … An/Aus-Schalter“, Blase per Regler): Standard je Schiff vom Gefecht
       schrot: true, schrotRadius: schrotStd,
       // R42 (Nutzer: „Blase komplett mit Flak-Explosionen füllen (Test-Ansicht) … ohne zusätzliche Türme“), Start AUS
-      blase: { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard } },
+      blase: { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard, aufbau: FLAK_BLASE.aufbau.standard } }, // R46 aufbau
     navigator: { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 },
     bereiche: BEREICHE.map((b) => ({ id: b.id, name: b.name, punkte: Z.bereichMax, max: Z.bereichMax, zustand: 1, rumpfSchaden: 0, treffer: 0, stufe: 0 })),
     trupps: Array.from({ length: TRUPPS }, (_, i) => ({ nr: i + 1, bereich: null, weg: 0, arbeit: 'frei' })),
@@ -197,11 +197,11 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     Object.assign(zustand.waffen, { frei: true, modus: 'sperrfeuer', munition: 'panzer', zielVorgabe: null, zugewiesen: 0 });
     zustand.waffen.zuweisung.fill(-1);
     handAus(); zustand.waffen.reichweite = FLAK_REICHWEITE.standard; // R34
-    zustand.waffen.gatling = 'flak'; // R37
+    zustand.waffen.gatling = 'normal'; // R37; R46: wie der Start (R43 'normal') — vorher 'flak' → Neustart ≠ frisch (tests/zentrale.mjs)
     zustand.waffen.prioritaet = 'auto'; // R38
     zustand.waffen.gatlingModus = 'mit'; // R40
     zustand.waffen.schrot = true; zustand.waffen.schrotRadius = schrotStd; // R41
-    Object.assign(zustand.waffen.blase, { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard }); // R42
+    Object.assign(zustand.waffen.blase, { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard, aufbau: FLAK_BLASE.aufbau.standard }); // R42, R46
     Object.assign(zustand.navigator, { kursAktiv: false, peilung: 0, hoehe: 0, rolle: 0, fahrtAktiv: false, stufe: 0 });
     for (const b of zustand.bereiche) { b.punkte = b.max; b.zustand = 1; b.rumpfSchaden = 0; b.treffer = 0; b.stufe = 0; }
     for (const t of zustand.trupps) { t.bereich = null; t.weg = 0; t.arbeit = 'frei'; }
@@ -307,6 +307,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
         if (b.an !== undefined && b.an !== B.an) { ansage('waffen', b.an ? 'Explosions-Blase AN (Test)' : 'Explosions-Blase AUS'); B.an = b.an; }
         if (b.radius !== undefined) B.radius = b.radius;
         if (b.dichte !== undefined) B.dichte = b.dichte;
+        if (b.aufbau !== undefined) B.aufbau = b.aufbau; // R46 — Grenzen prüft stationsbefehle.js, flak.js klemmt
         break;
       }
       case 'waffen.zielVorgabe': W.zielVorgabe = b.zielId; break;
@@ -579,6 +580,7 @@ export function erstelleZentrale({ kugeln = null, laenge = null, bereiche = null
     if (BL.an) s += 1.13;
     if (BL.radius !== FLAK_BLASE.radius.standard) s += BL.radius * 0.0013;
     if (BL.dichte !== FLAK_BLASE.dichte.standard) s += BL.dichte * 0.017;
+    if (BL.aufbau !== FLAK_BLASE.aufbau.standard) s += BL.aufbau * 0.019; // R46 — bei Standard Glied 0 (bitgleich zu R45)
     s += (N.kursAktiv ? 17 : 0) + N.peilung * 19 + N.hoehe * 23 + (N.fahrtAktiv ? 29 : 0) + N.stufe * 31 + N.rolle * 37;
     zustand.bereiche.forEach((b, i) => { s += b.punkte * (i + 1.5) + b.rumpfSchaden * (i + 2.5) + b.treffer * 0.37; });
     zustand.trupps.forEach((t, i) => { s += t.weg * (i + 3.1) + (t.bereich ? BEREICHE.findIndex((x) => x.id === t.bereich) + 1 : 0) * (i + 4.3); });

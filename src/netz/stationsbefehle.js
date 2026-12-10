@@ -32,8 +32,9 @@
 //             reichweite { m } (R34, E-R34-2) — Flak-Reichweite in m, FLAK_REICHWEITE.min..max (flak.js).
 //             schrot { an: bool } (R41) — Schrot-Türme (Nahverteidigung, füllen die Blase um das Schiff) an/aus.
 //             schrotRadius { m } (R41) — Radius der Blase ab der Rumpfoberfläche, SCHROT_RADIUS.min..max (flak.js).
-//             blase { an?: bool, radius?: m, dichte? } (R42, Test-Ansicht) — Blase ohne Türme mit Flak-Explosionen füllen;
-//               radius/dichte in FLAK_BLASE.min..max (flak.js). Teilbefehl lässt die übrigen Felder stehen.
+//             blase { an?: bool, radius?: m, dichte?, aufbau?: s } (R42, Test-Ansicht) — Blase ohne Türme mit Flak-Explosionen
+//               füllen; radius/dichte/aufbau in FLAK_BLASE.*.min..max (flak.js; aufbau R46 = Auf-/Abbauzeit je Korridor).
+//               Teilbefehl lässt die übrigen Felder stehen.
 //   technik   trupp { nr: 1..3, bereich: BEREICHE-id | null } · energie { antrieb, waffen, reparatur } (ganze Zahlen ≥ 0,
 //             Summe genau ENERGIE_SUMME — WARUM fest: Energie ist knapp, mehr für A heißt weniger für B)
 //   kapitaen  alarm { stufe: 'gruen'|'gelb'|'rot' } · ansage { text (1..ANSAGE_MAX Zeichen, ohne Steuerzeichen) }
@@ -167,6 +168,7 @@ export const BEFEHLE = {
       an: Object.assign((a) => typeof a === 'boolean', { optional: true }),
       radius: Object.assign((m) => zahl(m) && m >= FLAK_BLASE.radius.min && m <= FLAK_BLASE.radius.max, { optional: true }),
       dichte: Object.assign((d) => zahl(d) && d >= FLAK_BLASE.dichte.min && d <= FLAK_BLASE.dichte.max, { optional: true }),
+      aufbau: Object.assign((s) => zahl(s) && s >= FLAK_BLASE.aufbau.min && s <= FLAK_BLASE.aufbau.max, { optional: true }), // R46
     },
   },
   technik: {
