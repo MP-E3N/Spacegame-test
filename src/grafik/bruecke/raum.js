@@ -35,7 +35,7 @@
 //          (achse = oben in der Schirmebene, + el.schilder Box3), waffen-Pult 2,75 m (PULT_BREITE), Stand −0,2 | 0,7 ·
 //          aussenSchirm { mesh, mitte, normal, breite, hoehe } (rechts, 3,0 m 16:9, in verdecker + Dimmen) · griffe
 //          (InstancedMesh aller Griffe)
-//          · BRUECKEN_VARIANTEN [{ id, name }] · RAUM (Maße A) · PROJ_A · AUSSEN_A · TISCH · RING · ALARM · ALARMSTUFEN ·
+//          · BRUECKEN_VARIANTEN [{ id, name, anker? }] (R47: + 'c' Kommandokanzel, raum_c.js: zusätzlich glas, aussenLicht()) · RAUM (Maße A) · PROJ_A · AUSSEN_A · TISCH · RING · ALARM · ALARMSTUFEN ·
 //          STOER · GRUPPEN · AMBIENTE · PROJEKTION · PROJEKTOR · PENDEL · SIRENE · AUFSATZ · AUSSEN (aus bausteine.js)
 // REGEL: Raum-Achsen wie Schiff lokal: +Z = Bug, +X = Backbord, +Y oben, Boden y = 0, Augenhöhe 1,7 m.
 //        Lichtanzahl und -typen fest (1 Halbkugel + 4 Punktlichter, ohne Schatten) — Alarm, Störung, Flackern und
@@ -72,8 +72,11 @@ import {
   M, mal, V, TISCH,
 } from './bausteine.js';
 import { erstelleRaumB } from './raum_b.js';
+import { erstelleRaumC } from './raum_c.js';
 
 export { TISCH, RING, KAP_SICHT, ALARM, ALARMSTUFEN, STOER, GRUPPEN, AMBIENTE, PROJEKTION, PROJEKTOR, PENDEL, SIRENE, AUFSATZ, AUSSEN, PULT_BREITE } from './bausteine.js';
+export { FORM_FLACH } from './bausteine.js';
+export { RAUM_C, GLAS_C, AUSSEN_LICHT, glasPunkt } from './raum_c.js';
 export const RAUM = { hx: 6, hz: 5, decke: 4.8, auge: 1.7, spanten: [-3.7, -1.25, 1.2, 3.65], traeger: [-3.7, -1.25, 1.2] };
 /** R30 Schadens-Projektion in A: Flächenmitte (Raum), Breite (m), Projektor-Linse vor/über/seitlich (baueProjektion).
  *  WARUM Bug-Backbord-Ecke über der Waffenstation: vom Kapitän 27°–57° links der Mitte, die Übersicht reicht bis 22° →
@@ -84,10 +87,13 @@ export const PROJ_A = { mitte: [4.2, 2.8, 3.15], breite: 3.3, vor: 1.2, ueber: 0
  *  arme = Höhe der Ausleger (Wandgurt 3,3 m). */
 export const AUSSEN_A = { y: 2.76, arme: 3.3 };
 /** Wählbare Varianten (Umschalter der Projektleitung, Schnittstelle G R28). */
-export const BRUECKEN_VARIANTEN = [{ id: 'a', name: 'Hufeisen' }, { id: 'b', name: 'Gefechtsstand' }];
+// R47: C „Kommandokanzel“ (raum_c.js) mit Glasfront — anker: true = braucht den Brückenanker am Schiff (Glasblick nach
+// draußen); wer keinen Anker hat (Gefechtstest ohne Träger), lässt C beim Durchschalten aus.
+export const BRUECKEN_VARIANTEN = [{ id: 'a', name: 'Hufeisen' }, { id: 'b', name: 'Gefechtsstand' }, { id: 'c', name: 'Kommandokanzel', anker: true }];
 
 export function erstelleBruecke({ renderer, zufall = Math.random, variante = 'a' } = {}) {
   if (variante === 'b') return erstelleRaumB({ renderer, zufall });
+  if (variante === 'c') return erstelleRaumC({ renderer, zufall });
   return erstelleRaumA({ renderer, zufall });
 }
 

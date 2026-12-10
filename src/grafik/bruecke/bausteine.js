@@ -149,6 +149,35 @@ const wangeProfil = (kopf) => [[-0.02, 0], [-0.02, 0.86], [0.40, 1.03], [0.40 + 
 export const AUFSATZ = { spalt: 0.012, rahmen: 0.02, luft: 0.004, hinten: 1.08 };
 /** R34 großer Außen-Schirm rechts (E-R34-6): Breite, 16:9, Rahmen/Gehäusetiefe (m). */
 export const AUSSEN = { breite: 3.0, format: 16 / 9, rahmen: 0.07, tiefe: 0.12 };
+/** R47 Pultform (Seitenprofil) für station(): Schirmfeld-Neigung feldB (aus der Senkrechten), Feld-Anfang (d0 | y0),
+ *  Bedienplatte ab p0 mit Neigung platteA (Länge platteL, Mitte platteW für das Blech), Abstand Feld-Anfang → Schirm-
+ *  Unterkante rand (senkrecht, m), Frontoberkante front, Stoßleiste/Alarmband auf stoss/band, Tiefe (Haube bis tiefe,
+ *  Kabelkanal kanal, Fallrohre rohrZ, haube = Länge der Haubenkante bis tiefe + 1 cm), hinten (Hindernis-Tiefe),
+ *  lampenY (Statuslampen unter dem Hauptschirm), huelle (Mindesthöhe der Hülle), wangeT (Wangen-Tiefe), profil(kopf) /
+ *  wange(kopf) → Profilpunkte. FORM_HOCH = Kampfstation von A/B (R25–R35, alle Zahlen wie vorher → bitgleich);
+ *  FORM_FLACH = niedriges Pult der Kommandokanzel (R47, raum_c.js). */
+const FORM_HOCH = {
+  feldB: FELD_B, d0: 0.46, y0: 0.99, platteA: PLATTE_A, p0: [0.04, 0.84], platteL: 0.4, platteW: 0.213, rand: 0.075,
+  stoss: 0.775, band: 0.7, tiefe: 1.0, haube: 1.01, kanal: 1.025, rohrZ: 1.03, hinten: AUFSATZ.hinten, lampenY: 1.017,
+  huelle: 1.86, wangeT: 1.02, profil: kampfProfil, wange: wangeProfil,
+};
+/** R47 (Nutzer-Wahl V2 „Kommandokanzel“): Pult Oberkante ≤ 1,15 m, Aufsatz ≤ 1,35 m — der Kapitän sieht über die Pulte
+ *  durch die Glasfront. Schirmfeld 65° aus der Senkrechten (25° steigend) ab (0,39 | 0,81): bei 0,60 m Schirmhöhe liegt die
+ *  Oberkante der Schirmreihe mit Rahmen auf 1,15 m, mit 0,30-m-Aufsatz die Haube auf ≈ 1,26 m. WARUM 65°: bei steilerem Feld stiege die
+ *  Schirmreihe über 1,15 m; flacher würde das Pult tiefer als 1,35 m und der Gang zur Scheibe zu schmal. Vom Stand (Auge
+ *  1,7 m, 0,6 m vor der Front) schaut der Bediener ≈ 28° hinab, Normale·Blick ≈ 0,8 (lesbar). */
+const FELD_FLACH = 65 * Math.PI / 180, PLATTE_FLACH = Math.atan2(0.09, 0.33);
+const flachProfil = (kopf) => {
+  const y = kopf - 0.004, d = 0.39 + (y - 0.81) * Math.tan(FELD_FLACH);
+  return [[0.10, 0], [0.10, 0.12], [0, 0.16], [0, 0.68], [0.04, 0.72], [0.37, 0.81], [0.39, 0.81], [d, y], [d + 0.03, kopf], [1.36, kopf], [1.36, 0]];
+};
+/** Wange des flachen Pults: steht 4–6 cm über Platte und Feld (rahmt die liegenden Schirme), hinten bündig mit der Haube. */
+const flachWange = (kopf) => [[-0.02, 0], [-0.02, 0.74], [0.35, 0.86], [0.39 + (kopf - 0.81) * Math.tan(FELD_FLACH) - 0.02, kopf + 0.04], [1.38, kopf + 0.04], [1.38, 0]];
+export const FORM_FLACH = {
+  feldB: FELD_FLACH, d0: 0.39, y0: 0.81, platteA: PLATTE_FLACH, p0: [0.04, 0.72], platteL: 0.3, platteW: 0.17, rand: 0.025,
+  stoss: 0.655, band: 0.58, tiefe: 1.36, haube: 1.37, kanal: 1.385, rohrZ: 1.39, hinten: 1.44, lampenY: 0.822,
+  huelle: 0, wangeT: 1.38, profil: flachProfil, wange: flachWange,
+};
 /** Kapitänspult am Tischrand: kleiner Keil. */
 const KAP_PROFIL = [[0, 0.86], [0, 1.02], [0.26, 1.16], [0.32, 1.16], [0.32, 0.86]];
 const KAP_C = Math.atan2(0.14, 0.26);
@@ -524,15 +553,16 @@ export function werkstatt() {
   // ---------- Kampfstation ----------
   const schirmMat = (farbe) => new THREE.MeshBasicMaterial({ map: farbe === 'bernstein' ? T.schirmBernstein : T.schirmGruen, color: 0xffffff });
   /** Matrix für eine Fläche im Schirmfeld (Mitte x, Höhe y, Abstand vor dem Feld). */
-  const feldM = (basis, x, y, vor) => {
-    const d = 0.46 + (y - 0.99) * Math.tan(FELD_B);
-    return mal(basis, M(x, y + Math.sin(FELD_B) * vor, -d + Math.cos(FELD_B) * vor, -FELD_B));
+  const feldM = (basis, x, y, vor, F = FORM_HOCH) => {
+    const d = F.d0 + (y - F.y0) * Math.tan(F.feldB);
+    return mal(basis, M(x, y + Math.sin(F.feldB) * vor, -d + Math.cos(F.feldB) * vor, -F.feldB));
   };
   /** Matrix auf der Bedienplatte (x quer, w = Abstand ab Vorderkante entlang der Platte, vor = über der Fläche). */
-  const platteM = (basis, x, w, vor = 0) => {
-    const d = 0.04 + w * Math.cos(PLATTE_A), y = 0.84 + w * Math.sin(PLATTE_A);
-    return mal(basis, M(x, y + Math.cos(PLATTE_A) * vor, -d + Math.sin(PLATTE_A) * vor, PLATTE_A));
+  const platteM = (basis, x, w, vor = 0, F = FORM_HOCH) => {
+    const d = F.p0[0] + w * Math.cos(F.platteA), y = F.p0[1] + w * Math.sin(F.platteA);
+    return mal(basis, M(x, y + Math.cos(F.platteA) * vor, -d + Math.sin(F.platteA) * vor, F.platteA));
   };
+  const feldM0 = feldM, platteM0 = platteM; // R47: station() bindet die Pultform (form) an beide
   // ---------- R29 Drehregler ----------
   const knopfGeo = knopfGeometrie();
   /**
@@ -543,13 +573,13 @@ export function werkstatt() {
    * WARUM vor die Schirmebene statt auf die Bedienplatte: Knopfachse = Schirmnormale → in der Rahmen-Ansicht sieht man
    * den Knopf von vorn (Marke unverzerrt), und die Leiste bleibt unter der Sichtlinie vom Stand auf den Lageschirm.
    */
-  const reglerLeiste = (basis, xl, lb, namen) => {
-    const L = KNOPF.leiste, cB = Math.cos(FELD_B), yS = (s) => 0.99 + s * cB;
-    kasten('rahmen', lb + 0.06, L.oben - L.unten, L.tiefe, feldM(basis, xl, yS((L.oben + L.unten) / 2), L.tiefe / 2));
+  const reglerLeiste = (basis, xl, lb, namen, PF = FORM_HOCH) => {
+    const L = KNOPF.leiste, cB = Math.cos(PF.feldB), yS = (s) => PF.y0 + s * cB;
+    kasten('rahmen', lb + 0.06, L.oben - L.unten, L.tiefe, feldM(basis, xl, yS((L.oben + L.unten) / 2), L.tiefe / 2, PF));
     const dritt = lb / 3, [r0, r1, r2] = KNOPF.ring, F = KNOPF.fuss;
     return namen.map((name, k) => {
       const x = xl + (k - (namen.length - 1) / 2) * dritt;
-      const vorn = (vor) => feldM(basis, x, yS(KNOPF.s), L.tiefe + vor);   // Leisten-Front, lokal z = Schirmnormale
+      const vorn = (vor) => feldM(basis, x, yS(KNOPF.s), L.tiefe + vor, PF);   // Leisten-Front, lokal z = Schirmnormale
       zylinder('kabel', F.r, F.h, mal(vorn(F.h / 2), M(0, 0, 0, Math.PI / 2)), 32);
       for (let i = 0; i < KNOPF.striche; i++) {
         const a = i * 2 * Math.PI / KNOPF.striche, lang = i % 3 === 0, ra = lang ? r2 : r1, rm = (r0 + ra) / 2;
@@ -591,30 +621,31 @@ export function werkstatt() {
    * stand = [x, z] (m, Basis vor dem Versatz; Standard 0 / 0,6 vor der Front).
    * (R34-Schwenkarm entfällt in R35: Nutzer „Turmbildschirm integrieren, die Station breiter machen“.)
    */
-  const station = (basis, { haupt, neben, lage, bedien, lampen, regler: reglerNamen, aufsatz = null, tiefer = 0, breite = HUFEISEN.breite, versatz = 0, kamera = null, stand = [0, 0.6] }) => {
-    const B = breite, cB = Math.cos(FELD_B), tB = Math.tan(FELD_B), AU = AUFSATZ;
+  const station = (basis, { haupt, neben, lage, bedien, lampen, regler: reglerNamen, aufsatz = null, tiefer = 0, breite = HUFEISEN.breite, versatz = 0, kamera = null, stand = [0, 0.6], form = FORM_HOCH }) => {
+    const F = form, B = breite, cB = Math.cos(F.feldB), tB = Math.tan(F.feldB), AU = AUFSATZ;
+    const feldM = (b, x, y, vor) => feldM0(b, x, y, vor, F), platteM = (b, x, w, vor) => platteM0(b, x, w, vor, F);
     const basis0 = basis;                                    // Bezug für den Stand (Pultachse vor R35)
     basis = mal(basis0, M(versatz, 0, 0));                   // Pultkörper-Mitte; alle x unten ab hier
-    const yS = (s) => 0.99 + s * cB;                         // Höhe eines Punkts der Schirmebene (s = Abstand ab y 0,99)
-    const { b, h } = haupt, yc = 0.99 + 0.075 - tiefer + h * cB / 2, sc = (yc - 0.99) / cB;
+    const yS = (s) => F.y0 + s * cB;                         // Höhe eines Punkts der Schirmebene (s = Abstand ab y 0,99)
+    const { b, h } = haupt, yc = F.y0 + F.rand - tiefer + h * cB / 2, sc = (yc - F.y0) / cB;
     const sOben = sc + Math.max(h, lage ? lage.h : 0) / 2 + 0.03;            // Oberkante der Schirmrahmen
     const hA = aufsatz ? Math.max(...aufsatz.monitore.map((x) => x.h)) : 0;
     const sA = sOben + AU.spalt + AU.rahmen + hA / 2;                       // Mitte der Aufsatz-Monitore
     const sKopf = sA + hA / 2 + AU.rahmen + AU.luft;
     const kopf = aufsatz ? yS(sKopf) : 1.79;                                // Oberkante Haube = Wangen
-    const hinten = aufsatz ? AU.hinten : PULT_T + 0.02;
-    profilKoerper('pult', aufsatz ? kampfProfil(kopf) : KAMPF_PROFIL, B, basis);
-    for (const s of [1, -1]) profilKoerper('rahmen', aufsatz ? wangeProfil(kopf) : WANGE_PROFIL, 0.07, mal(basis, M(s * (B / 2 + 0.035), 0, 0)));
-    kasten('rahmen', B + 0.02, 0.05, 0.04, mal(basis, M(0, 0.775, 0.0)));             // Stoßleiste
-    kasten('band', B - 0.1, 0.03, 0.012, mal(basis, M(0, 0.7, 0.006)));               // Alarmband an der Front
+    const hinten = aufsatz ? F.hinten : PULT_T + 0.02;
+    profilKoerper('pult', aufsatz ? F.profil(kopf) : KAMPF_PROFIL, B, basis);
+    for (const s of [1, -1]) profilKoerper('rahmen', aufsatz ? F.wange(kopf) : WANGE_PROFIL, 0.07, mal(basis, M(s * (B / 2 + 0.035), 0, 0)));
+    kasten('rahmen', B + 0.02, 0.05, 0.04, mal(basis, M(0, F.stoss, 0.0)));             // Stoßleiste
+    kasten('band', B - 0.1, 0.03, 0.012, mal(basis, M(0, F.band, 0.006)));               // Alarmband an der Front
     kasten('kabel', B - 0.1, 0.1, 0.02, mal(basis, M(0, 0.06, -0.09)));                // Fußnische dunkel
     if (aufsatz) {
       // Haubenkante (zwischen den Wangen, oben bündig), Trennleiste Schirmfeld | Aufsatz, Kabelkanal hinten mit Fallrohren
-      const dK = 0.46 + (kopf - 0.004 - 0.99) * tB;
-      kasten('rahmen', B - 0.01, 0.025, 1.01 - dK, mal(basis, M(0, kopf - 0.0125, -(dK - 0.01 + 1.0) / 2)));
+      const dK = F.d0 + (kopf - 0.004 - F.y0) * tB;
+      kasten('rahmen', B - 0.01, 0.025, F.haube - dK, mal(basis, M(0, kopf - 0.0125, -(dK - 0.01 + F.tiefe) / 2)));
       kasten('rahmen', B - 0.04, 0.012, 0.035, feldM(basis, 0, yS(sOben + AU.spalt / 2), 0.0));
-      kasten('kabel', B - 0.3, 0.05, 0.05, mal(basis, M(0, kopf - 0.04, -1.025)));
-      for (const s of [1, -1]) rohr('kabel', 0.02, inM(basis, s * (B / 2 - 0.3), kopf - 0.06, -1.03), inM(basis, s * (B / 2 - 0.3), 0.0, -1.03), 8);
+      kasten('kabel', B - 0.3, 0.05, 0.05, mal(basis, M(0, kopf - 0.04, -F.kanal)));
+      for (const s of [1, -1]) rohr('kabel', 0.02, inM(basis, s * (B / 2 - 0.3), kopf - 0.06, -F.rohrZ), inM(basis, s * (B / 2 - 0.3), 0.0, -F.rohrZ), 8);
     } else kasten('rahmen', B + 0.02, 0.03, 0.4, mal(basis, M(0, 1.805, -0.8)));       // Haubenkante (alt)
     // Schirmreihe quer (u = x ab Pultmitte), in Richtung sl = Seite des Lageschirms: [Kamera] | Haupt | [Lage], je SPALT,
     // alles zusammen mittig im Pult. Hauptschirm-Platz b; nutz < b → Schirm außen, Fach (Schubhebel R35) innen zur Lage.
@@ -625,7 +656,7 @@ export function werkstatt() {
     // Fach = freie Fläche zwischen Lage-Rahmen und Hauptschirm-Rahmen (nur bei nutz < b): Mitte xf, Breite fb
     const fI = xh + sl * (b / 2 + SPALT - 0.03), fA = xs + sl * (nutz / 2 + 0.03), xf = (fI + fA) / 2, fb = Math.abs(fA - fI);
     // Bedienplatte: ruhiges Panzerblech
-    ebene('bedien', B - 0.14, 0.4, mal(platteM(basis, 0, 0.213, 0.003), M(0, 0, 0, -Math.PI / 2)), { kachel: KACHEL.bedien });
+    ebene('bedien', B - 0.14, F.platteL, mal(platteM(basis, 0, F.platteW, 0.003), M(0, 0, 0, -Math.PI / 2)), { kachel: KACHEL.bedien });
     // fachM(u, s, vor): Rahmen in der Schirmebene (Y = Normale zum Bediener, X = quer, −Z = oben) — Mitte = Fachmitte
     // auf Höhe der Schirmmitte (WARUM als Plattenrahmen: dieselben Bauteile wie auf der Bedienplatte, nur hochgestellt)
     // WARUM ab FACH_T: die Fach-Rückwand (kabel, 12 mm) steht vor der Feldebene — Teile auf vor 0 lagen IN ihr, die flachen
@@ -660,7 +691,7 @@ export function werkstatt() {
       feldM(basis, xl, yc, 0.032).decompose(lageMesh.position, lageMesh.quaternion, lageMesh.scale);
     }
     // R29 Drehregler unter den Feld-Dritteln des Lageschirms (Nutzer: „unter jeden Bildschirm einen Drehregler“)
-    if (lage && reglerNamen?.length) regler = reglerLeiste(basis, xl, lage.b, reglerNamen);
+    if (lage && reglerNamen?.length) regler = reglerLeiste(basis, xl, lage.b, reglerNamen, F);
     // Nebenschirm (Deko)
     if (neben) {
       const nb = neben.b ?? 0.4, nh = neben.h ?? 0.3, x = neben.seite * (b / 2 + 0.09 + nb / 2), y = yc + 0.04;
@@ -692,12 +723,12 @@ export function werkstatt() {
       const lx = aufsatz.lampenX ?? 0, n = lampen.length;
       kasten('rahmen', n * 0.09 + 0.05, 0.07, 0.012, feldM(basis, lx, yS(sA), 0.0));
       statusReihe((x) => mal(feldM(basis, lx + x, yS(sA), 0.004), M(0, 0, 0, Math.PI / 2)), n, 0.09, lampen, 1);
-    } else statusReihe((x) => mal(feldM(basis, xs + x, 1.017, 0.004), M(0, 0, 0, Math.PI / 2)), lampen.length, 0.09, lampen, 1);
+    } else statusReihe((x) => mal(feldM(basis, xs + x, F.lampenY, 0.004), M(0, 0, 0, Math.PI / 2)), lampen.length, 0.09, lampen, 1);
     kaesten(basis, -B / 2 - 0.07, B / 2 + 0.07, -hinten, 0.02, 6);
     // Hülle: Boden bis Haube, Wangen eingeschlossen (Schirme liegen innen — unten zur Sicherheit dazugenommen)
-    const huelle = weltBox(basis, -B / 2 - 0.07, B / 2 + 0.07, 0, Math.max(kopf, 1.86), -hinten, 0.02);
+    const huelle = weltBox(basis, -B / 2 - 0.07, B / 2 + 0.07, 0, Math.max(kopf, F.huelle), -hinten, 0.02);
     // Ebene des Feldes: lokal x = u, y = s, z = Normale (Ursprung u 0, s 0, 3,2 cm vor der Ebene wie die Schirme)
-    const Fm = feldM(basis, 0, 0.99, 0.032);
+    const Fm = feldM(basis, 0, F.y0, 0.032);
     // Blickziel vom Stand = Mitte von Schirmfeld + Aufsatz (R35: die Geschützkamera liegt jetzt im Feld)
     const blick = inM(Fm, (feld.u0 + feld.u1) / 2, (feld.s0 + feld.s1) / 2, 0);
     return {
@@ -705,7 +736,9 @@ export function werkstatt() {
       schirmfeld: schirmfeld(mal(Fm, M((feld.u0 + feld.u1) / 2, (feld.s0 + feld.s1) / 2, 0)), feld.u1 - feld.u0, feld.s1 - feld.s0), regler,
       oben, bedien: bedienEl, kopf, blick,
       // R35: Wangen als eigene Box3 (Welt) — nur bei achsparallelem Pult (Navigator) genau; siehe raum.js verdecker
-      wangen: [1, -1].map((sx) => weltBox(basis, Math.min(sx * B / 2, sx * (B / 2 + 0.07)), Math.max(sx * B / 2, sx * (B / 2 + 0.07)), 0, kopf, -1.02, 0.02)),
+      wangen: [1, -1].map((sx) => weltBox(basis, Math.min(sx * B / 2, sx * (B / 2 + 0.07)), Math.max(sx * B / 2, sx * (B / 2 + 0.07)), 0, kopf, -F.wangeT, 0.02)),
+      // R47: Pultform (Prüfungen des flachen Pults lesen Feld-Neigung und Tiefe)
+      form: F,
     };
   };
 
