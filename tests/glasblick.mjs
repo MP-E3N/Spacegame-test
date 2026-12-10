@@ -14,7 +14,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { baueZeichner, GlasInnenPass, FLAK_LICHT } from '../src/grafik/renderer.js';
-import { erstelleGlasblick, zeichneDurchGlas, ankerDrehung } from '../src/grafik/glasblick.js';
+import { erstelleGlasblick, zeichneDurchGlas, ankerDrehung, NAH_MIN } from '../src/grafik/glasblick.js';
 import { startVariante, naechsteVariante, erlaubt, schluesselFuer, WAHL_SCHLUESSEL } from '../src/gefecht/brueckenwahl.js';
 import { BRUECKEN_VARIANTEN } from '../src/grafik/bruecke/raum.js';
 
@@ -183,6 +183,30 @@ const blickVon = (k) => k.getWorldDirection(new THREE.Vector3());
     maxAbw = Math.max(maxAbw, Math.abs(ndc.x - ndcInnen.x), Math.abs(ndc.y - ndcInnen.y));
   }
   pruefe(maxAbw < 1e-6, `Vordeck steht fest im Rahmen über 40 Schiffslagen (max. Abweichung ${maxAbw.toExponential(1)} NDC)`);
+}
+// 2b) Teil 2: near je Bild aus dem echten Raum 'c' (raum.glas.nahVon) — kleiner als der feste Wert, nie zu klein
+{
+  const { erstelleBruecke } = await import('../src/grafik/bruecke/raum.js');
+  const raum = erstelleBruecke({ variante: 'c', zufall: () => 0.5 });
+  const G = raum.glas;
+  const gb = erstelleGlasblick({ nah: G.nah, nahVon: G.nahVon });
+  const auge = raum.kapitaenAuge ?? raum.posten.kapitaen.stand;
+  const kap = innenKamera({ x: auge.x, y: auge.y, z: auge.z, gier: Math.PI }); // Kapitän geradeaus (+Z)
+  gb.stelle(kap, new THREE.Vector3(), new THREE.Quaternion(), ANKER);
+  const nGerade = gb.kamera.near;
+  pruefe(nGerade < G.nah && nGerade > 2, `Kapitän geradeaus: near ${nGerade} m < fest ${G.nah} m`);
+  // nie zu klein: jede Glasecke liegt höchstens auf der near-Ebene (Tiefe ≤ near) — sonst zeichnete der Außen-Durchgang
+  // Außenwelt-Teile zwischen Auge und Glas (Turmkopf-Haut), die der Raum nicht abdeckt
+  const fwd = new THREE.Vector3(0, 0, 1);
+  const tiefeMax = Math.max(...G.facetten.flatMap((f) => f.ecken.map((e) => e.clone().sub(auge).dot(fwd))));
+  pruefe(nGerade >= tiefeMax, `near ${nGerade} ≥ tiefste Glasecke ${tiefeMax.toFixed(2)} m`);
+  const zurueck = innenKamera({ x: auge.x, y: auge.y, z: auge.z, gier: 0 }); // Blick zum Heck: kein Glas im Bild
+  gb.stelle(zurueck, new THREE.Vector3(), new THREE.Quaternion(), ANKER);
+  pruefe(gb.kamera.near === NAH_MIN, `Blick weg vom Glas → near ${NAH_MIN} (ist ${gb.kamera.near})`);
+  const pm = gb.kamera.projectionMatrix.elements.slice();
+  gb.stelle(zurueck, new THREE.Vector3(), new THREE.Quaternion(), ANKER);
+  pruefe(gb.kamera.projectionMatrix.elements.every((e, i) => e === pm[i]), 'gleiche Lage → Projektion unverändert');
+  console.log(`   near Kapitän geradeaus ${nGerade} m (fest wäre ${G.nah} m)`);
 }
 
 // ---------------------------------------------------------------- 3) zeichneDurchGlas mit Ersatz-Raum + Ersatz-Modell

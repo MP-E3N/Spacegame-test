@@ -85,7 +85,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const kamera = new THREE.PerspectiveCamera(70, 1, 0.05, 80);
   kamera.rotation.order = 'YXZ';
   // R47 Glasfront: Außenkamera am Brückenanker (nur bei Raum mit Glas); far wie die Außenansicht
-  const glasblick = raum.glas ? erstelleGlasblick({ nah: raum.glas.nah ?? 5, fern: bild.camera?.far ?? 60000 }) : null;
+  const glasblick = raum.glas ? erstelleGlasblick({ nah: raum.glas.nah ?? 5, fern: bild.camera?.far ?? 60000, nahVon: raum.glas.nahVon ?? null }) : null; // near je Bild aus nahVon
   const passeAn = () => { kamera.aspect = (leinwand.clientWidth || innerWidth) / (leinwand.clientHeight || innerHeight); kamera.updateProjectionMatrix(); };
   addEventListener('resize', passeAn); passeAn();
 

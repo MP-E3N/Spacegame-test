@@ -2,7 +2,7 @@
 //        Schiff“). Die Außenwelt wird mit einer eigenen Kamera gezeichnet, die genau dort im Außenmodell steht, wo der
 //        Spieler in der Brücke steht: Schiffslage × Brückenanker × Kopf der Brückenkamera. Danach zeichnet der Renderer den
 //        Innenraum darüber (renderer.js zeichnenGlas).
-// LIEFERT: erstelleGlasblick({ nah = 5, fern = 60000 }?) → { kamera, stelle(innenKamera, schiffPos, schiffRot, anker) → kamera,
+// LIEFERT: erstelleGlasblick({ nah = 5, fern = 60000, nahVon? }?) → { kamera, stelle(innenKamera, schiffPos, schiffRot, anker) → kamera,
 //          aussenLicht(raum, staerke) → true, wenn raum.aussenLicht gerufen wurde }
 //          · ankerDrehung(blick, aus) — Drehung Raum → Schiff lokal um +Y (blick +Z → keine Drehung)
 //          · zeichneDurchGlas({ bild, glasblick, raum, innenKamera, aussen }) → true, wenn mit Glas gezeichnet wurde
@@ -10,7 +10,8 @@
 //            bruecke = { pos, blick } und optional turmkopf: THREE.Group), vorZeichnen?(kamera) }
 // REGEL: anker.pos/blick als [x, y, z] oder Vector3, im Schiffs-Lokal (+Z Bug, +X Backbord). Raum-Ursprung = Ankerpunkt
 //        (Boden-Mitte), Raum-Achsen = Schiff lokal (gedreht um anker.blick). Keine Objekte je Bild (feste Vektoren).
-//        Bildwinkel, Seitenverhältnis und Zoom = Innenkamera; near = raum.glas.nah, far = Außenkamera.
+//        Bildwinkel, Seitenverhältnis und Zoom = Innenkamera; far = Außenkamera; near = nahVon(auge, blick) je Bild (Raum-
+//        Lokal, raum.glas.nahVon), mindestens NAH_MIN — ohne nahVon fest raum.glas.nah.
 //        Der Turmkopf wird NUR für den Außen-Durchgang ausgeblendet und danach (auch bei Fehler) zurückgesetzt.
 // WARUM dieselbe interpolierte Lage wie das Schiffsmodell: sonst zittert das Vordeck gegen den Fensterrahmen.
 // WARUM die Innenkamera als ganze Matrix (Kopfwackeln, Treffer-Stoß, Neigung): Raum und Außenwelt sehen dann durch
@@ -28,11 +29,14 @@ export function ankerDrehung(blick, aus) {
   return aus.setFromAxisAngle(Y, Math.hypot(bx, bz) > 1e-9 ? Math.atan2(bx, bz) : 0);
 }
 
-export function erstelleGlasblick({ nah = 5, fern = 60000 } = {}) {
+/** Kleinstes near (m), wenn nahVon nichts Sinnvolles liefert (Blick weg vom Glas — dann deckt der Raum sowieso alles ab). */
+export const NAH_MIN = 0.5;
+
+export function erstelleGlasblick({ nah = 5, fern = 60000, nahVon = null } = {}) {
   const kamera = new THREE.PerspectiveCamera(70, 1, nah, fern);
   kamera.name = 'glasblick';
   const qAnker = new THREE.Quaternion(), vAnker = new THREE.Vector3();
-  const iPos = new THREE.Vector3(), iRot = new THREE.Quaternion(), iSkala = new THREE.Vector3();
+  const iPos = new THREE.Vector3(), iRot = new THREE.Quaternion(), iSkala = new THREE.Vector3(), iBlick = new THREE.Vector3();
 
   /** Kamera stellen (je Bild, nach dem Kopf der Innenkamera und nach sim.lage). Rückgabe = kamera. */
   function stelle(innen, schiffPos, schiffRot, anker) {
@@ -43,8 +47,16 @@ export function erstelleGlasblick({ nah = 5, fern = 60000 } = {}) {
     // Ort: Schiff + Schiffsdrehung · (Anker + Ankerdrehung · Kopf)
     kamera.position.copy(iPos).applyQuaternion(qAnker).add(vAnker).applyQuaternion(schiffRot).add(schiffPos);
     kamera.quaternion.copy(schiffRot).multiply(qAnker).multiply(iRot);
-    if (kamera.fov !== innen.fov || kamera.aspect !== innen.aspect || kamera.zoom !== innen.zoom) {
-      kamera.fov = innen.fov; kamera.aspect = innen.aspect; kamera.zoom = innen.zoom;
+    // near je Bild (Teil 2, Setbauer: fester Wert 16,9 m schnitt vom Kapitän aus das halbe Vordeck-Nahfeld weg): größte Tiefe
+    // von Glas + Außenhaut entlang des Kamera-Blicks (Raum-Lokal). In 1-cm-Stufen → Projektion nur bei echter Änderung neu.
+    let n = kamera.near;
+    if (nahVon) {
+      iBlick.set(0, 0, -1).applyQuaternion(iRot);
+      const d = nahVon(iPos, iBlick);
+      n = Math.max(NAH_MIN, Number.isFinite(d) ? Math.ceil(d * 100) / 100 : nah);
+    }
+    if (kamera.fov !== innen.fov || kamera.aspect !== innen.aspect || kamera.zoom !== innen.zoom || kamera.near !== n) {
+      kamera.fov = innen.fov; kamera.aspect = innen.aspect; kamera.zoom = innen.zoom; kamera.near = n;
       kamera.updateProjectionMatrix();
     }
     kamera.updateMatrixWorld();
