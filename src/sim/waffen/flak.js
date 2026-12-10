@@ -87,6 +87,14 @@
 //        Splitterwolken der Blase in einem eigenen Ring (FLAK_BLASE.ring, flak.splitter der Türme bleibt unberührt).
 //        Deckel: FLAK_BLASE.jeSchritt, belegter Ringplatz (die Blase ersetzt nie eine lebende Wolke). blase.wolken = lebende.
 //        Eigener Zufallsstrom; aus = kein Zufall, keine Ereignisse, Prüfsumme mischt die Blase erst nach Benutzung.
+// R46 (Nutzer: „Jeder Korridor soll sich über die Zeit aufbauen UND wieder abbauen … Richtungswechsel weich“): Korridore
+//        statt EINES Aufbauwerts. setzeBlase({ …, aufbau }) (s, FLAK_BLASE.aufbau 0,5–3, Standard 1,5, geklemmt), Lesefelder
+//        blase.aufbauZeit, blase.korridore (Anzahl mit Stärke > 0), blase.korridorListe (FLAK_BLASE.korridor.max feste
+//        Plätze { aktiv, staerke 0..1, front m Rumpfabstand, x, y, z Achse Schiffs-Lokal }), blase.korridorVoll. Je Gefahr
+//        ein Korridor (Bündelung im Kegel, Zuordnung haftet je Ziel-Index), Stärke ±dt/aufbauZeit, Front = innen +
+//        (radius − innen) · Stärke, Rate = proSekunde · (1 − rest) · Stärke (+ Rundum-Rest mit der größten Stärke), Achse
+//        schwenkt höchstens FLAK_BLASE.korridor.schwenk °/s. Ohne Gefahr bauen die Korridore ab und zünden dabei weiter.
+//        Ausschalten leert die Korridore. blase.aufbau (R45) entfällt.
 import { zufall } from '../zufall.js';
 import { LAFETTEN } from './lafetten.js';
 import { TURM } from '../schiffe/turm.js';
@@ -334,11 +342,20 @@ export const FLAK_BLASE = {
   innen: SCHROT_RADIUS.sicher, jeSchritt: 8, ring: 256, versuche: 16,
   // R43 (Nutzer: Feld richtet sich zur Gefahr aus, vorausschauend): Jäger/Raketen bis `reichweite` m ab Schiffsmitte
   // zählen, Ort vorausgesagt (höchstens `vorlauf` s); Zündorte im Kegel (Halbwinkel `kegel` Grad) um die
-  // Gefahrenrichtung, Anteil `rest` gleichmäßig rundum; nähere Gefahr wiegt bis doppelt. Ohne Gefahr: aus.
+  // Gefahrenrichtung, Anteil `rest` gleichmäßig rundum; nähere Gefahr zieht die Korridor-Achse bis doppelt so stark
+  // (R46: Gewicht nur noch im Achsen-Mittel). Ohne Gefahr: Korridore bauen ab.
   gefahr: Object.freeze({ reichweite: 2000, vorlauf: 4, kegel: 40, // R44: 35 → 45°, R45 (Nutzer): 40° je Seite
-    // R45 (Nutzer: „baut sich zunehmend auf“): aufbau s von 0 bis volle Rate (linear), ohne Gefahr ebenso schnell zurück
-    aufbau: 2.5,
     rest: 0.05, max: 64 }),
+  // R46 (Nutzer: „Jeder Korridor soll sich über die Zeit aufbauen UND wieder abbauen“): Zeit (s) von Stärke 0 bis 1 eines
+  // Korridors, Abbau gleich schnell. Regler im Cheat-Menü; ersetzt R45 gefahr.aufbau (2,5 s, EIN Wert fürs ganze Feld).
+  aufbau: Object.freeze({ min: 0.5, max: 3, standard: 1.5, schritt: 0.1, einheit: 's' }),
+  // R46: Korridore = je Gefahrenrichtung ein eigener Kegel mit eigener Stärke 0..1 und eigener Achse.
+  //  max 8 — WARUM: ein voller Korridor zündet bei R 250 / Dichte 1 schon ~126/s, der Deckel (8 je Schritt = 480/s) ist
+  //   mit 4 vollen Korridoren erreicht; mehr Plätze brächten nur Verwaltung. Bei vollen Plätzen schließt sich eine neue
+  //   Gefahr dem nächsten Korridor an (Zähler blase.korridorVoll).
+  //  schwenk 90 °/s — WARUM: Nutzer will weiche Richtungswechsel; ein Sprung um 90° dauert so 1 s (≈ Aufbauzeit, wirkt
+  //   als Schwenk, nicht als Sprung). Ein Jäger in 600 m mit 150 m/s quer dreht sich nur um ~14 °/s → die Achse hält mit.
+  korridor: Object.freeze({ max: 8, schwenk: 90 }),
   sorte: { wirkRadius: 12, vollRadius: 3, schaden: 4, splitterRadius: 70, splitterDauer: 24, splitterDps: 420 },
   gewicht: 0.25,
 };
@@ -551,14 +568,27 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
   // tests/gefecht.mjs hasht deren Schlüssel). volumen = Bandvolumen (m³), proSekunde = Soll-Explosionen/s (vor Deckel).
   // gezuendet/gedeckelt/verworfen: Explosionen seit Start · vom Deckel (je Schritt, Splitter-Reserve, belegter Ringplatz)
   // gestrichen · ohne Zündort nach FLAK_BLASE.versuche Ziehungen · lebende Wolken im eigenen Ring. Eigener Zufallsstrom.
-  const blase = { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard, volumen: 0, proSekunde: 0,
-    gezuendet: 0, gedeckelt: 0, verworfen: 0, wolken: 0, gefahren: 0, aufbau: 0 };
-  // R43: Gefahrenrichtungen dieses Schritts (Schiffs-Lokal, Einheitsvektoren) + Gewichte; gefahrIq = Rückdrehung
-  const gefahr = { n: 0, dir: new Float64Array(FLAK_BLASE.gefahr.max * 3), w: new Float64Array(FLAK_BLASE.gefahr.max), summe: 0, tmax: 0 };
+  // R46: aufbauZeit (s, Regler) · korridore = Korridore mit Stärke > 0 · korridorListe = feste Plätze (Lesefeld für Tests/HUD,
+  // in place aktualisiert): { aktiv (Platz belegt), staerke 0..1, front (m Rumpfabstand, äußere Grenze der Zündorte),
+  // x, y, z (Achse, Schiffs-Lokal, Einheitsvektor) } · korridorVoll = Gefahren, die keinen freien Platz mehr fanden.
+  const KM = FLAK_BLASE.korridor.max;
+  const blase = { an: false, radius: FLAK_BLASE.radius.standard, dichte: FLAK_BLASE.dichte.standard, aufbauZeit: FLAK_BLASE.aufbau.standard,
+    volumen: 0, proSekunde: 0, gezuendet: 0, gedeckelt: 0, verworfen: 0, wolken: 0, gefahren: 0, korridore: 0, korridorVoll: 0,
+    korridorListe: Array.from({ length: KM }, () => ({ aktiv: false, staerke: 0, front: FLAK_BLASE.innen, x: 0, y: 0, z: 1 })) };
+  // R43: Gefahrenrichtungen dieses Schritts (Schiffs-Lokal, Einheitsvektoren) + Gewichte; gefahrIq = Rückdrehung.
+  // R46: zi = Index des Ziels in `ziele` (Kennung über die Schritte), k = zugeordneter Korridor
+  const gefahr = { n: 0, dir: new Float64Array(FLAK_BLASE.gefahr.max * 3), w: new Float64Array(FLAK_BLASE.gefahr.max),
+    zi: new Int32Array(FLAK_BLASE.gefahr.max), k: new Int8Array(FLAK_BLASE.gefahr.max), summe: 0 };
   const gefahrIq = { x: 0, y: 0, z: 0, w: 1 };
   const NB = FLAK_BLASE.ring, blaseRing = { pos: new Float64Array(NB * 3), rest: new Uint16Array(NB), zeiger: 0 };
-  const blaseIntern = { rnd: null, konto: 0, kasten: new Float64Array(6), kastenR: -1, tmaxR: -1,
-    kugeln: rk ?? Float64Array.from([schiffMitte.x, schiffMitte.y, schiffMitte.z, 0]) };
+  // R46: takt = Blasen-Schritte · stempel/zuord je Ziel-Index: in welchem takt welchem Korridor zugeordnet (wächst nur,
+  // wenn `ziele` länger wird — keine Allokation im laufenden Gefecht) · kx/ky/kz/kw = Achsen-Summe je Korridor dieses
+  // Schritts · kn = Gefahren je Korridor · rate = Explosionen/s je Korridor · tBasis = größter Abstand Mitte → Rumpfoberfläche
+  const blaseIntern = { rnd: null, konto: 0, kasten: new Float64Array(6), kastenR: -1, tBasis: -1,
+    kugeln: rk ?? Float64Array.from([schiffMitte.x, schiffMitte.y, schiffMitte.z, 0]),
+    takt: 0, stempel: new Int32Array(0), zuord: new Int8Array(0),
+    kx: new Float64Array(KM), ky: new Float64Array(KM), kz: new Float64Array(KM), kw: new Float64Array(KM), kn: new Int16Array(KM),
+    rate: new Float64Array(KM), cosK: Math.cos(FLAK_BLASE.gefahr.kegel * Math.PI / 180) };
   // Nachbar-Sperrzonen je Turm: { gier, halb, nickMin } aus der Hindernis-Tabelle (einmal berechnet). Am Schiff (R14) nur
   // Nachbarn auf derselben Rumpfseite (die andere Seite verdeckt der Rumpf), Lage im Turm-Rahmen (unten: x gespiegelt),
   // Höhe aus Größe, Sockel und Fußhöhe des Nachbarn. WARUM die Umrechnung über Differenzen zum Bezug (s 1, Sockel 1,4):
@@ -663,9 +693,11 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     zeiger = 0; schrittNr = 0;
     // R42: Blase aus, Standardwerte, Zufall/Konto/Zähler frisch (Neustart = frisch, Lehre R22)
     blase.an = false; blase.radius = FLAK_BLASE.radius.standard; blase.dichte = FLAK_BLASE.dichte.standard;
-    blase.gezuendet = blase.gedeckelt = blase.verworfen = blase.wolken = 0; blase.aufbau = 0; blaseRechnen(); // R45 aufbau
+    blase.gezuendet = blase.gedeckelt = blase.verworfen = blase.wolken = 0; blaseRechnen();
+    blase.aufbauZeit = FLAK_BLASE.aufbau.standard; blase.gefahren = blase.korridorVoll = 0; korridoreLeeren(); // R46
     blaseRing.pos.fill(0); blaseRing.rest.fill(0); blaseRing.zeiger = 0;
     blaseIntern.rnd = zufall((startwert ^ 0x5b1a5e42) >>> 0); blaseIntern.konto = 0; blaseIntern.kastenR = -1;
+    blaseIntern.takt = 0; blaseIntern.stempel.fill(-10); blaseIntern.zuord.fill(-1); // R46
     for (const t of tuerme) {
       t.leuchtZaehler = 0; // Umschalter mit zurücksetzen (Befund Prüfer R8)
       t.munition = t.nachladeZiel = 'flak'; t.nachladeRest = 0; t.nachladen = 0; t.spin = 0; t.konto = 0; // R23
@@ -1344,44 +1376,59 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     blase.volumen = Math.max(0, volumenBis(blase.radius) - volumenBis(FLAK_BLASE.innen));
     blase.proSekunde = blase.dichte * blase.volumen / 1e6;
   }
-  /** Teilbefehl: nur übergebene Felder ändern sich; Radius/Dichte geklemmt (NaN → Standard). Kostet nichts, wenn sich
+  /** Teilbefehl: nur übergebene Felder ändern sich; Radius/Dichte/Aufbau geklemmt (NaN → Standard). Kostet nichts, wenn sich
    *  nichts ändert (die Gefecht-Welt ruft je Schritt VOR schritt()). */
   function setzeBlase(e) {
     if (!e) return blase;
-    if (e.an !== undefined) blase.an = !!e.an;
+    if (e.an !== undefined) {
+      const an = !!e.an;
+      // R46: WARUM Korridore beim Ausschalten leeren: sonst stünde beim Wiedereinschalten das alte Feld sofort voll da
+      if (blase.an && !an) { korridoreLeeren(); blaseIntern.konto = 0; }
+      blase.an = an;
+    }
     if (e.radius !== undefined) blase.radius = klemmeWert(e.radius, FLAK_BLASE.radius);
     if (e.dichte !== undefined) blase.dichte = klemmeWert(e.dichte, FLAK_BLASE.dichte);
+    if (e.aufbau !== undefined) blase.aufbauZeit = klemmeWert(e.aufbau, FLAK_BLASE.aufbau); // R46
     // WARUM erst beim Einschalten: die Tabelle kostet einmal ~15 ms — Gefechte ohne Blase sollen sie nicht bezahlen
     if (blase.an && rk && !volTab) volTab = schrotVolumen(rk, SCHROT_RADIUS.max, VOL_SCHRITT);
     blaseRechnen();
     return blase;
   }
-  /** Zündort gleichverteilt im Band [innen, radius] (Schiffs-Lokal) → aus; false = keiner nach `versuche` Ziehungen.
-   *  WARUM Verwerfen im Kasten: exakt gleichmäßig im Volumen, egal welche Rumpfform (Strahl + Tabelle wäre es nicht). */
-  function blasenOrt(aus) {
-    const B = blaseIntern, R = blase.radius, k = B.kasten;
-    if (B.kastenR !== R) {
+  /** R46: alle Korridor-Plätze frei, Stärke 0 (Neustart, Ausschalten). */
+  function korridoreLeeren() {
+    for (const K of blase.korridorListe) { K.aktiv = false; K.staerke = 0; K.front = FLAK_BLASE.innen; K.x = 0; K.y = 0; K.z = 1; }
+    blase.korridore = 0;
+  }
+  /** Zündort gleichverteilt im Band [innen, front] (Schiffs-Lokal) → aus; false = keiner nach `versuche` Ziehungen.
+   *  WARUM Verwerfen im Kasten: exakt gleichmäßig im Volumen, egal welche Rumpfform (Strahl + Tabelle wäre es nicht).
+   *  R46: front statt radius — der Rundum-Rest wächst mit dem stärksten Korridor vom Rumpf nach außen. */
+  function blasenOrt(aus, front) {
+    const B = blaseIntern, k = B.kasten;
+    if (B.kastenR !== front) {
       k[0] = k[1] = k[2] = Infinity; k[3] = k[4] = k[5] = -Infinity;
       for (let q = 0; q < B.kugeln.length; q += 4) for (let a = 0; a < 3; a++) {
-        const r = B.kugeln[q + 3] + R;
+        const r = B.kugeln[q + 3] + front;
         k[a] = Math.min(k[a], B.kugeln[q + a] - r); k[a + 3] = Math.max(k[a + 3], B.kugeln[q + a] + r);
       }
-      B.kastenR = R;
+      B.kastenR = front;
     }
     for (let v = 0; v < FLAK_BLASE.versuche; v++) {
       const x = k[0] + (k[3] - k[0]) * B.rnd(), y = k[1] + (k[4] - k[1]) * B.rnd(), z = k[2] + (k[5] - k[2]) * B.rnd();
       const h = rumpfAbstand(x, y, z);
-      if (h >= FLAK_BLASE.innen && h <= R) { aus.x = x; aus.y = y; aus.z = z; return true; }
+      if (h >= FLAK_BLASE.innen && h <= front) { aus.x = x; aus.y = y; aus.z = z; return true; }
     }
     return false;
   }
-  /** Explosionen dieses Schritts: Konto (Rate · dt, ganze Explosionen, kein Zufall bei der Zahl), Deckel je Schritt,
-   *  freier Platz im eigenen Ring, dann normale Detonation Sorte 10 über detoniere() (Schaden + Splitter an `ziele`). */
   /** R43: Gefahren sammeln — aktive Ziele bis FLAK_BLASE.gefahr.reichweite ab Schiffsmitte, Ort vorausgesagt (Schließtempo,
    *  höchstens `vorlauf` s), Richtung ins Schiffs-Lokal gedreht. WARUM vorausgesagt: das Feld soll schon stehen, BEVOR
-   *  der Gegner die Blase erreicht. */
+   *  der Gegner die Blase erreicht. R46: zi = Index in `ziele` (Kennung für die Korridor-Zuordnung über die Schritte). */
   function gefahrSammeln(ziele) {
-    const G = FLAK_BLASE.gefahr, ra = rahmen.aktiv;
+    const G = FLAK_BLASE.gefahr, ra = rahmen.aktiv, B = blaseIntern;
+    // R46: Zuordnungs-Tabelle wächst nur mit der Ziel-Liste (einmalig, nicht je Schritt)
+    if (B.stempel.length < ziele.length) {
+      const n = Math.max(64, ziele.length * 2), st = new Int32Array(n).fill(-10), zu = new Int8Array(n).fill(-1);
+      st.set(B.stempel); zu.set(B.zuord); B.stempel = st; B.zuord = zu;
+    }
     let cx = schiffMitte.x, cy = schiffMitte.y, cz = schiffMitte.z;
     if (ra) { drehe(rahmen.rot, cx, cy, cz, tv2); cx = tv2.x + rahmen.pos.x; cy = tv2.y + rahmen.pos.y; cz = tv2.z + rahmen.pos.z; }
     gefahrIq.x = -rahmen.rot.x; gefahrIq.y = -rahmen.rot.y; gefahrIq.z = -rahmen.rot.z; gefahrIq.w = rahmen.rot.w;
@@ -1398,37 +1445,103 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
       let px = dx + rvx * tau, py = dy + rvy * tau, pz = dz + rvz * tau;
       const pl = Math.hypot(px, py, pz) || 1; px /= pl; py /= pl; pz /= pl;
       if (ra) { drehe(gefahrIq, px, py, pz, tv2); px = tv2.x; py = tv2.y; pz = tv2.z; }
-      gefahr.dir[n * 3] = px; gefahr.dir[n * 3 + 1] = py; gefahr.dir[n * 3 + 2] = pz;
+      gefahr.dir[n * 3] = px; gefahr.dir[n * 3 + 1] = py; gefahr.dir[n * 3 + 2] = pz; gefahr.zi[n] = k;
       const w = 1 + (G.reichweite - d) / G.reichweite; gefahr.w[n] = w; summe += w; n++;
     }
     gefahr.n = n; gefahr.summe = summe; blase.gefahren = n;
   }
-  /** R43: Zündort im Kegel um eine nach Gewicht gezogene Gefahrenrichtung, gleichmäßig im Volumen (Abstand ∝ ∛u),
-   *  nur im Band [innen, radius] → aus; false = keiner nach 2·versuche Ziehungen. */
-  function blasenOrtGerichtet(aus) {
-    const B = blaseIntern, R = blase.radius;
-    if (B.tmaxR !== R) { // größter Abstand Mitte → äußerer Bandrand
+  /** R46: Gefahren → Korridore, Achsen schwenken, Stärke auf-/abbauen, Front setzen.
+   *  Zuordnung haftet je Ziel (zi): ein Ziel bleibt in seinem Korridor; WARUM: springt die Richtung EINES Gegners (Vorhalt,
+   *  Wende), soll derselbe Korridor schwenken statt ein neuer bei 0 zu beginnen. Ausnahme: teilt das Ziel den Korridor mit
+   *  anderen und liegt außerhalb seines Kegels, löst es sich (Gruppe läuft auseinander). Ein Ziel ohne Korridor geht in
+   *  den Korridor mit der nächsten Achse, wenn es in dessen Kegel liegt, sonst auf einen freien Platz (Stärke 0, Achse =
+   *  seine Richtung). Korridore ohne Ziel bauen ab und sind bei Stärke 0 wieder frei. */
+  function korridoreZuordnen(dt) {
+    const B = blaseIntern, L = blase.korridorListe, cosK = B.cosK, alt = B.takt - 1;
+    for (let k = 0; k < KM; k++) { B.kx[k] = B.ky[k] = B.kz[k] = B.kw[k] = 0; B.kn[k] = 0; }
+    // A) Zuordnung des vorigen Schritts übernehmen (nur wenn das Ziel da schon Gefahr war und der Korridor noch lebt)
+    for (let g = 0; g < gefahr.n; g++) {
+      const zi = gefahr.zi[g];
+      let k = B.stempel[zi] === alt ? B.zuord[zi] : -1;
+      if (k >= 0 && !L[k].aktiv) k = -1;
+      gefahr.k[g] = k; if (k >= 0) B.kn[k]++;
+    }
+    // B) prüfen/neu zuordnen, Achsen-Summen bilden
+    for (let g = 0; g < gefahr.n; g++) {
+      const dx = gefahr.dir[g * 3], dy = gefahr.dir[g * 3 + 1], dz = gefahr.dir[g * 3 + 2];
+      let k = gefahr.k[g];
+      if (k >= 0 && B.kn[k] > 1 && dx * L[k].x + dy * L[k].y + dz * L[k].z < cosK) { B.kn[k]--; k = -1; }
+      if (k < 0) {
+        let best = -2, frei = -1;
+        for (let j = 0; j < KM; j++) {
+          const K = L[j];
+          if (!K.aktiv) { if (frei < 0) frei = j; continue; }
+          const c = dx * K.x + dy * K.y + dz * K.z;
+          if (c > best) { best = c; k = j; }
+        }
+        if (best < cosK && frei >= 0) { // neue Richtung → neuer Korridor bei 0
+          k = frei; const K = L[k]; K.aktiv = true; K.staerke = 0; K.front = FLAK_BLASE.innen; K.x = dx; K.y = dy; K.z = dz;
+        } else if (best < cosK) blase.korridorVoll++; // alle Plätze belegt → nächster Korridor
+        B.kn[k]++;
+      }
+      gefahr.k[g] = k; B.zuord[gefahr.zi[g]] = k; B.stempel[gefahr.zi[g]] = B.takt;
+      const w = gefahr.w[g]; B.kx[k] += dx * w; B.ky[k] += dy * w; B.kz[k] += dz * w; B.kw[k] += w;
+    }
+    // C) Schwenk (höchstens schwenk · dt), Stärke linear in aufbauZeit, Front linear vom Rumpf (innen) bis radius
+    const da = dt / blase.aufbauZeit, phi = FLAK_BLASE.korridor.schwenk * Math.PI / 180 * dt, cf = Math.cos(phi), sf = Math.sin(phi);
+    let anz = 0;
+    for (let k = 0; k < KM; k++) {
+      const K = L[k];
+      if (!K.aktiv) continue;
+      if (B.kw[k] > 0) {
+        const tl = Math.hypot(B.kx[k], B.ky[k], B.kz[k]);
+        if (tl > 1e-9) {
+          const tx = B.kx[k] / tl, ty = B.ky[k] / tl, tz = B.kz[k] / tl, c = K.x * tx + K.y * ty + K.z * tz;
+          if (c >= cf) { K.x = tx; K.y = ty; K.z = tz; } // Rest kleiner als ein Schwenkschritt → am Ziel
+          else {
+            // Senkrechtanteil des Ziels zur Achse; genau gegenüber (Länge 0) → beliebige Senkrechte, fest gewählt
+            let px = tx - K.x * c, py = ty - K.y * c, pz = tz - K.z * c, pl = Math.hypot(px, py, pz);
+            if (pl < 1e-9) { const ux = Math.abs(K.x) < 0.9 ? 1 : 0, uy = 1 - ux; px = -K.z * uy; py = K.z * ux; pz = K.x * uy - K.y * ux; pl = Math.hypot(px, py, pz); }
+            const nx = K.x * cf + px / pl * sf, ny = K.y * cf + py / pl * sf, nz = K.z * cf + pz / pl * sf, nl = Math.hypot(nx, ny, nz);
+            K.x = nx / nl; K.y = ny / nl; K.z = nz / nl;
+          }
+        }
+        K.staerke = Math.min(1, K.staerke + da); if (K.staerke > 1 - 1e-9) K.staerke = 1; // WARUM: Summe aus dt/aufbau trifft 1 sonst erst einen Schritt später
+      } else {
+        K.staerke = Math.max(0, K.staerke - da);
+        if (K.staerke <= 1e-9) { K.aktiv = false; K.staerke = 0; K.front = FLAK_BLASE.innen; continue; }
+      }
+      K.front = FLAK_BLASE.innen + (blase.radius - FLAK_BLASE.innen) * K.staerke;
+      anz++;
+    }
+    blase.korridore = anz;
+  }
+  /** R43: Zündort im Kegel um die Achse eines Korridors, gleichmäßig im Volumen (Abstand ∝ ∛u), nur im Band
+   *  [innen, K.front] → aus; false = keiner nach 2·versuche Ziehungen.
+   *  R46: Strecke ab Mitte bis tBasis + front (statt + radius) — WARUM: bei kleiner Front (Aufbau) läge sonst fast jede
+   *  Ziehung außerhalb des Bandes und würde verworfen. */
+  function blasenOrtGerichtet(aus, K) {
+    const B = blaseIntern;
+    if (B.tBasis < 0) { // größter Abstand Mitte → Rumpfoberfläche (hängt nur am Schiff)
       let t = 0;
       for (let q = 0; q < B.kugeln.length; q += 4)
         t = Math.max(t, Math.hypot(B.kugeln[q] - schiffMitte.x, B.kugeln[q + 1] - schiffMitte.y, B.kugeln[q + 2] - schiffMitte.z) + B.kugeln[q + 3]);
-      gefahr.tmax = t + R; B.tmaxR = R;
+      B.tBasis = t;
     }
-    let r = B.rnd() * gefahr.summe, g = 0;
-    while (g < gefahr.n - 1 && (r -= gefahr.w[g]) > 0) g++;
-    const ax = gefahr.dir[g * 3], ay = gefahr.dir[g * 3 + 1], az = gefahr.dir[g * 3 + 2];
+    const front = K.front, tmax = B.tBasis + front, ax = K.x, ay = K.y, az = K.z;
     // Basis senkrecht zur Achse
     const ux = Math.abs(ax) < 0.9 ? 1 : 0, uy = Math.abs(ax) < 0.9 ? 0 : 1;
     let bx = ay * 0 - az * uy, by = az * ux - ax * 0, bz = ax * uy - ay * ux; const bl = Math.hypot(bx, by, bz) || 1; bx /= bl; by /= bl; bz /= bl;
     const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
-    const cosK = Math.cos(FLAK_BLASE.gefahr.kegel * Math.PI / 180);
+    const cosK = B.cosK;
     for (let v = 0; v < FLAK_BLASE.versuche * 2; v++) {
       const ct = 1 - B.rnd() * (1 - cosK), st = Math.sqrt(Math.max(0, 1 - ct * ct)), ph = 2 * Math.PI * B.rnd();
       const c = Math.cos(ph) * st, s2 = Math.sin(ph) * st;
       const dx = ax * ct + bx * c + cx * s2, dy = ay * ct + by * c + cy * s2, dz = az * ct + bz * c + cz * s2;
-      const t = gefahr.tmax * Math.cbrt(B.rnd());
+      const t = tmax * Math.cbrt(B.rnd());
       const x = schiffMitte.x + dx * t, y = schiffMitte.y + dy * t, z = schiffMitte.z + dz * t;
       const h = rumpfAbstand(x, y, z);
-      if (h >= FLAK_BLASE.innen && h <= R) { aus.x = x; aus.y = y; aus.z = z; return true; }
+      if (h >= FLAK_BLASE.innen && h <= front) { aus.x = x; aus.y = y; aus.z = z; return true; }
     }
     return false;
   }
@@ -1442,22 +1555,35 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     else { aus.x = ox; aus.y = oy; aus.z = oz; }
     return aus;
   }
+  /** Explosionen dieses Schritts: Konto (Rate · dt, ganze Explosionen, kein Zufall bei der Zahl), Deckel je Schritt,
+   *  freier Platz im eigenen Ring, dann normale Detonation Sorte 10 über detoniere() (Schaden + Splitter an `ziele`).
+   *  R46: Rate je Korridor = proSekunde · (1 − rest) · Stärke (ein voller Korridor = das R45-Feld mit EINER Gefahr —
+   *  WARUM: dieses Bild hat der Nutzer abgenommen; ein zweiter Korridor nimmt dem ersten nichts weg), Rundum-Rest =
+   *  proSekunde · rest · größte Stärke. Je Explosion EINE Zufallszahl wählt den Korridor nach Rate. Zünden auch beim
+   *  Abbau, bis die Stärke 0 ist. */
   function blasenSchritt(dt, ziele) {
-    const B = blaseIntern;
+    const B = blaseIntern, L = blase.korridorListe, rest = FLAK_BLASE.gefahr.rest;
+    B.takt++;
     gefahrSammeln(ziele);
-    // R45: Aufbau 0 → 1 in FLAK_BLASE.gefahr.aufbau s, solange Gefahr da ist; ohne Gefahr genauso schnell zurück (keine
-    // Explosionen). WARUM: das Feld stand sonst mit dem ersten Schritt voll da („ploppt“).
-    const da = dt / FLAK_BLASE.gefahr.aufbau;
-    if (gefahr.n === 0) { B.konto = 0; blase.aufbau = Math.max(0, blase.aufbau - da); return; } // R43 (Nutzer): ohne Gefahr aus
-    blase.aufbau = Math.min(1, blase.aufbau + da);
-    B.konto += blase.proSekunde * dt * blase.aufbau;
+    korridoreZuordnen(dt);
+    if (blase.korridore === 0) { B.konto = 0; return; } // kein Korridor (mehr) → nichts zu zünden
+    let summe = 0, maxS = 0, maxF = FLAK_BLASE.innen;
+    for (let k = 0; k < KM; k++) {
+      const K = L[k], r = K.aktiv ? blase.proSekunde * (1 - rest) * K.staerke : 0;
+      B.rate[k] = r; summe += r;
+      if (K.aktiv && K.staerke > maxS) { maxS = K.staerke; maxF = K.front; }
+    }
+    const rund = blase.proSekunde * rest * maxS, gesamt = summe + rund;
+    B.konto += gesamt * dt;
     let n = Math.floor(B.konto); B.konto -= n;
     if (n > FLAK_BLASE.jeSchritt) { blase.gedeckelt += n - FLAK_BLASE.jeSchritt; n = FLAK_BLASE.jeSchritt; }
     for (let e = 0; e < n; e++) {
       // WARUM nie einen lebenden Platz nehmen: sonst stiller Schadensverlust (R40 ueberschrieben)
       if (blaseRing.rest[blaseRing.zeiger] !== 0) { blase.gedeckelt++; continue; }
-      const rund = B.rnd() < FLAK_BLASE.gefahr.rest; // R43: kleiner Rest rundum
-      if (!(rund ? blasenOrt(tmp) : blasenOrtGerichtet(tmp))) { blase.verworfen++; continue; }
+      let r = B.rnd() * gesamt, k = 0;
+      while (k < KM && r >= B.rate[k]) { r -= B.rate[k]; k++; } // k = KM → Rundum-Rest
+      const ok = k < KM ? blasenOrtGerichtet(tmp, L[k]) : blasenOrt(tmp, maxF);
+      if (!ok) { blase.verworfen++; continue; }
       let x = tmp.x, y = tmp.y, z = tmp.z;
       if (rahmen.aktiv) { drehe(rahmen.rot, x, y, z, tv2); x = tv2.x + rahmen.pos.x; y = tv2.y + rahmen.pos.y; z = tv2.z + rahmen.pos.z; }
       // R45 (reine Optik): Startpunkt des Grafik-Geschosses = nächster Punkt der Rumpfoberfläche (Kugel mit kleinstem
@@ -1519,7 +1645,7 @@ export function erstelleFlak({ startwert = 303, lafetten = LAFETTEN, schiff = nu
     if (!amSchiff) for (const t of tuerme) if (t.gatling) { mische(t.spin); mische(t.konto); }
     if (geschosse.zerlegungen > 0) { mische(geschosse.zerlegungen); mische(geschosse.teile); }
     // R42: Blase erst, sobald sie etwas tat (WARUM: aus = bitgleich zu R41)
-    if (blase.gezuendet + blase.gedeckelt + blase.verworfen > 0) { mische(blase.gezuendet); mische(blase.gedeckelt); mische(blase.verworfen); mische(blase.wolken); }
+    if (blase.gezuendet + blase.gedeckelt + blase.verworfen > 0) { mische(blase.gezuendet); mische(blase.gedeckelt); mische(blase.verworfen); mische(blase.wolken); mische(blase.korridore); } // R46 korridore
     if (geschosse.schrotLadungen > 0) {
       mische(geschosse.schrot); mische(geschosse.schrotLadungen); mische(geschosse.schrotOhneBand);
       for (const t of tuerme) if (t.typ === 'schrot') { mische(t.gier); mische(t.nick); mische(t.schuesse); mische(t.abklingen); }
