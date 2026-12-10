@@ -35,6 +35,15 @@
 //          ereignisse (Ring { takt, art, ort }), zaehler.abfaenge }. Fehlt etwas → keine Abfang-/Blasen-Einstellungen.
 //        WARUM Wackeln bei anzoom/turm/blase mit dem Bildwinkel kleiner: im Tele würde dasselbe Winkelzittern das Bild
 //        unlesbar machen (Ziel ≤ 3 % der Bildhöhe); der Nachführ-Versatz (aimOff) schrumpft beim Hineinzoomen mit.
+// R46 RAKETEN-VORRANG (Nutzer: „anfliegende Raketen etwas stärker priorisieren — Raketen vor Jägern, aber nicht
+//        ausschließlich“; KINO.raketenVorrang). Wirkt nur, solange eine Rakete aufs eigene Schiff zufliegt (eintritt endlich):
+//        Salvenstart „raketen“ 35 → 60 (schneidet sofort) mit kurzer Gewöhnung (6 s), „rakete“ gewöhnt nur auf 60 % statt 30 %;
+//        Raketen-Ereignis schiebt sich vor ein Treffer-Bündel; Ruhe-Wahl kennt abfang/verfolger; Lagebild fährt öfter heran und
+//        dann auf die Salve; Tele bevorzugt Jäger statt Schiff; unbeschädigte Raketen zuerst. REGELUNG über die Feed-Zeit
+//        während Salven (Halbwertszeit 20 s): Raketen > 42 % oder (Jäger knapp < 38 % und Raketen vorn) → Raketen-Zuschläge aus;
+//        Jäger knapp → keine Jäger-Einstellung wird von einem Raketen-Ereignis weggeschnitten, Tele/Schulter ×2, Totale ÷2.
+//        WARUM so viel: feste Gewichte gaben je nach Salve 44–53 % Raketen und nur 25–27 % Jäger. Ohne Raketen: dieselben
+//        Schnitte wie R45 (kein zusätzlicher Zufallszug; Fingerabdruck im Test). Messung siehe tests/actionkamera.mjs (R46).
 // einstellung: { nr, art, name, start, alter, dauer, grund, schnitte, verdeckt, zielWeg, wackel (rad), fov, prio, ziel (id | −1),
 //          sonne (nah am Bild), reiss (Reißschwenk läuft), motiv (Vector3, Welt), turm (Index | −1), rakete (Index | −1),
 //          fokusU (Unschärfe-Anteil der Zoomfahrt), zoomEnde (s ab Einstellungsbeginn | −1), fStart, fEnd }
@@ -50,8 +59,30 @@ export const KINO = Object.freeze({
   verdecktSchnitt: 0.3, gewoehnung: 20, gewoehnungFaktor: 0.3, zielMax: 2, zielFenster: 15, totaleJede: 4,
   fovMin: 3, fovMax: 55, aspect: 16 / 9,
   zielGroesse: 24,        // m — sichtbare Größe eines Kanonenboots (Drohnen-Grafik skala 2)
+  // R46: raketen (Salvenstart) 35 → 60 — WARUM ≥ 60: schneidet nach der Sperre sofort, ohne Ereignis-Abstand (Raketen FRÜH);
+  // bleibt unter treffer (70) und unterbrechen (80), ein Treffer am Schiff geht weiter vor
   prio: Object.freeze({ zerstoert: 100, schwer: 85, kollision: 75, treffer: 70, rakete: 65, stoss: 55, salve: 50, abfang: 45, abschuss: 40,
-    raketen: 35, buendel: 60, ruhe: 10, anzoom: 30 }),
+    raketen: 60, buendel: 60, ruhe: 10, anzoom: 30 }),
+  // R46 (Nutzer: „anfliegende Raketen etwas stärker priorisieren — Raketen vor Jägern, aber nicht ausschließlich“). Wirkt NUR,
+  // solange eine Rakete aufs eigene Schiff zufliegt (eintritt endlich) — ohne Raketen bleibt jede Entscheidung wie in R45.
+  // ruheAbfang/ruheVerfolger = Ruhe-Gewichte der Raketen-Arten (fest, ohne Fehlt-Zuschlag — WARUM: sonst zöge der Zuschlag
+  // sie bei jeder Salve auf ×2,5 und die Jäger fielen unter 30 %); lageRakete = Anteil der Lagebilder (Heranzoomen), die statt
+  // auf ein Rumpfteil auf die anfliegende Salve fahren (die Jäger-Hälfte bleibt); lageAnzoom = Anteil Heranzoomen am Lagebild
+  // bei Salve (sonst 0,55; WARUM: die Totale zeigt Raketen nur als Punkte); teleZiel = Tele auf einen Jäger statt aufs Schiff
+  // bei Salve (sonst 0,45; die Raketen-Zeit soll aus Schiff/Lage kommen, nicht von den Jägern); fenster = Eintrittszeit (s)
+  // fürs Heranzoomen (WARUM ≥ 2,5 s: die Zoomfahrt braucht 1,3–4,5 s, sonst ist die Rakete vor dem Tele weg); verfolgerBis =
+  // Eintrittszeit, bis zu der der Verfolger eine Rakete nimmt (vorher 4 s — WARUM 6: die Flak holt Raketen oft schon 4 s vor
+  // dem Rumpf, im alten Fenster gab es kaum Kandidaten); gewoehnungFaktor = Gewöhnung des Ereignisses „rakete“ (sonst 0,3 —
+  // WARUM milder: in einer Salve kommt alle 0,15 s eine Rakete, mit 0,3 zählte nur die erste; mit 0,6 → 39 schlägt die nächste
+  // eine Ruhe-Einstellung, wartet aber den Ereignis-Abstand von 4,5 s ab).
+  // Regelung (WARUM: feste Gewichte gaben je nach Salve 44–53 % Raketen und 25–27 % Jäger): halbwert = Gedächtnis (s) der
+  // Feed-Zeit während Salven; rakMax = Raketen-Anteil, ab dem die Zuschläge aussetzen („nicht ausschließlich“); jaegerMin =
+  // Jäger-Anteil, unter dem Jäger „knapp“ sind (0,38 statt 0,30 — WARUM: die Regie zählt die ganze Salvenzeit, der Test die
+  // gemischte Lage; mit 0,32/0,35 lag die gemischte Lage bei 28–30 %); jaegerFaktor = Zuschlag Tele/Schulter (Totale ÷) bei
+  // Jäger knapp; gebremst = Faktor auf die Ereignisse „rakete“/„abfang“, solange gebremst wird.
+  raketenVorrang: Object.freeze({ ruheAbfang: 0.3, ruheVerfolger: 0.2, lageRakete: 0.8, lageAnzoom: 0.85, teleZiel: 0.7,
+    fenster: Object.freeze([2.5, 8]), verfolgerBis: 6, gewoehnungFaktor: 0.6,
+    halbwert: 20, rakMax: 0.42, jaegerMin: 0.38, jaegerFaktor: 2, gebremst: 0.6 }),
   // R36: Heranzoomen — Startwinkel, Endwinkel (Grenzen), Anteil ruckartig (Ruhe / Ereignis), Unschärfe zu Beginn
   anzoom: Object.freeze({ start: [45, 55], ende: [3.5, 10], ruck: 0.35, ruckEreignis: 0.7, u0: [0.65, 0.8] }),
   // R36: Turm-POV — Kamera kb × Mündungsabstand hinter, ku × Turmgröße über dem Zapfen (erste freie Stelle gilt)
@@ -111,7 +142,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   const E = {
     art: '', name: '', start: 0, dauer: 0, prio: 0, subj: 'schiff', lokal: new THREE.Vector3(), idx: -1, id: -1,
     welt: new THREE.Vector3(), modus: 'welt', off: new THREE.Vector3(), drift: new THREE.Vector3(), hoch: new THREE.Vector3(),
-    rumpfHoch: false, fov: 30, groesse: L, fill: 0.6, zoomSuche: false, crash: false, b: 30, nah: 1, blickZiel: false,
+    rumpfHoch: false, mArt: 0, fov: 30, groesse: L, fill: 0.6, zoomSuche: false, crash: false, b: 30, nah: 1, blickZiel: false,
     // R36: Zoomfahrt (kurve = langsam/direkt, ruck = Feder), Turm, Rakete
     kurve: false, ruck: false, fStart: 30, fEnd: 30, tHalt: 0, tFahrt: 0, tZoomEnde: -1, u0: 0, boden: false,
     turm: -1, pdc: -1, kb: 0, ku: 0, schussVor: 0, letzterSchuss: 0, still: false, rak: -1, rakAlter: 0, rakTot: false, rakVel: new THREE.Vector3(),
@@ -402,13 +433,17 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     return zu > 1 ? abst / zu : Infinity;
   }
   /** aktive Rakete mit Eintrittszeit im Fenster (die früheste) → Index oder −1 */
+  // R46: unbeschädigte Raketen zuerst (ziele[k].hp < hpMax = die Flak trifft sie schon) — WARUM: seit R43–45 holt die Flak
+  // Raketen weit draußen und zu jeder Zeit; eine angeschossene Rakete starb oft 0,1–0,6 s nach dem Schnitt (Vorlauf-Messung:
+  // vorher 25–53 % der Abfang-/Verfolger-Fälle unter 0,9 s). Zuschlag statt Ausschluss: gibt es nur angeschossene, gilt die früheste
+  const wund = (R, k) => (R.ziele?.[k] && R.ziele[k].hp < R.ziele[k].hpMax ? 100 : 0);
   function raketeWahl(teMin, teMax, bevorzugt = -1) {
     const R = gefecht.raketen; if (!R?.aktiv || !(R.anzahlAktiv > 0)) return -1;
-    if (bevorzugt >= 0 && R.aktiv[bevorzugt]) { const te = eintritt(bevorzugt); if (te >= teMin && te <= teMax) return bevorzugt; }
+    if (bevorzugt >= 0 && R.aktiv[bevorzugt] && !wund(R, bevorzugt)) { const te = eintritt(bevorzugt); if (te >= teMin && te <= teMax) return bevorzugt; }
     let best = -1, bt = Infinity;
     for (let k = 0; k < R.aktiv.length; k++) {
       if (!R.aktiv[k]) continue;
-      const te = eintritt(k); if (te >= teMin && te <= teMax && te < bt) { bt = te; best = k; }
+      const te = eintritt(k); if (te >= teMin && te <= teMax && te + wund(R, k) < bt) { bt = te + wund(R, k); best = k; }
     }
     return best;
   }
@@ -437,7 +472,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     E.art = art; E.start = t; E.dauer = dauer; E.prio = prio; E.subj = 'schiff'; E.lokal.set(0, 0, 0); E.idx = -1; E.id = -1;
     E.modus = 'welt'; E.off.set(0, 0, 0); E.drift.set(0, 0, 0); E.hoch.copy(OBEN).applyQuaternion(Q); E.rumpfHoch = false;
     E.zoomSuche = false; E.crash = false; E.groesse = L; E.fill = 0.6; E.nah = 1; E.blickZiel = false;
-    E.kurve = false; E.ruck = false; E.tZoomEnde = -1; E.boden = false; E.turm = -1; E.pdc = -1; E.rak = -1; E.rakTot = false; E.rakAlter = 0; E.still = false;
+    E.kurve = false; E.ruck = false; E.tZoomEnde = -1; E.boden = false; E.turm = -1; E.pdc = -1; E.rak = -1; E.rakTot = false; E.rakAlter = 0; E.still = false; E.mArt = 0;
   }
   /** Blick kam → ziel mindestens `rand` (rad) neben der Sonne? */
   function sonneWeg(kam, ziel, rand) {
@@ -482,7 +517,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     // vom Rumpf aus: auf ein Ziel (Angreifer) oder einen Weltpunkt (Abschuss)
     for (let v = 0; v < 4; v++) {
       grund('tele', dauer, prio);
-      if (auf === 'welt') { E.subj = 'welt'; E.welt.copy(offen.ort); E.groesse = 80; E.fill = 0.35; E.name = 'TELE · ABSCHUSS'; }
+      if (auf === 'welt') { E.subj = 'welt'; E.welt.copy(offen.ort); E.groesse = 80; E.fill = 0.35; E.name = 'TELE · ABSCHUSS'; E.mArt = 2; }
       else {
         const i = waehleZiel(300, 4500); if (i < 0) return false;
         E.subj = 'ziel'; E.idx = i; E.id = ziele[i].id; E.groesse = KINO.zielGroesse; E.fill = wahl(0.2, 0.35);
@@ -610,6 +645,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     subjPunkt(v4);
     const altD = kamPos.distanceTo(v4);
     E.name = (art === 'zerstoert' ? 'TELE · RUMPFBRUCH' : art === 'abschuss' ? 'TELE · ABSCHUSS' : 'TELE · TREFFER');
+    if (art === 'abschuss' && offen.hatOrt) E.mArt = 2;
     // WARUM die alte Kamera behalten, wenn sie passt: dann ist der Crash-Zoom ein Zoom IN der Einstellung (wie im Vorbild)
     if (!erst && altD > 3 * L && altD < 40 * L && !drin(kamPos) && sonneWeg(kamPos, v4, sonnenRand()) && frei(kamPos, v4, E.subj !== 'schiff')) {
       E.off.copy(kamPos).sub(S); E.nah = Math.min(60, altD * 0.01);
@@ -649,8 +685,17 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
    *  Angreifer (vom Rumpf aus) oder ein Rumpfteil (von außen). */
   function bauAnzoom(prio, anlass) {
     const A = KINO.anzoom, ruck = zufall() < (anlass ? A.ruckEreignis : A.ruck);
-    let auf = (anlass === 'abschuss' || anlass === 'abfang') && offen.hatOrt ? 'welt'
+    let rk = -1, auf = (anlass === 'abschuss' || anlass === 'abfang') && offen.hatOrt ? 'welt'
       : anlass === 'raketen' && offen.rak >= 0 && gefecht.raketen?.aktiv?.[offen.rak] ? 'rakete' : zufall() < 0.5 ? 'ziel' : 'schiff';
+    if (auf === 'rakete') rk = offen.rak;
+    // R46: Lagebild ohne Anlass — die Rumpf-Hälfte fährt bei anfliegender Salve auf die Raketen (die Jäger-Hälfte bleibt).
+    // WARUM zufall erst nach raketeWahl: ohne Raketen kein zusätzlicher Zufallszug (Schnitte wie in R45)
+    else if (auf === 'schiff' && !anlass) {
+      const k = raketeWahl(KINO.raketenVorrang.fenster[0], KINO.raketenVorrang.fenster[1]);
+      if (k >= 0 && !rakBremsen() && zufall() < KINO.raketenVorrang.lageRakete) { auf = 'rakete'; rk = k; }
+      // Regelung „Jäger knapp“: die Rumpf-Hälfte fährt auf einen Jäger (fehlt einer, zurück zum Rumpf)
+      else if (k >= 0 && jaegerKnapp()) auf = 'ziel';
+    }
     for (let v = 0; v < 6; v++) {
       grund('anzoom', 0, Math.max(prio, KINO.prio.anzoom));
       E.ruck = ruck; E.kurve = !ruck; E.fStart = wahl(A.start[0], A.start[1]); E.fov = E.fStart; E.u0 = wahl(A.u0[0], A.u0[1]);
@@ -660,7 +705,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
         if (auf === 'ziel') {
           const i = waehleZiel(600, 4500); if (i < 0) { auf = 'schiff'; v--; continue; }
           E.subj = 'ziel'; E.idx = i; E.id = ziele[i].id; E.groesse = KINO.zielGroesse; was = 'ZIEL ' + nr2(E.id);
-        } else { E.subj = 'rakete'; E.rak = offen.rak; E.rakAlter = gefecht.raketen.alter?.[E.rak] ?? 0; E.id = 100000 + E.rak; E.groesse = 120; was = 'RAKETEN'; }
+        } else { E.subj = 'rakete'; E.rak = rk; E.rakAlter = gefecht.raketen.alter?.[E.rak] ?? 0; E.id = 100000 + E.rak; E.groesse = 120; was = 'RAKETEN'; }
         E.fill = 0.35;
         subjPunkt(v4); Qi.copy(Q).invert(); v2.copy(v4).sub(S).applyQuaternion(Qi).normalize();
         rumpfPunkt(v2, E.off, v); E.modus = 'rumpf'; E.rumpfHoch = true; E.nah = 2;
@@ -671,7 +716,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
         // WARUM von außen über den Ort: dann steht das Schiff dahinter im Bild (Lage), am Ende füllt der Ort das Tele
         v1.copy(E.welt).sub(S); if (v1.lengthSq() < 1) v1.copy(OBEN); v1.normalize().addScaledVector(zufallsEinheit(v2), 0.5).normalize();
         E.off.copy(E.welt).sub(S).addScaledVector(v1, d);
-        was = anlass === 'abfang' ? 'ABFANG' : 'ABSCHUSS';
+        was = anlass === 'abfang' ? 'ABFANG' : 'ABSCHUSS'; E.mArt = anlass === 'abfang' ? 1 : 2;
       } else {
         const k = kugeln[Math.floor(zufall() * NK)];
         E.lokal.set(k.x, k.y, k.z); E.groesse = wahl(0.25, 0.5) * L; E.fill = 0.6;
@@ -821,7 +866,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     return out.copy(r1).multiplyScalar(-E.b).addScaledVector(r3, 0.25 * E.b).addScaledVector(r2, 0.1 * E.b);
   }
   function bauVerfolger(prio) {
-    const k = raketeWahl(1.2, 4, offen.rak); if (k < 0) return false;
+    const k = raketeWahl(1.2, KINO.raketenVorrang.verfolgerBis, offen.rak); if (k < 0) return false;
     const te = eintritt(k);
     for (let v = 0; v < 4; v++) {
       grund('verfolger', Math.max(2, Math.min(3, te + 0.6)), prio);
@@ -845,7 +890,10 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
       case 'blase': return bauBlase(dauer, prio);
       case 'abfang': return bauAbfang(prio);
       case 'verfolger': return bauVerfolger(prio);
-      case 'tele': return bauTele(dauer, prio, anlass === 'abschuss' && offen.hatOrt ? 'welt' : zufall() < 0.45 ? 'ziel' : 'schiff')
+      // R46: bei anfliegender Salve öfter ein Jäger statt des Schiffs — WARUM: die Raketen-Zeit soll aus Schiff/Lage kommen,
+      // nicht aus den Jägern (Nutzer: „Raketen vor Jägern, aber nicht ausschließlich“); derselbe Zufallszug, ohne Rakete 0,45
+      case 'tele': return bauTele(dauer, prio, anlass === 'abschuss' && offen.hatOrt ? 'welt'
+        : zufall() < (raketeWahl(0.5, 10) >= 0 ? KINO.raketenVorrang.teleZiel : 0.45) ? 'ziel' : 'schiff')
         || bauTele(dauer, prio, 'schiff');
       case 'totale': return bauTotale(dauer, prio);
       case 'rumpf': return bauRumpf(dauer, prio, anlass === 'salve' || anlass === 'treffer' || zufall() < 0.4);
@@ -908,6 +956,12 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     let ok = baue(art, wahl(dauerArt[0], dauerArt[1]), prio, anlass);
     // R36: ein Lagebild bleibt ein Lagebild (sonst risse die Regel „jede 4. eine Totale“, wenn das Heranzoomen keinen Platz findet)
     if (!ok && TOTALEN[art] && art !== 'totale' && letzteArt !== 'totale') ok = bauTotale(wahl(4, 7), prio);
+    // R46: findet eine Raketen-Art keinen Platz, versucht es zuerst die andere — WARUM: sonst landete das Raketen-Ereignis in
+    // der Ersatzliste bei „TELE · WEIT“ aufs Schiff (gemessen: größter Schiff-Block während Salven)
+    if (!ok && (art === 'abfang' || art === 'verfolger')) {
+      const e = art === 'abfang' ? 'verfolger' : 'abfang';
+      if (e !== letzteArt) ok = baue(e, wahl(KINO.art[e].dauer[0], KINO.art[e].dauer[1]), prio, anlass);
+    }
     if (!ok) { // Ersatzliste (Recherche: verdeckt → 1 → 5 → 2)
       for (const e of ERSATZ) {
         if (e === art || (e === letzteArt && e !== 'totale')) continue;
@@ -949,8 +1003,13 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     // WARUM die Totale das Bündel kürzen darf: „spätestens jede 4. Einstellung eine Totale“ gilt auch im Bündel
     // WARUM überspringen: wurde der Auftakt schon ersetzt (crash → rumpf), käme das Bündel-„rumpf“ doppelt (Befund R36)
     while (buendel.length && buendel[0] === letzteArt) buendel.shift();
-    if (buendel.length && seitTotale >= KINO.totaleJede - 1 && !TOTALEN[buendel[0]]) { buendel.length = 0; return [lageArt(), 'buendel', '']; }
-    if (buendel.length) return [buendel.shift(), 'buendel', ''];
+    // R46: ein offenes Raketen-Ereignis schiebt sich VOR das Treffer-Bündel (das Bündel läuft danach weiter) — WARUM: bisher
+    // lief das Bündel (crash → rumpf → vorbei → Totale, ~10 s) zuerst, das Ereignis zerfiel ungesehen. Abbrechen statt
+    // Einschieben kostete die Jäger-Bilder des Bündels (Turm, Schulter; Messung R46: Jäger bei gemischter Lage 34 → 25 %).
+    // Nur rakete/raketen (anfliegend), nicht abfang (Rakete schon weg)
+    const rakVor = buendel.length > 0 && (offen.art === 'rakete' || offen.art === 'raketen') && rest(offen.prio, t - offen.t) > 15;
+    if (!rakVor && buendel.length && seitTotale >= KINO.totaleJede - 1 && !TOTALEN[buendel[0]]) { buendel.length = 0; return [lageArt(), 'buendel', '']; }
+    if (!rakVor && buendel.length) return [buendel.shift(), 'buendel', ''];
     const p = offen.art ? rest(offen.prio, t - offen.t) : 0;
     if (p > 15 && seitTotale < KINO.totaleJede - 1) { // Totale geht vor (das Ereignis bleibt offen und zerfällt)
       const a = offen.art; let art = auftakt(a);
@@ -961,6 +1020,13 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     if (seitTotale >= KINO.totaleJede - 1 && !TOTALEN[letzteArt]) return [lageArt(), grundText, ''];
     // Ruhe: Totale/Tele im Wechsel, dazwischen Abwechslung (bei Gleichstand Zufall). WARUM Faktor 2,5 für Arten, die in
     // den letzten 8 Einstellungen fehlen: im Gefecht verdrängen Ereignisse die seltenen Arten (Schulter) sonst ganz
+    // R46: Raketen-Arten nur, wenn eine anfliegende Rakete im Fenster der jeweiligen Einstellung ist (sonst Gewicht 0 —
+    // WARUM das reicht für „ohne Raketen wie heute“: + 0 ändert weder die Summe noch den Zufallsverbrauch)
+    rakRuhe.abfang = raketeWahl(1.2, 3.2) >= 0; rakRuhe.verfolger = raketeWahl(1.2, KINO.raketenVorrang.verfolgerBis) >= 0;
+    // Regelung: gebremst → keine Raketen-Arten in der Ruhe-Wahl; Jäger knapp (nur solange Raketen fliegen) → Tele/Schulter
+    // (die Jäger-Bilder der Ruhe-Wahl) ×jaegerFaktor
+    if ((rakRuhe.abfang || rakRuhe.verfolger) && rakBremsen()) rakRuhe.abfang = rakRuhe.verfolger = false;
+    rakRuhe.jaeger = (gefecht.raketen?.anzahlAktiv ?? 0) > 0 && jaegerKnapp() ? KINO.raketenVorrang.jaegerFaktor : 1;
     let summe = 0;
     for (const k in RUHE_GEW) if (k !== letzteArt) summe += ruheGewicht(k);
     let r = zufall() * summe;
@@ -990,20 +1056,28 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
   /** Lagebild: Heranzoomen bevorzugt (Nutzer: „definitiv“), Blase bei Abwehr-Betrieb, sonst die klassische Totale */
   function lageArt() {
     const r = zufall();
-    if (letzteArt !== 'anzoom' && r < 0.55) return 'anzoom';
+    // R46: bei anfliegender Salve öfter Heranzoomen (das dann auf die Raketen fahren kann, bauAnzoom) statt Totale —
+    // WARUM hier: jede 4. Einstellung ist ein Lagebild; die Totale zeigt Raketen nur als Punkte (gemessen: größter
+    // Schiff/Lage-Block während Salven). Ohne Rakete 0,55 wie bisher (derselbe Zufallszug)
+    const anz = letzteArt !== 'anzoom' && raketeWahl(KINO.raketenVorrang.fenster[0], KINO.raketenVorrang.fenster[1]) >= 0 ? KINO.raketenVorrang.lageAnzoom : 0.55;
+    if (letzteArt !== 'anzoom' && r < anz) return 'anzoom';
     if (letzteArt !== 'blase' && r < 0.75 && blaseDa()) return 'blase';
     return letzteArt === 'totale' ? 'anzoom' : 'totale';
   }
   const blaseDa = () => !!gefecht.nahabwehr?.an && ((gefecht.raketen?.anzahlAktiv ?? 0) > 0 || t - letzterAbfangT < 10);
-  const RUHE_GEW = { tele: 0.26, totale: 0.12, schulter: 0.2, vorbei: 0.09, rumpf: 0.09, anzoom: 0.4, turm: 0.9, blase: 0.18 };
+  // R46: abfang/verfolger am ENDE — WARUM: mit Gewicht 0 (keine Rakete) bleibt die Ruhe-Wahl Zug um Zug wie in R45
+  const RUHE_GEW = { tele: 0.26, totale: 0.12, schulter: 0.2, vorbei: 0.09, rumpf: 0.09, anzoom: 0.4, turm: 0.9, blase: 0.18,
+    abfang: KINO.raketenVorrang.ruheAbfang, verfolger: KINO.raketenVorrang.ruheVerfolger };
+  const rakRuhe = { abfang: false, verfolger: false, jaeger: 1 }; // je Ruhe-Wahl neu (naechsteArt)
   const artHist = ['', '', '', '', '', '', '', ''];
   let artHistI = 0;
   // R36: Turm/Blase nur, wenn es etwas zu zeigen gibt (feuernder Turm mit Ziel, Blase im Betrieb)
   // WARUM turm ohne den Fehlt-Zuschlag: sonst zöge ihn der Zuschlag auf jede 8. Einstellung, wann immer ein Turm feuert —
   // der Anteil hinge dann am Gefecht (gemessen 4–14 %), mit festem Gewicht bleibt er bei ~10 %
-  const ruheGewicht = (k) => (k === 'turm' && !turmDa() ? 0 : k === 'blase' && !blaseDa() ? 0
+  const ruheGewicht = (k) => (k === 'abfang' || k === 'verfolger' ? (rakRuhe[k] ? RUHE_GEW[k] : 0)
+    : k === 'turm' && !turmDa() ? 0 : k === 'blase' && !blaseDa() ? 0
     : k === 'turm' ? RUHE_GEW.turm * (turmAnteil() < 0.08 ? 8 : turmFrei() ? 1 : 0.1)
-    : RUHE_GEW[k] * (artHist.includes(k) ? 1 : 2.5));
+    : RUHE_GEW[k] * (artHist.includes(k) ? 1 : 2.5) * (k === 'schulter' || k === 'tele' ? rakRuhe.jaeger : k === 'totale' ? 1 / rakRuhe.jaeger : 1));
 
   function regie(dt) {
     const alter = t - E.start;
@@ -1026,7 +1100,11 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     else if (zielWeg) g = 'zielweg';
     // WARUM die Zoomfahrt schützen (< 60): ein Abschuss mitten in der Fahrt nähme dem Nutzer genau das Heranzoomen weg
     else if (pOffen > KINO.faktor * rest(E.prio, alter) && (pOffen >= 60 || t - letzterEreignisSchnitt >= KINO.ereignisAbstand)
-      && (pOffen >= 60 || !(E.tZoomEnde > 0 && alter < E.tZoomEnde + 0.3))) g = 'ereignis';
+      && (pOffen >= 60 || !(E.tZoomEnde > 0 && alter < E.tZoomEnde + 0.3))
+      // R46: ein Raketen-Ereignis schneidet keine Einstellung weg, die schon eine lebende Rakete zeigt — WARUM: Salvenstart (60)
+      // und „rakete“ kommen dicht nacheinander; Rakete → Rakete wäre ein Schnitt ohne neuen Inhalt (und bräche die Zoomfahrt).
+      // Ebenso keine Jäger-Einstellung, solange Jäger knapp sind (Regelung) — das Ereignis bleibt offen und kommt danach
+      && !((offen.art === 'rakete' || offen.art === 'raketen') && (E.rak >= 0 && raketeLebt() || jaegerBildGeschuetzt()))) g = 'ereignis';
     if (!g) return;
     if (g === 'ereignis') letzterEreignisSchnitt = t;
     // Reißschwenk als Übergang (nicht bei Ereignissen ≥ 60: die sollen sofort kommen)
@@ -1063,8 +1141,14 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     } else if (art === 'kollision') { trauma = Math.min(1, trauma + 0.8); stossU = Math.max(stossU, 0.5); }
     else if (art === 'zerstoert') { trauma = 1; stossU = 0.7; }
     // R36: Raketen kommen in Salven alle ~15 s — WARUM eigene kurze Gewöhnung (6 s): mit 20 s zählte jede zweite Salve nur 30 %
-    const gw = art === 'rakete' || art === 'stoss' ? 6 : KINO.gewoehnung;
-    if (p < KINO.unterbrechen && gewoehnt[art] !== undefined && t - gewoehnt[art] < gw) p *= KINO.gewoehnungFaktor;
+    // R46: „raketen“ (Salvenstart) ebenso — WARUM: mit 20 s zählte jede zweite Salve (alle 15 s) nur 30 % (18 statt 60),
+    // der Salvenstart schnitt dann nicht; Messung vorher: erstes Raketen-Bild im Median 3,8–4,3 s nach dem Start
+    const gw = art === 'rakete' || art === 'stoss' || art === 'raketen' ? 6 : KINO.gewoehnung;
+    if (p < KINO.unterbrechen && gewoehnt[art] !== undefined && t - gewoehnt[art] < gw) p *= art === 'rakete' ? KINO.raketenVorrang.gewoehnungFaktor : KINO.gewoehnungFaktor;
+    // R46-Regelung: gebremst → „rakete“ (Rakete kurz vor dem Rumpf) und „abfang“ (Rakete abgeschossen) × gebremst. WARUM
+    // nicht der Salvenstart „raketen“: er macht das Zeigen FRÜH (gebremst gemessen: erstes Raketen-Bild Median 2,3–4,1 s,
+    // ungebremst 0,9–2,4 s); die Jäger schützt stattdessen die Schnittsperre in regie()
+    if ((art === 'rakete' || art === 'abfang') && rakBremsen()) p *= KINO.raketenVorrang.gebremst;
     if (p < (offen.art ? rest(offen.prio, t - offen.t) : 0)) return;
     offen.art = art; offen.prio = p; offen.t = t; offen.hatOrt = !!ort; offen.rak = rak;
     if (ort) offen.ort.set(ort.x, ort.y, ort.z);
@@ -1113,7 +1197,8 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     if (R?.aktiv) { if (!gemeldet || gemeldet.length < R.aktiv.length) gemeldet = new Uint8Array(R.aktiv.length); for (let k = 0; k < R.aktiv.length; k++) gemeldet[k] = R.aktiv[k] ? 1 : 0; }
   }
   function leseZaehler(dt) {
-    if (zaehler.takt < gelTakt) { gelAbschuss = 0; gelTreffer = 0; gelSchaden = 0; warZerstoert = false; salveGel.fill(0); schadenFenster = 0; abwehrStill(); }
+    if (zaehler.takt < gelTakt) { gelAbschuss = 0; gelTreffer = 0; gelSchaden = 0; warZerstoert = false; salveGel.fill(0); schadenFenster = 0; abwehrStill();
+      salveZeit.rak = salveZeit.jaeg = salveZeit.alle = 0; } // R46: Neustart → Regelung ohne Gedächtnis
     // R35 Prüfer (Soll 1): die Regie ruht, solange weder Feed noch Kino-Ansicht sie aufrufen — beim Wiederaufruf NICHT den Stau
     // der Pause als Ereignis melden (Phantom-Treffer), sondern still auf den heutigen Stand setzen. Deckt auch einen Neustart
     // während der Ruhe ab, nach dem takt schon am alten Stand vorbeigelaufen ist. 30 Schritte = 0,5 s.
@@ -1207,6 +1292,45 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     for (let k = 0; k < n; k++) { fovVel += (w * w * (soll - fovIst) - 2 * zeta * w * fovVel) * h; fovIst += fovVel * h; }
   }
 
+  // ---------------- R46: Raketen-Vorrang geregelt ----------------
+  // Feed-Zeit je Motiv, nur solange Raketen fliegen, exponentiell vergessend. WARUM geregelt (wie der Turm-Anteil, R36): wie
+  // viel Raketen-Zeit die festen Gewichte ergeben, hängt an der Salve (Größe, Abfangquote) — gemessen 44–53 % Raketen und
+  // nur 25–27 % Jäger mit festen Werten; der Nutzer will „Raketen vor Jägern, aber nicht ausschließlich“.
+  const salveZeit = { rak: 0, jaeg: 0, alle: 0 };
+  function salveZaehlen(dt) {
+    if (!((gefecht.raketen?.anzahlAktiv ?? 0) > 0) || !(dt > 0)) return;
+    const f = Math.pow(0.5, dt / KINO.raketenVorrang.halbwert);
+    salveZeit.rak *= f; salveZeit.jaeg *= f; salveZeit.alle *= f;
+    const m = E.mArt || (E.rak >= 0 ? 1 : E.id >= 0 && E.id < 100000 ? 2 : 0); // 1 Rakete · 2 Jäger · 0 Schiff/Lage
+    if (m === 1) salveZeit.rak += dt; else if (m === 2) salveZeit.jaeg += dt;
+    salveZeit.alle += dt;
+  }
+  /** Jäger nah, aber unter jaegerMin der Salven-Zeit? WARUM nie unter 3 s gezählter Zeit: am Salvenbeginn gibt es noch
+   *  keinen Anteil — dann gilt der Vorrang */
+  function jaegerKnapp() {
+    return salveZeit.alle >= 3 && salveZeit.jaeg < KINO.raketenVorrang.jaegerMin * salveZeit.alle && jaegerNah();
+  }
+  /** zeigt die laufende Einstellung einen Jäger, und sind Jäger knapp? (dann schneidet kein Raketen-Ereignis sie weg) */
+  function jaegerBildGeschuetzt() {
+    const m = E.mArt || (E.rak >= 0 ? 1 : E.id >= 0 && E.id < 100000 ? 2 : 0);
+    return m === 2 && jaegerKnapp();
+  }
+  /** Raketen-Vorrang bremsen: Raketen über rakMax ODER Jäger knapp UND Raketen schon vorn. WARUM die zweite Bedingung:
+   *  liegen beide hinten (viel Schiff/Lage), hülfe Bremsen keinem Jäger — gemessen SAAT 4: Raketen 27 %, Jäger 30 %,
+   *  Schiff/Lage 44 %, weil „Jäger knapp“ allein schon die Raketen bremste */
+  function rakBremsen() {
+    if (salveZeit.alle < 3) return false;
+    return salveZeit.rak > KINO.raketenVorrang.rakMax * salveZeit.alle || (salveZeit.rak > salveZeit.jaeg && jaegerKnapp());
+  }
+  /** aktiver Jäger ≤ 4,5 km (wie die Totale) — ohne Hilfsvektor (Aufrufer halten v1…v4) */
+  function jaegerNah() {
+    for (let i = 0; i < ziele.length; i++) {
+      if (!ziele[i].aktiv) continue;
+      const p = ziele[i].pos, dx = p.x - S.x, dy = p.y - S.y, dz = p.z - S.z;
+      if (dx * dx + dy * dy + dz * dz < 4500 * 4500) return true;
+    }
+    return false;
+  }
   function aktualisiere(dt, lage) {
     dt = Math.max(0, Math.min(0.25, dt || 0));
     if (lage?.pos) S.copy(lage.pos); else S.copy(z.pos);
@@ -1215,6 +1339,7 @@ export function erstelleActionKamera({ gefecht, laenge, zufall = Math.random }) 
     t += dt;
     kugelnWelt();
     leseZaehler(dt);
+    salveZaehlen(dt);
     if (erst) schneide(naechsteArt('start')[0], 'start');
     else regie(dt);
     const tau = t - E.start, P = KINO.art[E.art];

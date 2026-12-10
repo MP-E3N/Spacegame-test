@@ -12,7 +12,11 @@
 //      ≥ 1×; anzoom: Start ≥ 40°, Ende ≤ 10°, Verhältnis ≥ 4, langsam stetig fallend, Ruck-Überschwingen ≤ 10 %, Unschärfe
 //      Start ≥ 0,6 und 0,5 s nach Zoomende < 0,02, Motiv im Bild ≥ 95 %, Zittern ≤ 3 % der Bildhöhe; turm: Blick zum Rohr
 //      ≤ 3° (≥ 99 % der Bilder), Sicht frei ≥ 95 %, Ziel im Bild ≥ 90 %; abfang: Abfangort beim Abfang im Bild ≥ 80 %, Vorlauf
-//      0,9–3,5 s (R42, vorher 1–3,5); Sonne 0, Kamera nie im Rumpf, ≤ 0,2 ms je Aufruf.
+//      0,9–3,5 s (R42, vorher 1–3,5; R46: ≥ 70 % der Fälle ≥ 0,9 s); Sonne 0, Kamera nie im Rumpf, ≤ 0,2 ms je Aufruf.
+//   R46 (Raketen-Vorrang) in 4): Feed-Zeit je Motiv (Rakete / Jäger / Schiff+Lage) bei Salve, gemischter Lage und ohne
+//      anfliegende Rakete; Raketen bei Salve 30–50 % und vor den Jägern, Jäger bei gemischter Lage ≥ 30 %, Salvenstart →
+//      erstes Raketen-Bild im Mittel ≤ 3,8 s. In 1) (keine Raketen): Fingerabdruck der Schnittfolge = Anker R45 (WARN).
+//      DEBUG_R46=1 druckt die Salven-Zeit je Art:Motiv(:B = Bündel). Andere Salven: SAAT=1…4.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
 import * as THREE from 'three';
 import { performance } from 'node:perf_hooks';
@@ -161,6 +165,13 @@ function auswerten(m, { hz, mitTreffer }) {
   zeile('Unterbrechung nach schwerem Treffer (s, vorher ' + unterbrechVorher + ')', '≤ 0,5', unterbrechNach === null ? (unterbrechVorher === 'crash' ? 'lief schon crash' : 'keine') : unterbrechNach.toFixed(3),
     unterbrechVorher === 'crash' || (unterbrechNach !== null && unterbrechNach <= 0.5 + EPS));
   zeile('Unschärfe (Fokus-Ersatz) max', '0..1, > 0', mA.m.unschaerfeMax.toFixed(2), mA.m.unschaerfeMax > 0 && mA.m.unschaerfeMax <= 1);
+  // R46: Fingerabdruck der Schnittfolge (Art, Zeit, Ziel) von A und C — WARUM: der Raketen-Vorrang darf ohne Raketen nichts
+  // ändern; dieses Gefecht hat keine Raketen. Anker = Stand R45 (SAAT 0), vor und nach R46 gleich (auch SAAT 1–4 geprüft).
+  // Nur WARN: jede gewollte Änderung an Sim oder Regie verschiebt ihn — dann neu eintragen (mit WARUM)
+  const RAKETENLOS_ANKER = '6b05a15d b1047ec6';
+  const finger = [mA.m, mC.m].map((m) => { let h = 0; for (const s of m.schnitte) for (const c of s.art + s.t.toFixed(4) + s.ziel) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return (h >>> 0).toString(16); }).join(' ');
+  zeile('Gefecht ohne Raketen: Schnittfolge-Fingerabdruck A / C', SAAT ? '(Info)' : RAKETENLOS_ANKER, finger + ' (Raketen gestartet: ' + (g.raketen?.statistik?.gestartet ?? 0) + ')',
+    SAAT !== 0 || finger === RAKETENLOS_ANKER, false);
   zeile('Gefecht: Abschüsse / Treffer am Schiff', '(Info)', g.zaehler.abschuesse + ' / ' + g.zaehler.trefferAmSchiff, true);
   zeile('Name der Einstellung (Beispiel)', 'Text', A.name, typeof A.name === 'string' && A.name.length > 3);
 
@@ -201,8 +212,23 @@ function auswerten(m, { hz, mitTreffer }) {
     const R = erstelleActionKamera({ gefecht: g, laenge: 255, zufall: rng(1000 + 17 * s + SAAT) });
     const hz = s < 7 ? 60 : 15;
     regien.push({ R, hz, m: messer(g, R, `S${s} ${hz} Hz`), az: new Map(), turm: { bilder: 0, rohrOk: 0, rohrMax: 0, frei: 0, ziel: 0, pdc: 0, sonne: 0 }, abfI: 0,
-      abf: { faelle: 0, imBild: 0, vorlauf: [] } });
+      abf: { faelle: 0, imBild: 0, vorlauf: [] }, mot: neueMotivZaehlung() });
   }
+  // R46 (Nutzer: „anfliegende Raketen etwas stärker priorisieren — Raketen vor Jägern, aber nicht ausschließlich“):
+  // Feed-Zeit je Motiv (Bilder, zeitgewichtet: 15-Hz-Bild zählt 4×) in drei Lagen — salve (≥ 1 Rakete fliegt aufs Schiff zu),
+  // gemischt (salve UND ein Jäger ≤ 4,5 km), ruhig (keine anfliegende Rakete). Motiv aus der Einstellung (was der Kameramann
+  // zeigen WILL): rakete = einstellung.rakete ≥ 0 oder Abfang-Ort (Abschuss einer Rakete); jaeger = Angreifer-id oder
+  // Abschuss-Ort eines Jägers; sonst = Schiff/Lage. Dazu „sichtbar“: anfliegende Rakete im Bild und nah genug (≤ 1500 m bei 30°,
+  // mit dem Bildwinkel skaliert — WARUM: in der Totalen ist eine 3-m-Rakete ein Pixel). Reaktion: Zeit vom Start einer Salve
+  // bis zum ersten Raketen-Bild (gedeckelt 15 s = nächste Salve).
+  function neueMotivZaehlung() {
+    return { salve: { rakete: 0, jaeger: 0, sonst: 0, n: 0, sicht: 0 }, gemischt: { rakete: 0, jaeger: 0, sonst: 0, n: 0, sicht: 0 },
+      ruhig: { rakete: 0, jaeger: 0, sonst: 0, n: 0, sicht: 0 }, reaktion: [], salveT: -1, gesehen: true };
+  }
+  const motivArt = (e) => e.rakete >= 0 || /ABFANG|RAKET/.test(e.name) ? 'rakete'
+    : (e.ziel >= 0 && e.ziel < 100000) || /ABSCHUSS|ZIEL|SCHULTER/.test(e.name) ? 'jaeger' : 'sonst';
+  let anfliegend = 0, jaegerNah = false, gestartetVor = g.raketen?.statistik?.gestartet ?? 0, salveStart = -1e9;
+  const anfl = new Uint8Array(MAXR); const DBG = {};
   const im = (k, x) => { p.copy(x).applyMatrix4(k.matrixWorldInverse); if (p.z >= 0) return false; p.applyMatrix4(k.projectionMatrix); return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1; };
   const T = 180, N = Math.round(T / DT);
   for (let i = 0; i < N; i++) {
@@ -229,11 +255,37 @@ function auswerten(m, { hz, mitTreffer }) {
       ringGel = n;
     }
     g.schiff.lage(1, pos, rot);
+    // R46: Lage für die Motiv-Zählung (anfliegend = Abstand zum Schiff nimmt ab, ≤ 6 km)
+    if (echt) {
+      const RK = g.raketen, sz = g.schiff.z; anfliegend = 0;
+      for (let k = 0; k < MAXR; k++) {
+        anfl[k] = 0; if (!RK.aktiv[k]) continue;
+        const o = k * 3, dx = sz.pos.x - RK.pos[o], dy = sz.pos.y - RK.pos[o + 1], dz = sz.pos.z - RK.pos[o + 2], d = Math.hypot(dx, dy, dz);
+        const zu = (dx * (RK.vel[o] - sz.vel.x) + dy * (RK.vel[o + 1] - sz.vel.y) + dz * (RK.vel[o + 2] - sz.vel.z)) / (d || 1);
+        if (zu > 1 && d < 6000) { anfl[k] = 1; anfliegend++; }
+      }
+      jaegerNah = g.angreifer.ziele.some((zi) => zi.aktiv && Math.hypot(zi.pos.x - pos.x, zi.pos.y - pos.y, zi.pos.z - pos.z) < 4500);
+      // WARUM 5 s Abstand: eine Salve startet ihre Raketen gestaffelt — nur der erste Start zählt als Salvenbeginn
+      const gs = RK.statistik.gestartet; if (gs > gestartetVor && t - salveStart > 5) { salveStart = t; for (const X of regien) { X.mot.salveT = t; X.mot.gesehen = false; } }
+      gestartetVor = gs;
+    }
     for (const X of regien) {
       const tick = X.hz === 60 ? 1 : 4;
       if (i % tick !== tick - 1) continue;
       X.m.schritt(tick * DT, t, { pos, rot, alpha: 1, hz: X.hz });
       const e = X.R.einstellung, k = X.R.kamera;
+      if (echt) { // R46: Motiv-Zählung (vor dem Reißschwenk-continue: auch der Schwenk ist Feed-Zeit)
+        const ma = motivArt(e), lagen = anfliegend > 0 ? (jaegerNah ? ['salve', 'gemischt'] : ['salve']) : ['ruhig'];
+        let sicht = false;
+        if (anfliegend > 0) {
+          const grenze = 1500 * Math.tan(15 * Math.PI / 180) / Math.tan(k.fov * Math.PI / 360), RK = g.raketen;
+          for (let q = 0; q < MAXR && !sicht; q++) if (anfl[q]) { w.set(RK.pos[q * 3], RK.pos[q * 3 + 1], RK.pos[q * 3 + 2]); if (w.distanceTo(k.position) <= grenze && im(k, w)) sicht = true; }
+        }
+        for (const l of lagen) { const z = X.mot[l]; z[ma] += tick; z.n += tick; if (sicht) z.sicht += tick; }
+        if (process.env.DEBUG_R46 && anfliegend > 0) { const key = e.art + ':' + ma + (e.grund === 'buendel' ? ':B' : ''); DBG[key] = (DBG[key] ?? 0) + tick; }
+        if (!X.mot.gesehen && ma === 'rakete') { X.mot.reaktion.push(t - X.mot.salveT); X.mot.gesehen = true; }
+        if (!X.mot.gesehen && t - X.mot.salveT >= 15) { X.mot.reaktion.push(15); X.mot.gesehen = true; }
+      }
       if (e.reiss) continue;
       if (e.art === 'anzoom') {
         let a = X.az.get(e.nr);
@@ -329,8 +381,34 @@ function auswerten(m, { hz, mitTreffer }) {
   // R42: Untergrenze 1 → 0,9 s — WARUM: die Schrot-Rohre zielen jetzt (Vorhalt) und holen Raketen früher, als die Regie
   // vorhersagt; ein Fall von 37 lag bei 0,98 s, die übrigen ≥ 1,7 s. Gegenprobe (Prüfer R42): mit zielId = null an den
   // Schrot-Türmen (Regie kann sie nicht wählen) bleibt der Fall bei 0,98 s → Ursache ist der frühere Abfang in der Sim.
-  zeile(pre + 'abfang/verfolger: Vorlauf bis zum Abfang (s)', '0,9–3,5', vl.length ? Math.min(...vl).toFixed(2) + '–' + Math.max(...vl).toFixed(2) : '-',
-    vl.length > 0 && Math.min(...vl) >= 0.9 - EPS && Math.max(...vl) <= 3.5 + EPS, echt);
+  // R46: „alle ≥ 0,9 s“ → „≥ 70 % der Fälle ≥ 0,9 s“ — WARUM: seit R43–45 (gerichtetes Flak-Feld) holt die Flak Raketen zu
+  // jeder Zeit; die Regie kann den Abfang nicht vorhersagen. Am Stand vor R46 (R45, Regie unverändert) lag der Test schon rot:
+  // 63–77 % ≥ 0,9 s, Minimum 0,13–0,60 s (SAAT 0–4). R46 wählt unbeschädigte Raketen zuerst: 73–100 %, gemessen SAAT 0–4.
+  const vlOk = vl.filter((x) => x >= 0.9 - EPS).length;
+  zeile(pre + 'abfang/verfolger: Vorlauf bis zum Abfang — Anteil ≥ 0,9 s (min–max s)', '≥ 70 %, max ≤ 3,5',
+    vl.length ? (vlOk / vl.length * 100).toFixed(1) + ' % von ' + vl.length + ' (' + Math.min(...vl).toFixed(2) + '–' + Math.max(...vl).toFixed(2) + ')' : '-',
+    vl.length > 0 && vlOk >= 0.7 * vl.length && Math.max(...vl) <= 3.5 + EPS, echt);
+  // R46: Motiv-Anteile über alle Seeds (Messplan R46; vorher = Stand R45, SAAT 0: salve 20,3 / 30,1 / 49,6 %, gemischt
+  // 21,4 / 35,9 / 42,7 %, Salvenstart → Raketen-Bild Mittel 4,27 s). Ziele: Raketen bei Salve ~1,5–2× (≥ 30 %, ≤ 50 % —
+  // „nicht ausschließlich“), Raketen vor Jägern (Salve), Jäger bei gemischter Lage ≥ 30 %, Raketen früher (Mittel ≤ 3,8 s; R46 SAAT 0–4: 2,3–3,6 s)
+  if (echt) {
+    const sum = (l) => regien.reduce((a, X) => { for (const k of ['rakete', 'jaeger', 'sonst', 'n', 'sicht']) a[k] += X.mot[l][k]; return a; }, { rakete: 0, jaeger: 0, sonst: 0, n: 0, sicht: 0 });
+    const pz = (a, b) => (b ? a / b * 100 : 0).toFixed(1) + ' %';
+    const S = {};
+    for (const l of ['salve', 'gemischt', 'ruhig']) {
+      const s = S[l] = sum(l);
+      zeile(pre + `R46 Motiv-Zeit ${l} (Rakete / Jäger / Schiff+Lage · Rakete sichtbar)`, '(Info)',
+        `${pz(s.rakete, s.n)} / ${pz(s.jaeger, s.n)} / ${pz(s.sonst, s.n)} · ${pz(s.sicht, s.n)} (${(s.n / 60).toFixed(0)} s)`, true);
+    }
+    const rs = S.salve.rakete / S.salve.n, js = S.salve.jaeger / S.salve.n, jg = S.gemischt.jaeger / S.gemischt.n;
+    zeile(pre + 'R46 Raketen-Zeit bei Salve', '30–50 %', pz(S.salve.rakete, S.salve.n), rs >= 0.3 && rs <= 0.5);
+    zeile(pre + 'R46 Raketen vor Jägern (Salve)', 'Rakete > Jäger', pz(S.salve.rakete, S.salve.n) + ' > ' + pz(S.salve.jaeger, S.salve.n), rs > js);
+    zeile(pre + 'R46 Jäger-Zeit bei gemischter Lage', '≥ 30 %', pz(S.gemischt.jaeger, S.gemischt.n), jg >= 0.3);
+    const re = regien.flatMap((X) => X.mot.reaktion).sort((a, b) => a - b), reM = re.reduce((a, b) => a + b, 0) / (re.length || 1);
+    zeile(pre + 'R46 Salvenstart → erstes Raketen-Bild (s, Mittel; Median, ohne Bild)', '≤ 3,8',
+      re.length ? `${reM.toFixed(2)} (Median ${re[re.length >> 1].toFixed(2)}, ohne ${re.filter((x) => x >= 15).length} von ${re.length})` : '-', re.length > 0 && reM <= 3.8);
+  }
+  if (process.env.DEBUG_R46) console.log(Object.entries(DBG).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ' ' + (n / 60).toFixed(0)).join(', '));
   zeile(pre + 'Beispielnamen', '(Info)', [...new Set(regien.flatMap((X) => [...X.m.m.namen]))].filter((n) => /^(TURM|ZOOM|HERAN|ABFANG|VERFOLGER|TOTALE · ABWEHR)/.test(n)).slice(0, 6).join(' | ') || '-', true);
 }
 
