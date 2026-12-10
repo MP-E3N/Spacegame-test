@@ -84,3 +84,7 @@
   keine Körperkante auf eine Fasenkante; Spantzahl nach normalisiere() prüfen; Prüfbild per BVH-Strahlen in node (~1 s).
 - 2026-12-06 Runde 40 — Zerleger-Turm (4 Meshes, Einzelrohr) über `muendungenFuer(typ, s)`; neue Türme ans ENDE der Bauteilliste, damit Turm-Indizes und alte Anker stabil bleiben. turmSperren-Radius mit Turmgröße mitführen.
 - 2026-12-06 Runde 41 — Turmplätze auch gegen die Schadens-Zuordnung der Zentrale prüfen (16-m-Turmradius schluckt Bereichstreffer, Antrieb wurde fast unverwundbar). Vor dem Festlegen zentrale.mjs laufen lassen.
+
+- 2026-12-10 Runde 47 (Entwurf Brückenturm TR-30) — Die sichtbare Decklänge hängt am Blickwinkel nach unten, nicht an der
+  Turmhöhe: bei gleichem Winkel trifft die Linie bei höherem Turm weiter vorn aufs Deck. Lehre: zuerst die Winkel mit dem
+  Setbauer abstimmen, dann die Turmhöhe festlegen.

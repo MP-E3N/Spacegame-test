@@ -61,3 +61,8 @@
   Konus, Fußplatte im rahmen-Netz; Hindernis nur tischwärts verlängert. Messung: Durchblick 0/7044, Boden 0 von 11 Augen,
   Ring-Verdeckung 0/0/0, DC 40/44 gleich. Lehre: wer ein Möbel verschiebt, prüft auch Bodenkontakt und Anschluss (Strahlen
   von 4 Seiten + Bodenpunkte von allen Augen); Überlappung statt Berührung; Eintauchen in runde Körper an den ECKEN rechnen.
+
+- 2026-12-10 Runde 47 (Entwurf Glasfront-Brücke, 2 Varianten) — Ein Lagetisch zwischen Kapitän und Scheibe begrenzt den Blick
+  nach unten; maßgeblich ist nur Augenhöhe über Platte zu Abstand Tischkante, ein höheres Podest hilft nicht, wenn der Tisch
+  mitkommt. V2: Tisch eine Stufe tiefer (16° statt 10°). Lehre: Sichtwinkel durch Fenster VOR dem Grundriss rechnen und dem
+  Schiffbauer als Blickkegel melden.

@@ -15,9 +15,7 @@
 > - **Nutzer fragen:** Gatlings seit R43 fast wirkungslos gegen Boote (Batterie in ~10 s still) — Balance nachziehen? ·
 >   Hochburg: 20/34 Gatlings schweigen (`maxJeZiel 2`) · mehrere Korridore = mehr Explosionen (6 Richtungen 469/s) ok?
 > - **Kann:** BLASE-AUFBAU-Regler springt in der Pause zurück (wie SCHROT).
-> - **Nächste Runde = Teil B (Runde 47):** neue Brücke mit großer Glasfront (eigener Entwurf, Stil klassischer Sci-Fi-Brücken) +
->   neuer Träger mit erhöhtem Brückenturm; bestehende Brücke/Schiffe NICHT ändern, neu + auswählbar; **erst Entwurf zeigen**,
->   offene Frage: wo auswählbar (Gefecht, Freiflug, beides).
+> - **Teil B = Runde 47, ENTWURF FERTIG + Nutzer-Wahl:** Brücke V2 „Kommandokanzel“, Träger TR-30 „Warte“ 480 m, Turm mittig hinteres Drittel, Bugkamera + Außen-Feed bleiben; Entwurf `.claude/team/protokolle/r47-entwurf/`, Protokoll `2026-12-10-runde47.md`. **Bau noch nicht gestartet.**
 > - **Regel ab R46:** `npm test` in JEDER Runde laufen lassen, auch in Kurzrunden.
 >
 > **Davor (2026-12-06, Runde 45, Kurzrunde, committet + gepusht zusammen mit R43–R44):** Blase: Kegel 40° je Seite, Aufbau in 2,5 s

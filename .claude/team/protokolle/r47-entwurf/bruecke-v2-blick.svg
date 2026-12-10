@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600" font-family="Segoe UI, Arial, sans-serif">
+  <!-- Variante 2 „Kommandokanzel“ — Blick vom Kapitänssitz (Auge 2,3 m über Hauptboden) nach vorn. Grobe Perspektive. -->
+  <rect width="900" height="600" fill="#1b1f24"/>
+
+  <!-- Draußen: All (5 Facetten, die äußeren kommen näher und wirken größer) -->
+  <polygon points="10,40 170,78 330,92 570,92 730,78 890,40 890,400 730,352 570,330 330,330 170,352 10,400" fill="#06080b"/>
+  <g fill="#cfd6dd">
+    <circle cx="80" cy="150" r="1.2"/><circle cx="220" cy="120" r="1"/><circle cx="390" cy="140" r="1.3"/><circle cx="505" cy="120" r="1"/>
+    <circle cx="640" cy="170" r="1.2"/><circle cx="790" cy="120" r="1"/><circle cx="845" cy="230" r="1.3"/><circle cx="60" cy="290" r="1"/>
+    <circle cx="700" cy="110" r="1"/><circle cx="270" cy="210" r="1"/>
+  </g>
+  <line x1="10" y1="240" x2="890" y2="240" stroke="#2f3843" stroke-width="1" stroke-dasharray="4 6"/>
+  <text x="884" y="234" fill="#4f5b68" font-size="10" text-anchor="end">Augenhöhe / Horizont</text>
+
+  <!-- Vordeck des Trägers, sonnenbeschienen -->
+  <polygon points="240,345 660,345 488,252 412,252" fill="#4a535e" stroke="#9aa6b3" stroke-width="1.5"/>
+  <polygon points="412,252 488,252 464,244 436,244" fill="#5a646f" stroke="#9aa6b3" stroke-width="1"/>
+  <line x1="450" y1="345" x2="450" y2="246" stroke="#6a7682" stroke-width="1" stroke-dasharray="6 6"/>
+  <g fill="#606b77" stroke="#b5c0cc" stroke-width="1">
+    <rect x="330" y="312" width="36" height="16"/><line x1="348" y1="312" x2="356" y2="290" stroke-width="3"/>
+    <rect x="534" y="312" width="36" height="16"/><line x1="552" y1="312" x2="544" y2="290" stroke-width="3"/>
+    <rect x="408" y="280" width="22" height="10"/><line x1="419" y1="280" x2="422" y2="266" stroke-width="2"/>
+    <rect x="470" y="280" width="22" height="10"/><line x1="481" y1="280" x2="478" y2="266" stroke-width="2"/>
+  </g>
+  <!-- Flak-Blitz + Gegner -->
+  <g fill="none" stroke="#ffb347" stroke-width="1.5"><circle cx="250" cy="165" r="10"/><circle cx="225" cy="185" r="6"/><circle cx="620" cy="150" r="7"/></g>
+  <circle cx="250" cy="165" r="22" fill="#ffb347" opacity="0.18"/>
+  <line x1="356" y1="290" x2="252" y2="170" stroke="#ffd98a" stroke-width="1" stroke-dasharray="3 5"/>
+  <g fill="#ff6b5a"><polygon points="190,150 200,145 196,156"/><polygon points="660,130 669,126 666,136"/><polygon points="780,200 789,196 786,206"/></g>
+
+  <!-- Schwere Pfosten an den Knicken + Decke -->
+  <polygon points="0,0 900,0 900,40 890,40 730,78 570,92 330,92 170,78 10,40 0,40" fill="#20252b"/>
+  <g fill="#3a424b" stroke="#596370" stroke-width="1">
+    <polygon points="162,74 180,76 180,356 162,360"/><polygon points="322,90 338,90 338,332 322,332"/>
+    <polygon points="562,90 578,90 578,332 562,332"/><polygon points="720,76 738,74 738,360 720,356"/>
+  </g>
+  <g fill="#8c98a6"><circle cx="171" cy="110" r="2"/><circle cx="171" cy="200" r="2"/><circle cx="171" cy="290" r="2"/><circle cx="729" cy="110" r="2"/><circle cx="729" cy="200" r="2"/><circle cx="729" cy="290" r="2"/></g>
+  <!-- Schlieren -->
+  <g stroke="#9fb4c6" stroke-width="1" opacity="0.14"><line x1="380" y1="110" x2="420" y2="300"/><line x1="610" y1="100" x2="650" y2="260"/><line x1="60" y1="80" x2="110" y2="330"/></g>
+  <!-- Flak-Blitz-Abglanz auf Rahmen und Boden (Halbkugel folgt Außenlicht) -->
+  <rect x="162" y="140" width="4" height="120" fill="#ffb347" opacity="0.5"/>
+
+  <!-- Innenraum dunkel: Brüstung + Boden -->
+  <polygon points="0,410 10,400 170,352 330,330 570,330 730,352 890,400 900,410 900,600 0,600" fill="#101317"/>
+  <polyline points="10,400 170,352 330,330 570,330 730,352 890,400" fill="none" stroke="#2c343d" stroke-width="6"/>
+
+  <!-- Pulte im Halbkreis (niedrig), Bediener von hinten -->
+  <!-- Waffen (links) -->
+  <polygon points="150,420 300,388 312,410 165,446" fill="#2a1d1a" stroke="#ff8a6b" stroke-width="1.5"/>
+  <polygon points="175,423 225,412 230,422 180,433" fill="#ff8a6b" opacity="0.55"/>
+  <polygon points="240,408 290,397 294,406 244,417" fill="#ff8a6b" opacity="0.35"/>
+  <circle cx="240" cy="452" r="11" fill="#05070a"/><path d="M218,480 Q240,456 262,480 Z" fill="#05070a"/>
+  <!-- Navigator (Mitte) -->
+  <rect x="380" y="380" width="140" height="26" fill="#1a2a1d" stroke="#8fd18f" stroke-width="1.5"/>
+  <rect x="395" y="385" width="50" height="14" fill="#8fd18f" opacity="0.55"/><rect x="455" y="385" width="50" height="14" fill="#8fd18f" opacity="0.35"/>
+  <circle cx="450" cy="424" r="11" fill="#05070a"/><path d="M428,452 Q450,428 472,452 Z" fill="#05070a"/>
+  <!-- Technik (rechts) -->
+  <polygon points="750,420 600,388 588,410 735,446" fill="#2a2414" stroke="#ffd166" stroke-width="1.5"/>
+  <polygon points="725,423 675,412 670,422 720,433" fill="#ffd166" opacity="0.55"/>
+  <polygon points="660,408 610,397 606,406 656,417" fill="#ffd166" opacity="0.35"/>
+  <circle cx="660" cy="452" r="11" fill="#05070a"/><path d="M638,480 Q660,456 682,480 Z" fill="#05070a"/>
+  <!-- Pultleuchten (niedrig) -->
+  <g fill="#e6f5a0" opacity="0.5"><ellipse cx="240" cy="440" rx="30" ry="6"/><ellipse cx="450" cy="414" rx="30" ry="6"/><ellipse cx="660" cy="440" rx="30" ry="6"/></g>
+
+  <!-- Lagetisch eine Stufe tiefer, Holo-Schimmer -->
+  <ellipse cx="450" cy="545" rx="250" ry="62" fill="#14212a" stroke="#cfd6dd" stroke-width="2"/>
+  <ellipse cx="450" cy="545" rx="210" ry="50" fill="none" stroke="#6fc3ff" stroke-width="1.5" opacity="0.6"/>
+  <g stroke="#6fc3ff" stroke-width="1" opacity="0.45"><line x1="450" y1="500" x2="450" y2="590"/><line x1="250" y1="545" x2="650" y2="545"/></g>
+  <!-- Podestrand mit Leuchtband + Sitz-Schiene -->
+  <path d="M 0,560 Q 450,505 900,560" fill="none" stroke="#ff9b4a" stroke-width="3" opacity="0.8"/>
+  <path d="M 120,600 Q 450,575 780,600" fill="none" stroke="#c9a7ff" stroke-width="5"/>
+
+  <!-- Beschriftungen -->
+  <g font-size="12">
+    <text x="150" y="505" fill="#ff8a6b" font-weight="bold">WAFFEN</text>
+    <text x="450" y="475" fill="#8fd18f" font-weight="bold" text-anchor="middle">NAVIGATOR</text>
+    <text x="750" y="505" fill="#ffd166" font-weight="bold" text-anchor="end">TECHNIK</text>
+    <text x="450" y="534" fill="#e6e6e6" font-size="11" text-anchor="middle">Lagetisch (Hauptboden)</text>
+    <text x="800" y="592" fill="#c9a7ff" font-size="11" text-anchor="end">Sitz-Schiene des Kapitäns</text>
+    <text x="30" y="552" fill="#ff9b4a" font-size="11">Podestrand (Alarmfarbe)</text>
+    <text x="450" y="362" fill="#b8c2cc" font-size="11" text-anchor="middle">Vordeck Träger</text>
+    <text x="580" y="300" fill="#b8c2cc" font-size="11">eigene Türme</text>
+    <text x="200" y="215" fill="#ffb347" font-size="11">Flak-Blitz → Raum glimmt</text>
+    <text x="680" y="152" fill="#ff6b5a" font-size="11">Gegner</text>
+    <text x="345" y="110" fill="#9aa6b3" font-size="10">schwerer Pfosten (Niete)</text>
+  </g>
+  <text x="14" y="22" fill="#e6e6e6" font-size="15" font-weight="bold">V2 „Kommandokanzel“ — Blick vom Kapitänssitz (dunkel)</text>
+  <text x="14" y="38" fill="#8c98a6" font-size="11">Perspektive grob, ohne Maßstab · Pult 2,2 m breit, Oberkante ≤ 1,15 m · Glas 3,4 m hoch, 5 Facetten</text>
+</svg>

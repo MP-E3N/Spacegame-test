@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Segoe UI, Arial, sans-serif">
+<rect width="1000" height="500" fill="#1b1f24"/>
+<text x="20" y="28" fill="#d8dde3" font-size="18" font-weight="bold">TR-30 Warte — Draufsicht, Bug rechts, Backbord (+X) oben · Blickkegel der Glasfront</text>
+<polygon points="68,178 131,178 140,187 212,163.6 662,163.6 842,199.6 932,235.6 932,264.4 842,300.4 662,336.4 212,336.4 140,313 131,322 68,322" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="374,228.4 932,228.4 932,271.6 374,271.6" fill="#15181c" stroke="#e0b040" stroke-width="1.5"/>
+<line x1="383" y1="250" x2="923" y2="250" stroke="#e0b040" stroke-dasharray="8 6"/>
+<line x1="410" y1="163.6" x2="518" y2="163.6" stroke="#e0b040" stroke-width="5"/>
+<line x1="410" y1="336.4" x2="518" y2="336.4" stroke="#e0b040" stroke-width="5"/>
+<polygon points="276.8,250 360.5,25 932,25 932,475 360.5,475" fill="#6fc3df" fill-opacity="0.10" stroke="#6fc3df" stroke-dasharray="5 4"/>
+<defs><pattern id="sch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#6fc3df" stroke-width="1.5" opacity="0.6"/></pattern></defs>
+<polygon points="570.2,163.6 662,163.6 842,199.6 932,235.6 932,264.4 842,300.4 662,336.4 570.2,336.4" fill="url(#sch)" stroke="none"/>
+<line x1="415.4" y1="163.6" x2="415.4" y2="336.4" stroke="#9ccc65" stroke-width="2" stroke-dasharray="5 3"/>
+<line x1="570.2" y1="163.6" x2="570.2" y2="336.4" stroke="#6fc3df" stroke-width="2"/>
+<line x1="747.3" y1="188.8" x2="747.3" y2="311.2" stroke="#f48fb1" stroke-width="2"/>
+<rect x="248" y="226.6" width="72" height="46.8" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<rect x="266" y="228.4" width="33.3" height="43.2" fill="#4a535e" stroke="#d8dde3" stroke-width="1.5"/>
+<polyline points="290.5,235.4 295.7,242.8 295.7,257.2 290.5,264.6" fill="none" stroke="#6fc3df" stroke-width="4"/>
+<circle cx="276.8" cy="250" r="4" fill="#6fc3df"/>
+<circle cx="752" cy="205" r="6" fill="#e07a5f" stroke="#1b1f24"/>
+<circle cx="752" cy="295" r="6" fill="#e07a5f" stroke="#1b1f24"/>
+<circle cx="644" cy="174.4" r="6" fill="#9ccc65" stroke="#1b1f24"/>
+<circle cx="644" cy="325.6" r="6" fill="#9ccc65" stroke="#1b1f24"/>
+<circle cx="500" cy="174.4" r="6" fill="#9ccc65" stroke="#1b1f24"/>
+<circle cx="500" cy="325.6" r="6" fill="#9ccc65" stroke="#1b1f24"/>
+<circle cx="374" cy="174.4" r="6" fill="#9ccc65" stroke="#1b1f24"/>
+<circle cx="374" cy="325.6" r="6" fill="#9ccc65" stroke="#1b1f24"/>
+<circle cx="806" cy="199.6" r="6" fill="#90a4ae" stroke="#1b1f24"/>
+<circle cx="806" cy="300.4" r="6" fill="#90a4ae" stroke="#1b1f24"/>
+<circle cx="554" cy="167.2" r="6" fill="#90a4ae" stroke="#1b1f24"/>
+<circle cx="554" cy="332.8" r="6" fill="#90a4ae" stroke="#1b1f24"/>
+<circle cx="212" cy="170.8" r="6" fill="#90a4ae" stroke="#1b1f24"/>
+<circle cx="212" cy="329.2" r="6" fill="#90a4ae" stroke="#1b1f24"/>
+<circle cx="176" cy="196" r="6" fill="#b39ddb" stroke="#1b1f24"/>
+<circle cx="176" cy="304" r="6" fill="#b39ddb" stroke="#1b1f24"/>
+<circle cx="851" cy="217.6" r="6" fill="#e0b040" stroke="#1b1f24"/>
+<circle cx="851" cy="282.4" r="6" fill="#e0b040" stroke="#1b1f24"/>
+<circle cx="280.4" cy="250" r="6" fill="#e0b040" stroke="#1b1f24"/>
+<rect x="57.2" y="287" width="10.8" height="16" fill="#c96a2b" stroke="#d8dde3"/>
+<rect x="57.2" y="242" width="10.8" height="16" fill="#c96a2b" stroke="#d8dde3"/>
+<rect x="57.2" y="197" width="10.8" height="16" fill="#c96a2b" stroke="#d8dde3"/>
+<text x="284" y="289.6" fill="#d8dde3" font-size="12" text-anchor="middle">Brückenturm (Kopf 24 × 18,5 m)</text>
+<text x="284" y="304" fill="#8a939d" font-size="11" text-anchor="middle">x 0, z −120 … −101,5</text>
+<text x="590" y="241" fill="#e0b040" font-size="12" text-anchor="start">Startgraben 24 m breit, z −60 … Bug</text>
+<text x="464" y="149.2" fill="#e0b040" font-size="11" text-anchor="middle">Seitenhangar Bb</text>
+<text x="464" y="358" fill="#e0b040" font-size="11" text-anchor="middle">Seitenhangar Stb</text>
+<text x="527" y="109.6" fill="#6fc3df" font-size="12" text-anchor="start">Blickkegel ±70° (Setbauer V1)</text>
+<text x="527" y="352.4" fill="#6fc3df" font-size="11" text-anchor="start">Kapitän V2 (16°): Deck ab z +49 · V1 (10°): ab z +147</text>
+<text x="194" y="366.4" fill="#9ccc65" font-size="11" text-anchor="start">Navigator V1: ab z −37</text>
+<text x="176" y="184" fill="#b39ddb" font-size="11" text-anchor="middle">Zerleger</text>
+<circle cx="560" cy="482" r="6" fill="#e07a5f"/><text x="570" y="486" fill="#d8dde3" font-size="11" text-anchor="start">Hauptbatterie</text>
+<circle cx="648" cy="482" r="6" fill="#9ccc65"/><text x="658" y="486" fill="#d8dde3" font-size="11" text-anchor="start">Flak</text>
+<circle cx="736" cy="482" r="6" fill="#90a4ae"/><text x="746" y="486" fill="#d8dde3" font-size="11" text-anchor="start">Gatling</text>
+<circle cx="824" cy="482" r="6" fill="#b39ddb"/><text x="834" y="486" fill="#d8dde3" font-size="11" text-anchor="start">Zerleger</text>
+<circle cx="912" cy="482" r="6" fill="#e0b040"/><text x="922" y="486" fill="#d8dde3" font-size="11" text-anchor="start">Schrot</text>
+<line x1="68" y1="482" x2="248" y2="482" stroke="#d8dde3" stroke-width="3"/>
+<line x1="68" y1="477" x2="68" y2="487" stroke="#d8dde3"/>
+<line x1="248" y1="477" x2="248" y2="487" stroke="#d8dde3"/>
+<text x="158" y="474" fill="#d8dde3" font-size="12" text-anchor="middle">100 m</text>
+<text x="260" y="466" fill="#8a939d" font-size="10" text-anchor="start">Breite 96 m (Deck), oben gezeigt · unten zusätzlich: 2 HB, 4 Flak, 6 Gatling, 2 Zerleger, 1 Schrot</text>
+</svg>

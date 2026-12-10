@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Segoe UI, Arial, sans-serif">
+<rect width="1000" height="500" fill="#1b1f24"/>
+<text x="20" y="28" fill="#d8dde3" font-size="18" font-weight="bold">Vergleich im gleichen Maßstab — links TR-20 Hochburg (600 m), rechts TR-30 Warte (480 m)</text>
+<polygon points="35.8,135.6 84.7,134.9 97.7,137.4 289.2,138.5 336,140.6 372,142.8 393.6,142.1 429.6,142.8 450.5,144.6 462,147.1 462,152.9 450.5,155.4 429.6,157.2 393.6,157.9 372,157.2 336,159.4 289.2,161.5 97.7,162.6 84.7,165.1 35.8,164.4" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="30,139.9 83.3,142.1 83.3,157.9 30,160.1" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="256.8,137 266.2,133.1 290.6,133.1 302.2,137.2 302.2,162.8 290.6,166.9 266.2,166.9 256.8,163" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="35.8,300.5 84.7,299.8 97.7,312 289.2,314.2 336,317 377,319.9 393.6,304.8 429.6,302.6 450.5,307 462,315.6 462,344.4 450.5,353 429.6,357.4 393.6,355.2 377,340.1 336,343 289.2,345.8 97.7,348 84.7,360.2 35.8,359.5" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="136.6,290.4 329.5,290.4 329.5,265.9 136.6,265.9" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="30,300.5 83.3,300.5 83.3,286.8 30,286.8" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="171.1,317 184.1,317 184.1,289.7 171.1,289.7" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="228.7,317 241.7,317 241.7,289.7 228.7,289.7" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="286.3,317 299.3,317 299.3,289.7 286.3,289.7" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="137.3,286.1 328.8,286.1 328.8,270.2 137.3,270.2" fill="#15181c" stroke="#e0b040" stroke-width="1"/>
+<polygon points="136.6,369.6 329.5,369.6 329.5,394.1 136.6,394.1" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="30,359.5 83.3,359.5 83.3,373.2 30,373.2" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="171.1,343 184.1,343 184.1,370.3 171.1,370.3" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="228.7,343 241.7,343 241.7,370.3 228.7,370.3" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="286.3,343 299.3,343 299.3,370.3 286.3,370.3" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="137.3,373.9 328.8,373.9 328.8,389.8 137.3,389.8" fill="#15181c" stroke="#e0b040" stroke-width="1"/>
+<polygon points="545,138.5 570.2,138.5 573.8,139.9 854.6,139.9 890.6,147.1 890.6,150 854.6,158.6 797,167.3 588.2,167.3 555.8,161.5 545,163" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="681.8,167.3 753.8,167.3 746.6,172.3 692.6,172.3" fill="#2a3038" stroke="#8a939d" stroke-width="1"/>
+<polygon points="617,139.9 642.2,139.9 638.6,134.2 620.6,134.2" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="623.5,134.2 632.8,134.2 632.8,110 623.5,110" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="624.2,110 636.8,110 636.1,108.9 636.7,105.4 637.5,104.6 636.8,103.6 624.2,103.6" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<line x1="636.1" y1="108.9" x2="636.7" y2="105.4" stroke="#6fc3df" stroke-width="3"/>
+<line x1="626.4" y1="103.6" x2="626.4" y2="95.3" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="545,301.2 570.2,301.2 573.8,304.8 602.6,295.4 782.6,295.4 854.6,309.8 890.6,324.2 890.6,335.8 854.6,350.2 782.6,364.6 602.6,364.6 573.8,355.2 570.2,358.8 545,358.8" fill="#3a424c" stroke="#d8dde3" stroke-width="1.5"/>
+<polygon points="667.4,321.4 890.6,321.4 890.6,338.6 667.4,338.6" fill="#15181c" stroke="#e0b040" stroke-width="1"/>
+<polygon points="624.2,321.4 637.5,321.4 637.5,338.6 624.2,338.6" fill="#4a535e" stroke="#d8dde3" stroke-width="1.5"/>
+<text x="30" y="70" fill="#8a939d" font-size="12" text-anchor="start">Seitenansicht</text>
+<text x="30" y="235" fill="#8a939d" font-size="12" text-anchor="start">Draufsicht</text>
+<text x="246" y="105" fill="#d8dde3" font-size="12" text-anchor="middle">TR-20 Hochburg: oben/unten gleich, kein Turm, Höhe 47 m</text>
+<text x="717.8" y="82" fill="#d8dde3" font-size="12" text-anchor="middle">TR-30 Warte: Deck oben, Turmkopf 50 m über Deck</text>
+<text x="246" y="440" fill="#d8dde3" font-size="12" text-anchor="middle">Mittelrumpf + 2 Flugdeck-Ausleger (Katamaran), 178 m breit</text>
+<text x="717.8" y="440" fill="#d8dde3" font-size="12" text-anchor="middle">Ein Pfeilrumpf, Startgraben oben, 96 m breit</text>
+<text x="717.8" y="456" fill="#e0b040" font-size="11" text-anchor="middle">Hangars: Graben + 2 Seitenhangars</text>
+<text x="246" y="456" fill="#e0b040" font-size="11" text-anchor="middle">Hangars: 2 durchgehende Tunnel in den Auslegern</text>
+<line x1="515" y1="60" x2="515" y2="470" stroke="#8a939d" stroke-dasharray="3 5"/>
+<line x1="30" y1="485" x2="102" y2="485" stroke="#d8dde3" stroke-width="3"/>
+<line x1="30" y1="480" x2="30" y2="490" stroke="#d8dde3"/>
+<line x1="102" y1="480" x2="102" y2="490" stroke="#d8dde3"/>
+<text x="66" y="477" fill="#d8dde3" font-size="12" text-anchor="middle">100 m</text>
+<text x="120" y="489" fill="#8a939d" font-size="11" text-anchor="start">Bug jeweils rechts · gleicher Maßstab 0,72 px/m</text>
+</svg>
