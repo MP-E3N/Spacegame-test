@@ -99,18 +99,30 @@ zeile('R41: Schussfeld je Schrotkasten', 'je ≥ 50 %', feldS.map((x) => (x * 10
 const fb = { modus: 'sperrfeuer', feuerFrei: true, folgen: true, schirmAbstand: 800, v0: 1100 };
 const SCHRITTE = 2400, t0 = performance.now();
 let spitze = 0;
+const mitZiel = new Int32Array(g.flak.tuerme.length); // R46: Takte mit KI-Ziel je Turm (Gatling-Zeile unten)
 for (let k = 0; k < SCHRITTE; k++) {
   const a = performance.now();
   g.schritt(1 / 60, { hebel: k < 120 ? 1 : 0, gieren: 0 }, fb);
   spitze = Math.max(spitze, performance.now() - a);
+  for (let i = 0; i < mitZiel.length; i++) if (g.ki.befehle[i].zielId != null) mitZiel[i]++;
 }
 const msSchritt = (performance.now() - t0) / SCHRITTE;
 // R42: Schrot-Türme ausgenommen — WARUM: sie feuern seit R42 nur noch auf ein eigenes Ziel in/vor der Blase (Vorhalt +
 // Fächer); im 40-s-Jägergefecht kommt keins in die Blase der Hochburg, also schweigen sie gewollt. Eigene Zeile mit Raketen.
-const istS = (i) => daten.tuerme[i].typ === 'schrot', nS = daten.tuerme.filter((t) => t.typ === 'schrot').length, nOhneS = g.flak.tuerme.length - nS;
-const still = g.flak.tuerme.map((t, i) => ((t.schuesse ?? 0) > 0 || istS(i) ? -1 : i)).filter((i) => i >= 0);
-zeile('Gefecht 40 s: Türme ohne Schrot, die feuerten', `${nOhneS} von ${nOhneS}`,
-  `${nOhneS - still.length} von ${nOhneS}${still.length ? ' — still: ' + still.join(', ') : ''}`, still.length === 0);
+// R46 Prüfer: Gatlings ebenfalls ausgenommen. WARUM: seit R43 schießen sie nur Vollgeschosse und damit immer im
+// Zielfeuer (gefecht.js gatlingModus), dort höchstens KI_TURM.maxJeZiel = 2 Türme je Ziel — bei wenigen Jägern bekommen
+// 20 der 34 Gatlings der Hochburg in 40 s kein Ziel (gemessen: alle stillen mit 0 Ziel-Takten). Stattdessen: jede
+// Gatling, die ≥ 60 Takte ein Ziel hatte, hat gefeuert (Ziel ohne Schuss wäre ein echter Fehler).
+const istS = (i) => daten.tuerme[i].typ === 'schrot', istG = (i) => !!g.flak.tuerme[i].gatling;
+const nS = daten.tuerme.filter((t) => t.typ === 'schrot').length;
+const nAnd = g.flak.tuerme.filter((t, i) => !istS(i) && !istG(i)).length;
+const still = g.flak.tuerme.map((t, i) => ((t.schuesse ?? 0) > 0 || istS(i) || istG(i) ? -1 : i)).filter((i) => i >= 0);
+zeile('Gefecht 40 s: Türme ohne Schrot und Gatling, die feuerten', `${nAnd} von ${nAnd}`,
+  `${nAnd - still.length} von ${nAnd}${still.length ? ' — still: ' + still.join(', ') : ''}`, still.length === 0);
+const gat = g.flak.tuerme.map((t, i) => i).filter(istG), gFeuer = gat.filter((i) => (g.flak.tuerme[i].schuesse ?? 0) > 0);
+const gStumm = gat.filter((i) => mitZiel[i] >= 60 && !((g.flak.tuerme[i].schuesse ?? 0) > 0));
+zeile('R43: Gatlings im Zielfeuer: gefeuert | mit Ziel (≥ 60 Takte) ohne Schuss', `> 0 | 0`,
+  `${gFeuer.length} von ${gat.length} | ${gStumm.length}${gStumm.length ? ' (' + gStumm.join(', ') + ')' : ''}`, gFeuer.length > 0 && gStumm.length === 0);
 zeile('Gefecht 40 s: Schüsse | Abschüsse | Prüfsumme endlich', '> 0 | Info | ja', `${g.zaehler.schuesse} | ${g.zaehler.abschuesse} | ${Number.isFinite(g.pruefsumme()) ? 'ja' : 'nein'}`,
   g.zaehler.schuesse > 0 && Number.isFinite(g.pruefsumme()));
 // R42: jeder Schrotkasten feuert, wenn Raketen auf die Hochburg zufliegen — 8 Salven à 6 aus 1,5 km (4 Peilungen × oben/

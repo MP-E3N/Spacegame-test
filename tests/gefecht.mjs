@@ -93,9 +93,17 @@ const LAEUFE = [['sperrfeuer', 'gerade', 3600], ['zielfeuer', 'manoever', 3600],
 // (ANKER_R40) und ohne Schrot + Zerleger (ANKER_R39) unverändert (Kaskade grün); die Explosions-Blase ist im Standard AUS
 // und ändert keinen Anker. Bisher 6e4e0386635a0eaf / 2c4ec088bf5467dc / 9b55a25d89ca67ef. Zweimal gemessen (Prüfer R42,
 // 1962ec9), gleich.
-const ANKER_R39 = ['db7c554f8887175f', '03a4b1b67e68ac4b', '42cfb6ec6d1b8815'];
-const ANKER_R40 = ['21d6e13ac3cf158c', '6a3ddec69d048cd2', 'bb2ee9faa9b7e83a'];
-const ANKER = ['e76ee5a249798211', 'ee0c67f3ca04eca7', 'ef6065f558c11f1a'];
+// R43/R44 (Gatlings nur Vollgeschoss → immer Zielfeuer, Hauptbatterie startet mit Panzergranate, Gatling-trefferPlus 8 m):
+// alle drei Anker-Sätze neu — WARUM: betrifft jeden Lauf mit Gatlings, auch ohne Schrot/Zerleger. Beweis (Prüfer R46,
+// Scratchpad): Stand 1250de8 mit den drei Schaltern zurück (gefecht.js gm = Befehl/Zentrale, zentrale munition 'auto' +
+// gatling 'flak', trefferPlus 0) ergibt wieder ALLE alten Anker (voll, ohne Schrot, ohne Schrot+Zerleger). R45/R46
+// (gerichtete Blase, Korridore, Auf-/Abbau, Detonation.quelle) ändern keinen Anker: 1250de8 = ece3b44 bitgleich (Blase im
+// Standard AUS). Bisher R39 db7c554f8887175f / 03a4b1b67e68ac4b / 42cfb6ec6d1b8815, R40 21d6e13ac3cf158c / 6a3ddec69d048cd2 /
+// bb2ee9faa9b7e83a, voll e76ee5a249798211 / ee0c67f3ca04eca7 / ef6065f558c11f1a. Zweimal gemessen, gleich.
+// Die Namen ANKER_R39/ANKER_R40 bleiben (Kaskade: ohne Schrot+Zerleger | ohne Schrot), die Werte sind Stand R43.
+const ANKER_R39 = ['b962cb332b46449e', '80abdf747f7bfb45', '1a07a5e6592e78bb'];
+const ANKER_R40 = ['465ec6d3c25bc146', '3e29101ef827e79a', '11ab75c1526fc0c2'];
+const ANKER = ['1552ad77a796b352', '9f3b73348767c032', '54044a548c7d4bbc'];
 if (process.env.MESSEN) {
   console.log(JSON.stringify(LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T).fp)));
   process.exit(0);
@@ -104,7 +112,7 @@ if (process.env.MESSEN) {
   const t0 = performance.now();
   const ist = LAEUFE.map(([m, f, T]) => lauf(erstelleGefecht(), m, f, T));
   const ok = ist.every((r, i) => r.fp === ANKER[i]);
-  zeile('Bollwerk-Gefecht bitgleich zu R42-Bezug (3 Läufe, Fingerabdruck alle 60 Takte)', 'gleich', ok ? `gleich (${ist.map((r) => r.schuesse).join('/')} Schüsse)` : ist.map((r) => r.fp).join(' / '), ok);
+  zeile('Bollwerk-Gefecht bitgleich zu R43-Bezug (3 Läufe, Fingerabdruck alle 60 Takte)', 'gleich', ok ? `gleich (${ist.map((r) => r.schuesse).join('/')} Schüsse)` : ist.map((r) => r.fp).join(' / '), ok);
   zeile('Bollwerk-Läufe schießen (Gegenprobe: Lauf ist nicht leer)', '> 0 Schüsse | Halt: 0', `${ist[0].schuesse} / ${ist[1].schuesse} | ${ist[2].schuesse}`, ist[0].schuesse > 0 && ist[1].schuesse > 0 && ist[2].schuesse === 0);
   const varianten = [() => erstelleGefecht({}), () => erstelleGefecht({ typ: 'bollwerk' })].map((neu) => sicher(() => lauf(neu(), 'sperrfeuer', 'gerade', 3600).fp, (e) => 'WIRFT ' + e.message));
   zeile('erstelleGefecht({}) und ({ typ: "bollwerk" }) = erstelleGefecht()', 'gleich', varianten.every((v) => v === ANKER[0]) ? 'gleich' : varianten.join(' / '), varianten.every((v) => v === ANKER[0]));

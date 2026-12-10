@@ -84,3 +84,10 @@
   je Schritt auf null setzen — bleibt der Wert, liegt es an der Sim, Grenze darf angepasst werden. Gegenproben mit kleinem
   gültigem Wert statt 0 (0 legte die KI lahm). Fingerabdruck über Object.keys(zaehler) macht jedes neue Zählerfeld zum
   Ankerbruch → Zähler neuer Funktionen ins eigene Objekt. CRLF-Dateien mit Edit statt sed.
+- 2026-12-10 Runde 46 (Testrunde nach 3 Runden ohne npm test) — Beobachtung: 7 Dateien rot, „Hand schießt nicht“ sah nach
+  Fehler aus. Ursache: R43 (Gatlings nur Vollgeschoss) → 3 Boote überleben, schießen die obere Batterie kaputt → Turm in
+  tuermeAus. Änderung: je roter Zeile Zustand des Turms dumpen (tuermeAus, feuer, konto), Szenario entschärft statt Grenze
+  gelockert; Anker über „Stand mit den Schaltern zurück = alte Anker“ bewiesen (git archive + 3 Zeilen sed). Messung: alle
+  Ursachen gewollt, 0 echte Fehler; 2 Zeitzeilen nur unter Parallel-Last rot. Lehre: Balance-Änderungen brechen Tests über
+  Nebenwirkungen (Schaden, Zielwahl ≤ 2 je Ziel) — erst „wer hat den Turm abgeschaltet?“, dann Erwartung ändern; npm test
+  jede Runde laufen lassen, sonst stapeln sich Ursachen.

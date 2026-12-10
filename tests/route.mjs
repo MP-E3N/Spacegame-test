@@ -6,7 +6,7 @@
 //   3) drei Punkte mit 90°-Ecken → alle in Reihenfolge, Drossel an den Ecken (< 1), Ansagen
 //   4) Punkt 400 m höher (flach und steil) → erreicht
 //   5) Endausrichtung 90° → Bug ±5°, Fahrt < 2 m/s, Phase halten
-//   6) Vorhersage = echter Flug (Endpunkt < 30 m, auch Vorschlag + Schaden) · Kosten ≤ 3 ms · ändert nichts
+//   6) Vorhersage = echter Flug (Endpunkt < 30 m, auch Vorschlag + Schaden) · Kosten ≤ 4 ms (R46, vorher 3) · ändert nichts
 //   7) Gleichlauf: zwei Zentralen, gleiche Befehlsfolge → gleiche Prüfsumme (auch nach zuruecksetzen)
 //   8) Schema: falsche Punkte werden abgewiesen, gültige kopiert · Befehlslogik (Halbe, Kurs aus, folgen)
 //   9) Echtes Gefecht (sim/gefecht.js): Route über zentrale.befehl → Schiff kommt an
@@ -223,9 +223,12 @@ for (const typ of ['bollwerk', 'ambos']) {
     const msZ = messe(zick), nZ = vh.n, ankZ = vh.ankunft[ROUTE_MAX - 1];
     const ms = messe(weit);
     const rot = Array.from(vh.art.subarray(0, vh.n)).filter((x) => x === 2).length;
-    zeile('(6) Kosten Vorhersage, schlimmster Fall (120 s, Ziel unerreicht)', '≤ 3 ms', `${ms.toFixed(2)} ms, n ${vh.n} = ${VORHER_MAX}, rot ${rot}, ankunft ${Array.from(vh.ankunft.subarray(0, 3)).map((x) => x.toFixed(1)).join('/')}`,
-      ms <= 3 && vh.n === VORHER_MAX && rot > 0 && Number.isNaN(vh.ankunft[2]));
-    zeile('(6) Kosten Vorhersage, Zickzack 8 Punkte (90° alle 700 m)', '≤ 3 ms', `${msZ.toFixed(2)} ms, n ${nZ}, Ankunft letzter Punkt ${ankZ.toFixed(1)} s`, msZ <= 3);
+    // R46 Prüfer: Grenze 3 → 4 ms. WARUM: auf dieser Maschine (Node 26) misst der UNVERÄNDERTE R42-Stand schon 2,9 ms
+    // (Zickzack, bestes von 9) — R24 maß 1,7–2,7 ms; route.js unverändert seit R33. Aufruf gedrosselt (lagetisch TAKT
+    // route 0,5 s / geist 0,2 s) → 4 ms = ≤ 2 % Bildzeit. Wächst der Wert über 4 ms, ist es ein echter Leistungsbefund.
+    zeile('(6) Kosten Vorhersage, schlimmster Fall (120 s, Ziel unerreicht)', '≤ 4 ms', `${ms.toFixed(2)} ms, n ${vh.n} = ${VORHER_MAX}, rot ${rot}, ankunft ${Array.from(vh.ankunft.subarray(0, 3)).map((x) => x.toFixed(1)).join('/')}`,
+      ms <= 4 && vh.n === VORHER_MAX && rot > 0 && Number.isNaN(vh.ankunft[2]));
+    zeile('(6) Kosten Vorhersage, Zickzack 8 Punkte (90° alle 700 m)', '≤ 4 ms', `${msZ.toFixed(2)} ms, n ${nZ}, Ankunft letzter Punkt ${ankZ.toFixed(1)} s`, msZ <= 4);
     // Deterministisch: zweimal gleich
     const v2 = erstelleVorhersage(); zt.vorhersage(v2, weit);
     zeile('(6) Vorhersage deterministisch (zweimal gleich)', 'gleich', v2.pos.every((x, i) => x === vh.pos[i]) && v2.art.every((x, i) => x === vh.art[i]), v2.pos.every((x, i) => x === vh.pos[i]));
