@@ -7,9 +7,16 @@
 //          · wendeStimmungAn(ziele, werte) (reine Wertzuweisung, für node-Tests ohne WebGL)
 //          · R40: setzeFlakLicht(x, y, z, staerke) — auch als scene.userData.setzeFlakLicht (die Flak-Grafik kennt nur die
 //            Szene) · flakLichtWerte(basis, x, y, z, staerke, aus) (reine Rechnung, für node-Tests) · FLAK_LICHT
+//          · R47 Glasfront-Brücke: zeichnenGlas(aussenSzene, aussenKamera, innenSzene, innenKamera) — Außenwelt zuerst, dann
+//            der Innenraum ins SELBE HDR-Bild (nur Tiefe gelöscht), danach EIN Bloom + Tonemapping · flakLicht (lesbar,
+//            aktuelle Flak-Licht-Stärke 0..FLAK_LICHT.max) · glasMesswerte() → { gesamt, innen, aussen } Draw-Calls des
+//            letzten Glas-Bilds · GlasInnenPass, baueZeichner(teile) (für node-Tests mit Attrappen)
 // REGEL: Lichtanzahl UND Lichttypen bleiben fest (Shader-Neukompilierung = Ruckler) — eine Stimmung ändert nur
 //        Farben, Stärken, Uniforms, visible und die (gleich große) PMREM-Umgebung. Keine neuen Objekte je Bild.
 //        Hintergrund folgt der Kamera (weltraum.js). 'weltall' ist exakt der Zustand vor R21 (bitgleiches Bild).
+//        R47: zeichnen() ist unverändert — der Innen-Durchgang hängt als ABGESCHALTETER Pass im Komponisten (EffectComposer
+//        überspringt enabled === false) und wird nur in zeichnenGlas() für genau ein Bild eingeschaltet. Jede Szene behält
+//        ihre festen Lichter (außen Sonne + Streulicht, innen die des Raums); Sonnenschatten nur im Außen-Durchgang.
 // WARUM harte Sonne + wenig Fülllicht: im All gibt es keine Luft, die Licht streut → starke Kontraste wie im Film.
 // R40 Rumpf warm (Nutzer: Referenz „Explosionen färben den dunklen Rumpf orange“): KEIN neues Licht (Regel 5) — die
 //        vorhandene Halbkugel-Leuchte (streu) wird zur Glut hin gedreht und warm eingefärbt; nur Farbe, Stärke und
@@ -21,6 +28,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { erstelleHimmel, SONNE_RICHTUNG } from './weltraum.js';
 
 /**
@@ -97,6 +105,83 @@ export function wendeStimmungAn({ scene, sonne, streu, bloom, renderer }, s) {
   renderer.toneMappingExposure = s.belichtung;
 }
 
+/**
+ * R47 Glasfront: zweiter Durchgang ins selbe HDR-Ziel. Zeichnet die Innenszene OHNE Farb-Löschen (nur Tiefe), damit die
+ * vorher gezeichnete Außenwelt durch das Glas sichtbar bleibt; Wände/Pulte decken den Rest ab.
+ * WARUM eigener Pass statt RenderPass(clear false, clearDepth true): RenderPass löscht die Tiefe VOR setRenderTarget (trifft
+ * also das gerade gebundene Ziel), und ein Farb-Hintergrund der Szene erzwingt in three IMMER ein Farb-Löschen
+ * (WebGLBackground: forceClear) — darum Hintergrund für diesen Durchgang auf null und Tiefe erst NACH dem Binden löschen.
+ * WARUM shadowMap.autoUpdate aus: Sonnenschatten gehören nur zum Außen-Durchgang (die Brücke hat keine Schattenlichter —
+ * so bleibt es auch, falls später eins dazukommt).
+ * calls = Draw-Calls dieses Durchgangs im letzten Glas-Bild (Messung).
+ */
+export class GlasInnenPass extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false; this.enabled = false;
+    this.szene = null; this.kamera = null; this.calls = 0;
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const s = this.szene, hg = s.background, autoClear = renderer.autoClear, schatten = renderer.shadowMap.autoUpdate;
+    const vorher = renderer.info.render.calls;
+    renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; s.background = null;
+    try {
+      renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+      renderer.clearDepth();
+      renderer.render(s, this.kamera);
+    } finally {
+      s.background = hg; renderer.autoClear = autoClear; renderer.shadowMap.autoUpdate = schatten;
+    }
+    this.calls = renderer.info.render.calls - vorher;
+  }
+}
+
+/**
+ * Zeichen-Funktionen über einem Komponisten. Eigene Funktion, damit node-Tests sie mit Attrappen prüfen können (WebGL
+ * gibt es in node nicht). teile = { renderer, komponist, renderPass, innenPass, himmel, scene, camera, groesse }.
+ */
+export function baueZeichner({ renderer, komponist, renderPass, innenPass, himmel, scene, camera, groesse }) {
+  /**
+   * Bild zeichnen. R24: optional eine andere Szene/Kamera (Brücke) durch dieselbe Nachbearbeitung — WARUM derselbe
+   * Komponist: gleicher Bloom/Tonemapping-Look, kein zweites HDR-Ziel. Das Seitenverhältnis der Kamera pflegt der Aufrufer.
+   */
+  function zeichnen(szene = null, kam = null) {
+    groesse();
+    renderer.info.reset();
+    if (szene) {
+      renderPass.scene = szene; renderPass.camera = kam;
+      komponist.render();
+      renderPass.scene = scene; renderPass.camera = camera;
+      return;
+    }
+    himmel.folge(camera.position);
+    komponist.render();
+  }
+
+  /**
+   * R47 Glasfront-Brücke: Außenwelt (aussenKamera, near ≈ Glasabstand) → Innenraum (innenKamera) → EIN Bloom + Tonemapping.
+   * WARUM zwei Kameras statt einer von 0,05 bis 60 000 m: getrennte Tiefenbereiche, sonst flimmern die Rumpfkanten.
+   * WARUM gemeinsame Nachbearbeitung: innen und außen dieselbe Belichtung; Flak-Blitze blühen über die Pfostenkanten.
+   * Seitenverhältnis/Bildwinkel beider Kameras pflegt der Aufrufer (glasblick.js). Danach steht alles wieder wie für
+   * zeichnen() — auch wenn ein Durchgang wirft.
+   */
+  function zeichnenGlas(aussenSzene, aussenKamera, innenSzene, innenKamera) {
+    groesse();
+    renderer.info.reset();
+    renderPass.scene = aussenSzene; renderPass.camera = aussenKamera;
+    innenPass.szene = innenSzene; innenPass.kamera = innenKamera; innenPass.enabled = true;
+    himmel.folge(aussenKamera.position); // Hintergrund um die Glasblick-Kamera (Sonne/Planet ohne Parallaxe)
+    try {
+      komponist.render();
+    } finally {
+      innenPass.enabled = false; innenPass.szene = null; innenPass.kamera = null;
+      renderPass.scene = scene; renderPass.camera = camera;
+    }
+  }
+
+  return { zeichnen, zeichnenGlas };
+}
+
 export function erstelleRenderer(leinwand) {
   const renderer = new THREE.WebGLRenderer({ canvas: leinwand, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
@@ -150,6 +235,8 @@ export function erstelleRenderer(leinwand) {
   const komponist = new EffectComposer(renderer, ziel);
   const renderPass = new RenderPass(scene, camera);
   komponist.addPass(renderPass);
+  const innenPass = new GlasInnenPass(); // R47: abgeschaltet — nur zeichnenGlas() schaltet ihn für ein Bild ein
+  komponist.addPass(innenPass);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.6, 1.1);
   komponist.addPass(bloom);
   komponist.addPass(new OutputPass());
@@ -217,26 +304,14 @@ export function erstelleRenderer(leinwand) {
     sc.left = -rad; sc.right = rad; sc.top = rad; sc.bottom = -rad; sc.updateProjectionMatrix();
   }
 
-  /**
-   * Bild zeichnen. R24: optional eine andere Szene/Kamera (Brücke) durch dieselbe Nachbearbeitung — WARUM derselbe
-   * Komponist: gleicher Bloom/Tonemapping-Look, kein zweites HDR-Ziel. Das Seitenverhältnis der Kamera pflegt der Aufrufer.
-   */
-  function zeichnen(szene = null, kam = null) {
-    groesse();
-    renderer.info.reset();
-    if (szene) {
-      renderPass.scene = szene; renderPass.camera = kam;
-      komponist.render();
-      renderPass.scene = scene; renderPass.camera = camera;
-      return;
-    }
-    himmel.folge(camera.position);
-    komponist.render();
-  }
+  // zeichnen() wörtlich wie vor R47, nur in baueZeichner (node-prüfbar)
+  const { zeichnen, zeichnenGlas } = baueZeichner({ renderer, komponist, renderPass, innenPass, himmel, scene, camera, groesse });
 
   return {
-    renderer, scene, camera, sonne, streu, himmel, bloom, folgeSchatten, setzeSchattenRadius, zeichnen, groesse, setzeStimmung, setzeFlakLicht,
+    renderer, scene, camera, sonne, streu, himmel, bloom, folgeSchatten, setzeSchattenRadius, zeichnen, zeichnenGlas, groesse, setzeStimmung, setzeFlakLicht,
     get stimmung() { return stimmung; },
+    get flakLicht() { return flakLicht; }, // R47: Außenlicht der Glas-Brücke (glasblick.js → raum.aussenLicht)
+    glasMesswerte: () => ({ gesamt: renderer.info.render.calls, innen: innenPass.calls, aussen: renderer.info.render.calls - innenPass.calls }),
     messwerte: () => ({ drawCalls: renderer.info.render.calls, dreiecke: renderer.info.render.triangles, breite: breite * renderer.getPixelRatio(), hoehe: hoehe * renderer.getPixelRatio() }),
   };
 }
