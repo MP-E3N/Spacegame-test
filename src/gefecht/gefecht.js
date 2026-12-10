@@ -286,7 +286,7 @@ try { if (sessionStorage.getItem('schwarmfront.inBruecke')) { sessionStorage.rem
 const waffen = () => zentrale.zustand.waffen;
 // R28 (Nutzer: „eine Konsole im HUD, damit ich ganz gezielt Gegner spawnen kann“) — Taste ^ oder Knopf
 let konsoleNeustart = false;
-const konsole = erstelleKonsole({ gefecht, zentrale, neustart: () => { konsoleNeustart = true; }, meldung: zeigeMeldung, zeigerFrei: () => bruecke.zeigerFreigeben() });
+const konsole = erstelleKonsole({ gefecht, zentrale, flakGrafik: grafik, neustart: () => { konsoleNeustart = true; }, meldung: zeigeMeldung, zeigerFrei: () => bruecke.zeigerFreigeben() });
 
 // ---------------- Flak-Tasten (zusätzlich zur Flugsteuerung aus eingabe.js) ----------------
 const flakTasten = new Set();

@@ -4,7 +4,8 @@
 //        Schnellwahl-Knöpfe, Wellen/Leeren/Neu), darunter Protokoll und die alte Befehlszeile unter „Erweitert“.
 //        Befehle gehen als Sim-Befehle an gefecht.befehl (Schnittstelle I, KI-Beauftragter), wirksam an der nächsten Schrittgrenze.
 // R41: Reihe SCHROT = Regler für den Radius der Schrot-Blase (braucht zentrale; ohne Schrot-Türme gesperrt).
-// LIEFERT: erstelleKonsole({ gefecht, zentrale?, neustart?, meldung?, zeigerFrei? }) → { umschalten(an?), get offen, ausfuehren(text) → text,
+// R46: Reihe BLASE AUFBAU (0,5–3 s, Zentrale) und FLAK-GRÖSSE (50–200 %, nur Optik, flakGrafik.groesse).
+// LIEFERT: erstelleKonsole({ gefecht, zentrale?, flakGrafik?, neustart?, meldung?, zeigerFrei? }) → { umschalten(an?), get offen, ausfuehren(text) → text,
 //          spawne({ typ, anzahl, abstand, richtung }) → text }
 // BEDIENUNG: Taste ^ (bzw. ` ) oder Knopf „Konsole“ öffnet/schließt · Knöpfe anklicken · Esc schließt.
 //   Befehlszeile (Erweitert): spawn [boot|panzer] [anzahl] [abstand m] [peilung °|°r] [höhe m] · wellen an|aus · leeren · neu · hilfe
@@ -12,7 +13,8 @@
 // REGEL: liest nur; Tasten in der Zeile erreichen Flug/Flak/Menü nicht (stopPropagation am Feld). zeigerFrei() (Brücke) gibt
 //        beim Öffnen den Zeigerfang frei, damit man die Knöpfe mit der Maus trifft.
 import { zuWelt } from '../sim/ki/schiffsrahmen.js';
-import { SCHROT_RADIUS } from '../sim/waffen/flak.js';
+import { SCHROT_RADIUS, FLAK_BLASE } from '../sim/waffen/flak.js';
+import { FLAK_GROESSE } from '../grafik/waffen/flakgrafik.js';
 
 const HILFE = [
   'spawn [boot|panzer] [anzahl 1–8] [abstand m] [peilung °|°r] [höhe m]',
@@ -33,7 +35,7 @@ const SCHNELL = [
   ['Schwerer Angriff', [{ typ: 'panzer', anzahl: 2, abstand: 2500, richtung: 'voraus' }, { typ: 'boot', anzahl: 6, abstand: 1800, richtung: 'rundum' }]],
 ];
 
-export function erstelleKonsole({ gefecht, zentrale = null, neustart = null, meldung = () => {}, zeigerFrei = () => {} }) {
+export function erstelleKonsole({ gefecht, zentrale = null, flakGrafik = null, neustart = null, meldung = () => {}, zeigerFrei = () => {} }) {
   const wurzel = document.createElement('div'); wurzel.id = 'konsole';
   const knopfZeile = (gruppe, liste) => liste.map(([wert, text]) => `<button type="button" data-gruppe="${gruppe}" data-wert="${wert}">${text}</button>`).join('');
   wurzel.innerHTML =
@@ -50,6 +52,12 @@ export function erstelleKonsole({ gefecht, zentrale = null, neustart = null, mel
       // R41 (Nutzer: „Radius der Blase … per Regler im Cheat-Menü“): Abstand ab der Rumpfoberfläche
       `<div class="k-reihe k-schrot"><span>SCHROT</span><input type="range" min="${SCHROT_RADIUS.min}" max="${SCHROT_RADIUS.max}" step="10" title="Radius der Schrot-Blase ab Rumpf">` +
         '<b class="k-schrot-wert"></b></div>' +
+      // R46 (Nutzer: „Korridore auf- und abbauen“): Zeit 0 → voll bzw. voll → weg je Korridor der Explosions-Blase
+      `<div class="k-reihe k-aufbau"><span>BLASE AUFBAU</span><input type="range" min="${FLAK_BLASE.aufbau.min}" max="${FLAK_BLASE.aufbau.max}" step="${FLAK_BLASE.aufbau.schritt}" title="Auf- und Abbauzeit je Korridor der Explosions-Blase">` +
+        '<b class="k-aufbau-wert"></b></div>' +
+      // R46 (Nutzer: „Regler für die Größe der Flak-Explosionen … nur Optik“): alle Flak-Explosionen, Standard 100 %
+      `<div class="k-reihe k-groesse"><span>FLAK-GRÖSSE</span><input type="range" min="${FLAK_GROESSE.min * 100}" max="${FLAK_GROESSE.max * 100}" step="${FLAK_GROESSE.schritt * 100}" value="${FLAK_GROESSE.standard * 100}" title="Größe aller Flak-Explosionen (nur Optik, kein Schaden)">` +
+        '<b class="k-groesse-wert"></b></div>' +
     '</div>' +
     '<div class="k-log"></div>' +
     '<details class="k-erweitert"><summary>Erweitert: Befehlszeile</summary>' +
@@ -158,7 +166,49 @@ export function erstelleKonsole({ gefecht, zentrale = null, neustart = null, mel
     if (schrotWert.textContent !== t && !schrotZiehen) schrotWert.textContent = t;
   }
   schrotAnzeige();
-  setInterval(() => { if (offen) schrotAnzeige(); }, 250); // WARUM Uhr: Neustart setzt den Radius in der Sim zurück
+
+  // R46: Auf-/Abbauzeit der Blase-Korridore → Zentrale { station: 'waffen', art: 'blase', aufbau } (gedrosselt wie SCHROT,
+  // offener Wert wird beim Loslassen nachgesendet). Anzeige folgt der Sim (Neustart setzt 1,5 s).
+  const aufbauRegler = wurzel.querySelector('.k-aufbau input'), aufbauWert = wurzel.querySelector('.k-aufbau-wert');
+  let aufbauZuletzt = 0, aufbauZiehen = false;
+  const sek = (v) => (+v).toFixed(1).replace('.', ',') + ' s';
+  function aufbauSenden(endgueltig) {
+    if (!zentrale) return;
+    const jetzt = performance.now();
+    if (!endgueltig && jetzt - aufbauZuletzt < 80) return;
+    aufbauZuletzt = jetzt;
+    const r = zentrale.befehl({ station: 'waffen', art: 'blase', aufbau: aufbauRegler.valueAsNumber });
+    if (endgueltig) melde(r && r.ok === false ? 'Blase-Aufbau abgewiesen: ' + (r.grund ?? '?') : 'Blase: Korridore bauen in ' + sek(aufbauRegler.value) + ' auf und ab');
+  }
+  aufbauRegler.addEventListener('input', () => { aufbauZiehen = true; aufbauWert.textContent = sek(aufbauRegler.value); aufbauSenden(false); });
+  aufbauRegler.addEventListener('change', () => { aufbauSenden(true); aufbauZiehen = false; aufbauRegler.blur(); });
+  aufbauRegler.addEventListener('keydown', (e) => e.stopPropagation());
+  function aufbauAnzeige() {
+    const a = zentrale?.zustand.waffen.blase?.aufbau;
+    aufbauRegler.disabled = !zentrale;
+    if (aufbauZiehen) return;
+    if (Number.isFinite(a) && Math.abs(aufbauRegler.valueAsNumber - a) > 1e-6) aufbauRegler.value = a;
+    const t = sek(aufbauRegler.value);
+    if (aufbauWert.textContent !== t) aufbauWert.textContent = t;
+  }
+  aufbauAnzeige();
+
+  // R46: Flak-Größe (reine Optik) → direkt ans Grafik-Objekt, keine Zentrale. WARUM valueAsNumber: groesse muss eine Zahl
+  // sein (Text → Standard, Lichtsetzer R46). Wirkt auf neue Explosionen.
+  const groesseRegler = wurzel.querySelector('.k-groesse input'), groesseWert = wurzel.querySelector('.k-groesse-wert');
+  function groesseSetzen(endgueltig) {
+    const p = groesseRegler.valueAsNumber;
+    if (flakGrafik) flakGrafik.groesse = p / 100;
+    groesseWert.textContent = p + ' %';
+    if (endgueltig) melde(flakGrafik ? 'Flak-Explosionen ' + p + ' % groß (nur Optik)' : 'Flak-Größe: keine Flak-Grafik');
+  }
+  groesseRegler.addEventListener('input', () => groesseSetzen(false));
+  groesseRegler.addEventListener('change', () => { groesseSetzen(true); groesseRegler.blur(); });
+  groesseRegler.addEventListener('keydown', (e) => e.stopPropagation());
+  groesseRegler.disabled = !flakGrafik;
+  groesseWert.textContent = groesseRegler.value + ' %';
+
+  setInterval(() => { if (offen) { schrotAnzeige(); aufbauAnzeige(); } }, 250); // WARUM Uhr: Neustart setzt Radius/Aufbau in der Sim zurück
 
   /** Befehlszeile (Erweitert, wie R28). */
   function ausfuehren(text) {
