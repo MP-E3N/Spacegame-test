@@ -3,7 +3,8 @@
 //        Umwandlung einer Form in einen Schiffsdatensatz für Sim und Freiflug.
 // LIEFERT: BAUTEILE = { ...GESCHUETZE, ...ANTRIEBE } · FLAECHEN (welche Fläche passt) · passtAuf(typ, n) ·
 //          pruefeSchiff(form, schonNormal?) → { flug, meldungen, flugtauglich } · formZuSchiff(form) → { name, kennung, laenge, kugeln,
-//          tuerme, duesen, werte, form, versatz, schwerpunkt, masse, schub, meldungen, flugtauglich }
+//          tuerme, duesen, werte, form, versatz, schwerpunkt, masse, schub, meldungen, flugtauglich,
+//          bruecke (R47: { pos, blick } im Schiffs-Lokal | null) }
 // REGEL: rein (kein three, kein DOM). Katalogdaten NUR in geschuetze.js (Waffentechniker) und flug.js (Flugsystem);
 //        Kollisionskugeln aus kugeln.js (Schiffbauer). Schiffs-Koordinaten mit Ursprung im SCHWERPUNKT (Protokoll R19,
 //        Entscheidung 7) — sonst dreht das Schiff um einen Punkt neben sich und schlingert sichtbar.
@@ -73,5 +74,8 @@ export function formZuSchiff(roh) {
   return {
     name: (kn ? kn[2] : form.name).toUpperCase(), kennung: kn ? kn[1] : 'EF', laenge, kugeln, tuerme, duesen, werte: flug.werte, form, versatz,
     schwerpunkt: sp, masse: flug.masse, schub: flug.schub, meldungen, flugtauglich,
+    // R47: Brückenanker im SELBEN Schiffs-Lokal wie Türme und Kugeln (nach dem Schwerpunkt-Versatz) — WARUM: Glasblick-
+    // Kamera = Schiffslage × Anker; ohne Versatz säße sie einige Meter neben dem Turmkopf. Ohne Anker: null.
+    bruecke: form.bruecke ? { pos: schieb(form.bruecke.pos), blick: [...form.bruecke.blick] } : null,
   };
 }

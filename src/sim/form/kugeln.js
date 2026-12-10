@@ -46,11 +46,28 @@ function oberflaeche(k, lage, schritt) {
   return aus;
 }
 
-/** Kollisionskugeln einer Form (siehe Kopf). */
+/**
+ * Kollisionskugeln einer Form (siehe Kopf). R47: Körper mit teil ('turm' | 'kopf', Brückenturm) bekommen eigene Kugeln
+ * (höchstens TURM_KUGELN), der Rumpf die übrigen. WARUM: ein 60 m hoher Turm macht die Höhe zur dritten Achse — die
+ * Zellen wüchsen auf ~90 m und jede Rumpfkugel reichte 60 m übers Deck (TR-30: 6 Kugeln r 68 m, Felsen und Schüsse
+ * prallten im Leeren ab). Formen ohne teil rechnen genau wie vorher (bitgleich).
+ */
+export const TURM_KUGELN = 8;
 export function formKugeln(roh) {
   const form = normalisiere(roh);
   const plus = koerperListe(form).filter((x) => x.k.op === 'plus' && x.k.spanten.length >= 2);
   if (!plus.length) return [];
+  const turm = plus.filter((x) => x.k.teil), rumpf = plus.filter((x) => !x.k.teil);
+  if (!turm.length || !rumpf.length) return kugelnAus(plus, MAX_KUGELN);
+  return [...kugelnAus(rumpf, MAX_KUGELN - TURM_KUGELN, true), ...kugelnAus(turm, TURM_KUGELN, true)];
+}
+/**
+ * Kugeln um die Plus-Körper plus (koerperListe-Einträge), höchstens maxK. kasten (R47, nur Formen mit Turm): Kugel um den
+ * ganzen Quader der Zelle — Punkte-Hülle, an inneren Zellgrenzen bis zur Grenze verlängert, wenn die Haut dort weitergeht
+ * (Punkt näher als t/2). WARUM: die Kugel um die Mitte der Proben ließ Haut zwischen den Proben an Zellgrenzen frei
+ * (Lernbuch R39: Hochburg-Mittellinie nur 77 % gedeckt; TR-30-Turm 94 %). Formen ohne Turm rechnen ohne kasten (bitgleich).
+ */
+function kugelnAus(plus, maxK, kasten = false) {
   // Grobe Hülle aus den Spant-Profilen → Achsen nach Länge ordnen
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (const { k, lage } of plus) for (const s of k.spanten) for (const [x, y] of profilPunkte(s)) {
@@ -62,19 +79,29 @@ export function formKugeln(roh) {
     const punkte = plus.flatMap(({ k, lage }) => oberflaeche(k, lage, t / 2));
     // Zellen: längste Achse immer geteilt, zweite nur wenn sie mehr als 1,5 Zellen breit ist
     const nA = Math.max(1, Math.ceil(d[ach[0]] / t)), nB = d[ach[1]] > 1.5 * t ? Math.ceil(d[ach[1]] / t) : 1;
-    if (nA * nB > MAX_KUGELN * 1.5) continue; // sicher zu viele
+    if (nA * nB > maxK * 1.5) continue; // sicher zu viele
     const zellen = new Map();
     for (const p of punkte) {
       const a = Math.min(nA - 1, Math.floor((p[ach[0]] - min[ach[0]]) / (d[ach[0]] / nA || 1)));
       const b = Math.min(nB - 1, Math.floor((p[ach[1]] - min[ach[1]]) / (d[ach[1]] / nB || 1)));
       const key = a * nB + b; let z = zellen.get(key); if (!z) zellen.set(key, z = []); z.push(p);
     }
-    if (zellen.size > MAX_KUGELN) continue;
+    if (zellen.size > maxK) continue;
     const kugeln = [];
     for (const z of [...zellen.keys()].sort((a, b) => a - b).map((key) => zellen.get(key))) {
       const lo = [0, 1, 2].map((i) => Math.min(...z.map((p) => p[i]))), hi = [0, 1, 2].map((i) => Math.max(...z.map((p) => p[i])));
+      if (kasten) {
+        const p0 = z[0], ka = Math.min(nA - 1, Math.floor((p0[ach[0]] - min[ach[0]]) / (d[ach[0]] / nA || 1)));
+        const kb = Math.min(nB - 1, Math.floor((p0[ach[1]] - min[ach[1]]) / (d[ach[1]] / nB || 1)));
+        for (const [ax, k, nn] of [[ach[0], ka, nA], [ach[1], kb, nB]]) {
+          const w = d[ax] / nn, g0 = min[ax] + k * w, g1 = min[ax] + (k + 1) * w;
+          if (k > 0 && lo[ax] - g0 < t / 2) lo[ax] = g0;
+          if (k < nn - 1 && g1 - hi[ax] < t / 2) hi[ax] = g1;
+        }
+      }
       const c = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2);
       let r = 0; for (const p of z) r = Math.max(r, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
+      if (kasten) r = Math.max(r, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2);
       kugeln.push({ x: r2(c[0]), y: r2(c[1]), z: r2(c[2]), r: r2(Math.max(0.5, r) + 0.01) }); // + 1 cm: Rundung der Mitte
     }
     return kugeln;

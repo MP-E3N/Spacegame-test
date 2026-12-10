@@ -21,7 +21,7 @@ import { normalisiere, koerperListe, huelle } from '../../sim/form/form.js';
 import { koerperNetz, KNICK } from './koerper.js';
 import { boxUv } from '../schiff/bauteile.js';
 
-export const MATERIALIEN = ['rumpf', 'dunkel', 'metall', 'duese', 'schacht', 'warn'];
+export const MATERIALIEN = ['rumpf', 'dunkel', 'metall', 'duese', 'schacht', 'warn', 'glas']; // R47: glas am Ende
 // Platzhalter je Material: die CSG trägt sie als Gruppen durch, danach finden wir den Eimer über die Identität
 const PLATZ = Object.fromEntries(MATERIALIEN.map((n) => [n, new THREE.MeshBasicMaterial({ name: n })]));
 const NAME = new Map(MATERIALIEN.map((n) => [PLATZ[n], n]));

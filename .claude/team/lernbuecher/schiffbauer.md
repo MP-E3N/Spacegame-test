@@ -88,3 +88,11 @@
 - 2026-12-10 Runde 47 (Entwurf Brückenturm TR-30) — Die sichtbare Decklänge hängt am Blickwinkel nach unten, nicht an der
   Turmhöhe: bei gleichem Winkel trifft die Linie bei höherem Turm weiter vorn aufs Deck. Lehre: zuerst die Winkel mit dem
   Setbauer abstimmen, dann die Turmhöhe festlegen.
+- 2026-12-10 Runde 47 (Bau TR-30 Warte) — Beobachtung: ein 60 m hoher Turm machte die Höhe zur dritten Achse in kugeln.js
+  → 6 Kugeln mit r 68 m (Schüsse prallten 50 m über Deck ab); Turmhaut nur 94 % gedeckt. Änderung: Körper-Feld teil
+  ('turm'/'kopf') → Rumpf und Turm getrennt gekugelt, Kugel um den Zellen-Quader (an inneren Grenzen verlängert);
+  Turmkopf getrennt verschweißt (eigene Gruppe, Glasblick blendet ihn aus). Messung: 25 Kugeln r ≤ 40 m, Turmhaut 100 %,
+  Höhenfeld 99,9 %, Draw-Calls 305 (Hochburg 396, node-Zählung), dicht in Versuch 0 (Rumpf, Kopf, ganz). Lehren: neue
+  Felder nur setzen, wenn vorhanden (alte Formen bitgleich); Sichtprüfung an der echten Glasfront messen — aus dem Sitz
+  begrenzt die Brüstung den Blick (≈ 14° statt 16° → Deck erst ab 192 m); Strahl-Einordnung per Netzname, nicht per
+  Turm-Rückgabewert; nicht oben/unten gespiegelte Schiffe: Triebwerksreihen symmetrisch um die gemessene Schwerpunkthöhe.
