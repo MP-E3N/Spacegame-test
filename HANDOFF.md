@@ -3,9 +3,24 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 42 gepusht**, 2026-12-06).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 45 gepusht** 2026-12-06, R46 lokal).
 >
-> **Hier stehen geblieben (2026-12-06, Runde 45, Kurzrunde, committet + gepusht zusammen mit R43–R44):** Blase: Kegel 40° je Seite, Aufbau in 2,5 s
+> **Hier stehen geblieben (2026-12-10, Runde 46 = Teil A, Team, lokal committet, NICHT gepusht):**
+> - **Blase in Korridoren:** je Gefahrenrichtung ein Korridor, wächst in 1,5 s vom Rumpf nach außen + wird dichter, baut beim
+>   Abbau ebenso lange ab (zündet weiter), Richtung schwenkt ≤ 90 °/s. Cheat-Menü **BLASE AUFBAU** 0,5–3 s.
+> - **Zerleger** zeichnet seine 6 Teil-Explosionen gestreut (Lage, 0–0,15 s, Größe) — nur Optik, Sim bitgleich.
+> - **FLAK-GRÖSSE** 50–200 % im Cheat-Menü (alle Flak-Explosionen, nur Optik, neue Explosionen).
+> - **Action-Kamera:** anfliegende Raketen 22 → 40 % der Feed-Zeit bei Salven, Jäger bleiben ≥ 30 %.
+> - **`npm test` wieder grün** (7 Dateien seit R43 rot, alle gewollt, nachgezogen). Protokoll `.claude/team/protokolle/2026-12-10-runde46.md`.
+> - **Nutzer fragen:** Gatlings seit R43 fast wirkungslos gegen Boote (Batterie in ~10 s still) — Balance nachziehen? ·
+>   Hochburg: 20/34 Gatlings schweigen (`maxJeZiel 2`) · mehrere Korridore = mehr Explosionen (6 Richtungen 469/s) ok?
+> - **Kann:** BLASE-AUFBAU-Regler springt in der Pause zurück (wie SCHROT).
+> - **Nächste Runde = Teil B (Runde 47):** neue Brücke mit großer Glasfront (eigener Entwurf, Stil klassischer Sci-Fi-Brücken) +
+>   neuer Träger mit erhöhtem Brückenturm; bestehende Brücke/Schiffe NICHT ändern, neu + auswählbar; **erst Entwurf zeigen**,
+>   offene Frage: wo auswählbar (Gefecht, Freiflug, beides).
+> - **Regel ab R46:** `npm test` in JEDER Runde laufen lassen, auch in Kurzrunden.
+>
+> **Davor (2026-12-06, Runde 45, Kurzrunde, committet + gepusht zusammen mit R43–R44):** Blase: Kegel 40° je Seite, Aufbau in 2,5 s
 > (blase.aufbau), optische Geschosse vom Rumpf (Sim-Ereignis quelle, Grafik-Flugring in flakgrafik.js, Explosion bei Ankunft); R45b/c: nur 15 % der Explosionen mit Geschoss, 600 m/s, Schweif 5 m (FLUG in flakgrafik.js); Kopfkugeln (R45c/d) auf Nutzerwunsch wieder entfernt (R45e: zu viel im Bild).
 > flakblase.mjs grün. **npm test R43–R45 offen**, Bildprüfung Geschosse offen. Protokoll .claude/team/protokolle/2026-12-06-runde45.md.
 >

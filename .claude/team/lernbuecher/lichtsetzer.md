@@ -24,3 +24,11 @@
   das Licht der Szene statt eigener Lichter; Mindestabstand im Abstandsquadrat; auch Array-Literale in der Bildschleife sind Objekte.
 - 2026-12-06 Runde 40 — BSG-artige Sperre: Blumenkohl-Ballen als Shader-Option, Farbrampe Kern→Glut→Rand→Rauch, Funken als Striche in eigenem Vorrat, Rumpf warm über vorhandenes HemisphereLight. Erste Fassung: Lichthof überstrahlte alles, Funken zu klein → Lichthof 0,028, Ballen 1,9×, Funken 3–12 m. Lehre: Lichthof ist der stärkste Hebel, zuerst klein halten. Testdatei des Prüfers nicht selbst umbauen.
 - 2026-12-06 Runde 41 — Mindestbreite in px frisst „doppelt so groß“ in der Ferne → uMinPx 2. Dünner Rauchschweif als Band aus stehenden Segmenten statt Puff-Kette. Neue Waffen: eigene Vorräte, eigener Zufall, Füll-Flak nicht wecken.
+
+- 2026-12-10 Runde 46 (Zerleger-Streuung, Explosionsgröße) — Beobachtung: Zerleger-Muster immer derselbe Sechseck-Ring.
+  Ursache: Sim zündet fest (12°/25°, 60°-Teilung, 15/18/21 Schritte), Grafik zeichnete genau dort.
+  Änderung: Versatz/Verzögerung (negatives Alter)/Größe je Teil aus Grafik-Zufall, Nachflug-Spur zum versetzten Ballen (Knick ≤ 45°);
+  Größe als `W.skala` beim Zeichnen statt r0/rMax ändern.
+  Messung: Versatz Mittel 42 / max 81 m (< 110 m Splitter), Raster-Abweichung 0° → 14°, `groesse` 1 bitgleich in 25 Puffern.
+  Lehre: „× 1“ hält alte Werte bitgleich, Vergleich gegen die alte Datei beweist es; vor einer Warteschlange prüfen, ob der Vorrat
+  schon ein negatives Alter kennt; eigene Testdatei vor dem Start laufen lassen.

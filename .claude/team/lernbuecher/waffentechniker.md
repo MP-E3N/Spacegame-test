@@ -95,3 +95,10 @@
   Zeiger-Ring schneller umlaufen. Änderung: eigener Ring (256), Splitter-Schleife mit Vortest im Quadrat statt hypot
   (1,29 → 0,23 ms). Messung: Rate −1,7…0 %, 100 % im Band, außen 0 HP, aus bitgleich. Lehre: Test-Effekte bekommen eigene
   Vorräte statt Reserven; Stichproben brauchen eine Mindestzahl an Ereignissen.
+
+- 2026-12-10 Runde 46 (Blase-Korridore) — Beobachtung: neuer Korridor stand nach dem ersten Gegner sofort voll, ohne Gefahr sofort weg.
+  Ursache: EIN Aufbauwert fürs Feld, Zündorte vom ersten Schuss bis zum Radius, `return` vor dem Konto, ungeglättete Achse.
+  Änderung: 8 Korridor-Plätze mit eigener Stärke/Front/Achse, Zuordnung haftet je Ziel-Index, Schwenk ≤ 90 °/s, Abbau zündet weiter.
+  Messung: 0 → voll in 90 Schritten, Front 62 → 250 m, Abbau 59 → 3 → 0 je 0,25 s, +0,001…0,021 ms, Blase AUS bitgleich.
+  Lehre: Kennung über die Schritte entscheidet „schwenken oder neu“; Summen aus dt/T an der Grenze einrasten; Tests am Ausgangsstand
+  vorher laufen lassen; Kosten als Wechsel-Messung alt gegen neu.

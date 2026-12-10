@@ -48,3 +48,10 @@
   überhaupt etwas zu zeigen gibt — 10 Seeds auf einem Gefecht messen nur einen Verlauf; eine Art, die nur „feuert gerade“ kennt, fällt
   mit jeder Feuerpause aus (Turm-Bild jetzt auch „· FOLGT“). Turm-/PDC-Kamera nach hinaus() zusätzlich entlang der Turm-Hochachse aus
   dem Rumpf schieben (überlappende Kugeln).
+
+- 2026-12-10 Runde 46 (Raketen-Vorrang Action-Kamera) — Beobachtung: bei Salven zeigte der Feed Raketen nur 18–29 % der Zeit, erstes
+  Raketen-Bild 3,5–4,9 s nach Salvenstart. Ursache: 20-s-Gewöhnung, Treffer-Bündel verschluckte das Raketen-Ereignis, Abfang-Fenster
+  zu kurz (Flak fängt früher ab). Änderung: Salvenstart prio 60 + 6 s Gewöhnung, Ereignis vor das Bündel schieben, Regelung über die
+  Feed-Zeit (Raketen ≤ 42 %, Jäger-Schutz < 38 %). Messung: Raketen 22,5 → 40,1 %, Jäger gemischt 30–37 %, Reaktion −1,1 s, ohne
+  Raketen gleiche Schnittfolge (Fingerabdruck). Lehre: Anteile regeln statt Gewichte tippen; „ohne X wie heute“ per Fingerabdruck
+  belegen, neue Zufallszüge nur im X-Zweig.

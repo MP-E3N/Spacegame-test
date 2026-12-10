@@ -168,3 +168,8 @@
   (Spielobjekt, Spielziel, Messwerte) + Frühwarnung und Bau in EINEM Aufruf lief durch. Gedrosselte Regler (80 ms) verlieren
   ohne Nachsenden Werte (Bildprüfer fand es per JS-Auslösung) → offene Werte sammeln und im nächsten Bild senden.
   Umriss großer Blasen: Kamera steht in der Hülle → selbst bei kleinem Radius prüfen.
+- 2026-12-10 Runde 46 (Teil A: Blase-Korridore, Zerleger-Optik, Größenregler, Kamera-Raketen) — Ursache von P1 vor dem Kickoff am Code
+  gefunden (4 Gründe) und dem Nutzer erklärt; 4 Rückfragen in einem Dialog, Kamera-Punkt aus dem Nutzertext übernommen. Frühwarnung +
+  Bau je Experte in EINEM Aufruf, 3 Worktrees parallel, dann Prüfer: lief ohne Konflikt. Schlecht: `npm test` war seit R43 nicht
+  gelaufen → alle Experten stolperten über fremde rote Tests, der Prüfer brauchte ~19 min. Lehre: `npm test` gehört in JEDE Runde,
+  auch Kurzrunden — sonst zahlt die nächste Runde. Beim Spieltest im Pane: Viewport 1280×720 setzen, sonst sieht man nichts.
