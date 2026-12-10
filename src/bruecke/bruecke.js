@@ -2,8 +2,10 @@
 //        an die man laufen kann, um diese zu bedienen per Interaktion — man soll per Tastendruck seinen Kopf im Raum
 //        bewegen können, um herumzugucken“). Steuert Laufen, Umsehen, Posten übernehmen/verlassen, Tasten-Verteilung,
 //        Lagetisch (lagetisch.js), Pult-Schirme (schirme.js) und die Posten-Tafeln der CIC (cic.zeigePosten).
-// LIEFERT: erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende, leinwand, meldung }) →
-//          { get aktiv, umschalten(), aktualisiere(dt, zeit), zeichne(), get lenktSelbst, kamera, lagetisch, test }
+// LIEFERT: erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende, leinwand, meldung, aussen? }) →
+//          { get aktiv, umschalten(), aktualisiere(dt, zeit), zeichne(), get lenktSelbst, kamera, lagetisch, glasblick, test }
+//          R47: aussen = { pos, rot, modell, vorZeichnen?(k) } (siehe grafik/glasblick.js) — hat der Raum eine Glasfront
+//          (raum.glas) und das Modell einen Brückenanker (modell.bruecke), zeichnet zeichne() die Außenwelt durch die Scheibe.
 // BEDIENUNG: Laufen: W A S D (Umschalt = schneller), Maus = Kopf (Klick fängt den Zeiger, Esc gibt ihn frei),
 //        F am Pult = Posten übernehmen (R31, vorher E). Am Posten: Maus bedient Tafel/Tisch, Alt HALTEN = Kopf frei drehen (loslassen →
 //        Blick zurück), E oder Esc = aufstehen, Rad = Zoom. An den übrigen Posten (R37): A/D = seitlich vor dem Pult. Am Lagetisch (R25): A/D = um den Tisch gehen, W/S = Fahrtstufe,
@@ -25,6 +27,7 @@ import { erstelleBugkamera } from './bugkamera.js';
 import { erstelleGeschuetzkamera } from './geschuetzkamera.js';
 import { erstelleAussenfeed } from './aussenfeed.js';
 import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
+import { erstelleGlasblick, zeichneDurchGlas } from '../grafik/glasblick.js';
 import { RAUM } from '../grafik/bruecke/raum.js';
 import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
 
@@ -68,7 +71,7 @@ function blickWinkel(von, nach, aus) {
   return aus;
 }
 
-export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: sendeRoh, leinwand, meldung = () => {}, ton = null, turmModell = null }) {
+export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: sendeRoh, leinwand, meldung = () => {}, ton = null, turmModell = null, aussen = null }) {
   // R28 Ton: Befehle mit Klang quittieren (Wegpunkt, Priorität, Schalter) — nur, wenn angenommen
   const ALARM_NR = { gruen: 0, gelb: 1, rot: 2 };
   const sende = (b) => {
@@ -81,6 +84,8 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   };
   const kamera = new THREE.PerspectiveCamera(70, 1, 0.05, 80);
   kamera.rotation.order = 'YXZ';
+  // R47 Glasfront: Außenkamera am Brückenanker (nur bei Raum mit Glas); far wie die Außenansicht
+  const glasblick = raum.glas ? erstelleGlasblick({ nah: raum.glas.nah ?? 5, fern: bild.camera?.far ?? 60000 }) : null;
   const passeAn = () => { kamera.aspect = (leinwand.clientWidth || innerWidth) / (leinwand.clientHeight || innerHeight); kamera.updateProjectionMatrix(); };
   addEventListener('resize', passeAn); passeAn();
 
@@ -899,10 +904,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     } else h = '';
     setzeHtml(hinweis, h);
   }
-  function zeichne() { bild.zeichnen(raum.szene, kamera); }
+  // R47: mit Glasfront + Brückenanker Außenwelt durch die Scheibe (glasblick.js), sonst wie bisher nur der Raum
+  function zeichne() { if (!zeichneDurchGlas({ bild, glasblick, raum, innenKamera: kamera, aussen })) bild.zeichnen(raum.szene, kamera); }
 
   return {
-    get aktiv() { return aktiv; }, umschalten, aktualisiere, zeichne, kamera, lagetisch, effekte, glitch,
+    get aktiv() { return aktiv; }, umschalten, aktualisiere, zeichne, kamera, lagetisch, effekte, glitch, glasblick,
     /** R33c: Kopfschwanken 0..2 (1 = Standard), Regler in gefecht.js. */
     setzeSchwanken(f) { schwanken = Math.max(0, Math.min(2, +f || 0)); }, get schwanken() { return schwanken; },
     /** Treffer am Schiff (gefecht.js, je Bild): Stärke 0..1 → Kamera-Stoß, Licht-Störung (Raum), Funken + Rauch. */

@@ -27,6 +27,7 @@ import { BEISPIEL_SCHIFFE } from '../sim/form/beispiele.js';
 import { erstelleCic } from '../cic/cic.js';
 import { erstelleBruecke, BRUECKEN_VARIANTEN } from '../grafik/bruecke/raum.js';
 import { erstelleBrueckenAnsicht } from '../bruecke/bruecke.js';
+import { schluesselFuer, startVariante, naechsteVariante as folgeVariante } from './brueckenwahl.js';
 import { erstelleKonsole } from './konsole.js';
 import { erstelleTon } from '../ton/ton.js';
 import { erstelleRauschen } from './rauschen.js';
@@ -169,15 +170,35 @@ function messeFps(echt) {
 }
 // R28 (Nutzer: „erstelle eine andere Variante, gib mir eine Möglichkeit durchzuwechseln“): Wahl gemerkt, F8/Knopf wechselt
 // und lädt die Seite neu (WARUM neu laden: Raum, Lichter und Shader hängen an vielen Stellen — ein sauberer Neuaufbau ist sicherer)
-const VARIANTE_SCHLUESSEL = 'schwarmfront.brueckeVariante';
-// R31 (Nutzer: „das neue CIC ist super, nimm das bitte als Standard“): ohne gemerkte Wahl gilt B „Gefechtsstand“
-const STANDARD_VARIANTE = 'b';
-let brueckeVariante = STANDARD_VARIANTE;
-try { brueckeVariante = localStorage.getItem(VARIANTE_SCHLUESSEL) || STANDARD_VARIANTE; } catch { /* ohne Speicher: Standard */ }
-if (!BRUECKEN_VARIANTEN.some((v) => v.id === brueckeVariante)) brueckeVariante = STANDARD_VARIANTE;
+// R47 (Nutzer: „Träger gewählt → man sitzt dort“): Schiff mit Brückenanker startet in der Glasfront-Brücke; Varianten mit
+// anker: true werden bei Schiffen ohne Anker übersprungen, eigener Merk-Schlüssel je Art (brueckenwahl.js)
+const HAT_ANKER = !!modell.bruecke;
+const VARIANTE_SCHLUESSEL = schluesselFuer(HAT_ANKER);
+let brueckeVariante = null;
+try { brueckeVariante = localStorage.getItem(VARIANTE_SCHLUESSEL); } catch { /* ohne Speicher: Standard */ }
+brueckeVariante = startVariante(BRUECKEN_VARIANTEN, brueckeVariante, HAT_ANKER);
 const raum = erstelleBruecke({ renderer: bild.renderer, variante: brueckeVariante });
+// R47 Glasblick: die Außen-Effekte lesen bild.camera (Flak-Rauch: Sortierung, Sonnenrichtung, Mindest-px; Gegner: Mindest-px)
+// und der Staub wandert mit der Kamera — in der Glas-Brücke folgen beide der Glasblick-Kamera. WARUM bild.camera nachführen
+// statt die Effekte umzubauen: die Effekte halten die Kamera seit dem Erzeugen; ein Bild Verzug (sie rechnen vor dem Kopf
+// der Brückenkamera) sieht man nicht. Den Bildwinkel der Außenansicht merken und beim Hinausgehen zurückstellen
+// (kamera.js setzt ihn außer im Kino nicht selbst); near/far bleiben unberührt.
+let glasFovAussen = null;
+function folgeGlasblick(k) {
+  if (glasFovAussen === null) glasFovAussen = bild.camera.fov;
+  bild.camera.position.copy(k.position); bild.camera.quaternion.copy(k.quaternion);
+  if (bild.camera.fov !== k.fov) { bild.camera.fov = k.fov; bild.camera.updateProjectionMatrix(); }
+  bild.camera.updateMatrixWorld();
+  staub.aktualisiere(k.position, sim.z.vel);
+}
+function aussenFovZurueck() {
+  if (glasFovAussen === null) return;
+  bild.camera.fov = glasFovAussen; bild.camera.updateProjectionMatrix(); glasFovAussen = null;
+}
 const bruecke = erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, sende: (b) => zentrale.befehl(b), leinwand: bild.renderer.domElement, meldung: zeigeMeldung, ton,
-  turmModell: (i) => modell.tuerme?.[gefecht.lafetten[i]?.id] ?? null }); // R34: Geschützkamera hängt am Turm-Modell
+  turmModell: (i) => modell.tuerme?.[gefecht.lafetten[i]?.id] ?? null, // R34: Geschützkamera hängt am Turm-Modell
+  // R47: Schiffslage für den Glasblick — DIESELBEN Objekte wie für modell.darstellen (Getter: lagePos entsteht weiter unten)
+  aussen: { get pos() { return lagePos; }, get rot() { return lageRot; }, modell, vorZeichnen: folgeGlasblick } });
 bruecke.feed?.setzeRegie(kino); // R35: rechter Schirm zeigt die Action-Kamera
 // R33c: Glitch-Knopf (Schirme/Tafeln/Holo, gemerkt) und Regler-Feld (Rauschen-Stärke, Kopfschwanken, gemerkt)
 const merke = (k, v) => { try { localStorage.setItem(k, String(v)); } catch { /* ohne Speicher */ } };
@@ -269,7 +290,7 @@ rProfil.addEventListener('keydown', (e) => e.stopPropagation()); // WARUM: Pfeil
 document.body.append(glitchKnopf, reglerKnopf, reglerFeld);
 addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); bruecke.umschalten(); } });
 function naechsteVariante() {
-  const i = BRUECKEN_VARIANTEN.findIndex((v) => v.id === brueckeVariante), n = BRUECKEN_VARIANTEN[(i + 1) % BRUECKEN_VARIANTEN.length];
+  const n = BRUECKEN_VARIANTEN.find((v) => v.id === folgeVariante(BRUECKEN_VARIANTEN, brueckeVariante, HAT_ANKER)); // R47: Anker-Varianten nur mit Anker
   try { localStorage.setItem(VARIANTE_SCHLUESSEL, n.id); if (bruecke.aktiv) sessionStorage.setItem('schwarmfront.inBruecke', '1'); } catch { /* egal */ }
   window.__ohneRueckfrage = true; // die „Seite verlassen?“-Rückfrage der Brücke gilt hier nicht
   zeigeMeldung('CIC-Variante: ' + n.name + ' — lädt neu …');
@@ -578,6 +599,7 @@ function frame(jetzt) {
     bruecke.zeichne();
     setzeKinoUnschaerfe(0);
   } else {
+    aussenFovZurueck(); // R47: Bildwinkel der Außenansicht nach der Glas-Brücke
     // R36: in der Pause steht auch die Kino-Regie (offener R35-Punkt „schneidet in der Pause weiter“); freie Kamera bleibt beweglich
     kamera.update(kamera.modus() === 'kino' ? simDt : dt, lagePos, lageRot, e, rest / SCHRITT); // R35: alpha für die Kino-Regie (Gegner ruckeln sonst im Tele)
     setzeKinoUnschaerfe(kamera.modus() === 'kino' ? kino.unschaerfe ?? 0 : 0);
@@ -603,7 +625,7 @@ window.spiel = {
     flakBedienen();
     for (let i = 0; i < n; i++) { simSchritt({ ...befehl, ...(this.befehlErsatz ?? {}) }); zeit += SCHRITT; darstellen(SCHRITT, 1); kamera.update(SCHRITT, lagePos, lageRot, null, 1); }
     if (bruecke.aktiv) { bruecke.aktualisiere(SCHRITT * n, zeit); bruecke.zeichne(); setzeKinoUnschaerfe(0); }
-    else { setzeKinoUnschaerfe(kamera.modus() === 'kino' ? kino.unschaerfe ?? 0 : 0); staub.aktualisiere(bild.camera.position, sim.z.vel); bild.zeichnen(); }
+    else { aussenFovZurueck(); setzeKinoUnschaerfe(kamera.modus() === 'kino' ? kino.unschaerfe ?? 0 : 0); staub.aktualisiere(bild.camera.position, sim.z.vel); bild.zeichnen(); }
     gefechtHud(SCHRITT * n); abwehrHud(SCHRITT * n); cic.aktualisiere(SCHRITT * n);
     return { ...gefecht.zaehler, hp: Math.round(sim.z.hp), welle: angreifer.welle.nr, ...grafik.zaehler };
   },
