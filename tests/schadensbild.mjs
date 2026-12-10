@@ -240,11 +240,13 @@ if (!attrappe) {
   zeile('Schrift kleinste Größe', '≥ 18 px', statistik.minSchrift + ' px', statistik.minSchrift >= 18);
 }
 {
-  // Echtes Gefecht 60 s (Angreifer, Flak, Zentrale) → zeichnen
+  // Echtes Gefecht 120 s (Angreifer, Flak, Zentrale) → zeichnen
+  // R46 Prüfer: 60 → 120 s. WARUM: seit R44 treffen die Gatlings ~66 % (trefferPlus 8) — in 60 s kommt kein Jäger mehr
+  // durch (0 Rumpftreffer, R42: 10); in 120 s gemessen 12 Treffer.
   const g2 = erstelleGefecht(), T2 = tafelFuer(g2);
   const fb = { modus: 'sperrfeuer', feuerFrei: true, folgen: true, schirmAbstand: 800, v0: 1100 };
   let fehler = null;
-  for (let k = 0; k < 60 * 60; k++) {
+  for (let k = 0; k < 120 * 60; k++) {
     g2.schritt(DT, { hebel: k < 120 ? 1 : 0, gieren: 0 }, fb);
     if (k % 6 === 0) { const e = zeichneSicher(T2.tafel, k * DT); if (e && !fehler) fehler = e; }
   }
@@ -253,9 +255,9 @@ if (!attrappe) {
     const { zMin, zMax } = g2.zentrale.rumpf; let drin = 0;
     const n = Math.min(R.anzahl, R.liste.length);
     for (let i = 0; i < n; i++) { const e = R.liste[i]; if (e.lz > zMin - 20 && e.lz < zMax + 20 && Math.abs(e.lx) < 45 && Math.abs(e.ly) < 40) drin++; }
-    zeile('Gefecht 60 s: Ring anzahl = Treffer der Bereiche | Einschläge am Rumpf (lokal)', `gleich, > 5 | alle ${n}`, `${R.anzahl} / ${sum} | ${drin}/${n}`, R.anzahl === sum && sum > 5 && drin === n);
+    zeile('Gefecht 120 s: Ring anzahl = Treffer der Bereiche | Einschläge am Rumpf (lokal)', `gleich, > 5 | alle ${n}`, `${R.anzahl} / ${sum} | ${drin}/${n}`, R.anzahl === sum && sum > 5 && drin === n);
   }
-  zeile('Gefecht 60 s mit zeichne() alle 0,1 s', 'ohne Fehler', fehler ? fehler.message : `ok (Treffer ${g2.zentrale.zustand.bereiche.reduce((s, b) => s + b.treffer, 0)})`, !fehler);
+  zeile('Gefecht 120 s mit zeichne() alle 0,1 s', 'ohne Fehler', fehler ? fehler.message : `ok (Treffer ${g2.zentrale.zustand.bereiche.reduce((s, b) => s + b.treffer, 0)})`, !fehler);
   {
     const R = g2.zentrale.zustand.einschlaege;
     g2.zentrale.zuruecksetzen();

@@ -160,7 +160,9 @@ const HT = 9; // Gatling oben (Gier-Mitte +90°, ±103°)
 {
   const g = erstelleGefecht(), FB5 = { ...FB, hauptMunition: 'flak' }; // nur Flak: das Panzerboot (Ziel der Zuweisung) überlebt den Test
   g.befehl({ art: 'wellen', an: false }); g.schritt(DT, STILL, FB5); g.befehl({ art: 'leeren' }); g.schritt(DT, STILL, FB5);
-  g.befehl({ art: 'spawn', typ: 'boot', anzahl: 3, abstand: 1300, peilung: -Math.PI / 2, hoehe: 100 }); g.befehl({ art: 'spawn', typ: 'panzer', anzahl: 1, abstand: 1500, peilung: -Math.PI / 2, hoehe: 150 }); g.schritt(DT, STILL, FB5);
+  // R46 Prüfer: 1 statt 3 Booten. WARUM: seit R43 schießen die Gatlings nur noch Vollgeschosse (Boote × 0,15) — 3 Boote
+  // überleben 10 s und schießen die obere Batterie zusammen (Turm 9 beschädigt → tuermeAus → 0 Schuss, kein Hand-Fehler)
+  g.befehl({ art: 'spawn', typ: 'boot', anzahl: 1, abstand: 1300, peilung: -Math.PI / 2, hoehe: 100 }); g.befehl({ art: 'spawn', typ: 'panzer', anzahl: 1, abstand: 1500, peilung: -Math.PI / 2, hoehe: 150 }); g.schritt(DT, STILL, FB5);
   const t = g.flak.tuerme[HT];
   const ziel = g.angreifer.ziele.find((z) => z.aktiv && z.panzer >= 0.5) ?? g.angreifer.ziele.find((z) => z.aktiv);
   B(g, { art: 'zuweisung', tuerme: [HT], zielId: ziel.id });
@@ -258,11 +260,16 @@ function handFeuer(vorher, turm = HT, n = 240) {
 
 // ---------- 9) Zünder ----------
 // WARUM Zielfeuer: ohne Ziele schweigt die KI dort ganz (im Sperrfeuer streicht sie eine feste Wand) — nur der Hand-Turm zündet
-const FBZ = { ...FB, modus: 'zielfeuer' };
-function detonationen(zuender, reichweite = null, n = 900) {
-  const g = leer(), t = g.flak.tuerme[HT];
+// R46 Prüfer: Zünder am Hand-Turm ZT = Hauptbatterie mit Großgranate (hauptMunition 'flak'). WARUM nicht mehr die Gatling
+// HT: seit R43 schießen Gatlings nur Vollgeschosse ohne Zünder (0 Detonationen); seit R43 lädt die Hauptbatterie ohne
+// Befehl die Panzergranate (zentrale munition 'panzer') — darum 'flak' ausdrücklich. Großgranate: v0 950, Salve alle 2 s
+// (2 Rohre) → weniger Detonationen, längerer Lauf; Sollwerte aus t.v0/t.reichweite statt aus der Gatling-v0.
+const ZT = 2;
+const FBZ = { ...FB, modus: 'zielfeuer', hauptMunition: 'flak' };
+function detonationen(zuender, reichweite = null, n = 1500) {
+  const g = leer(), t = g.flak.tuerme[ZT];
   if (reichweite) B(g, { art: 'reichweite', m: reichweite });
-  hand(g, HT); g.schritt(DT, STILL, FB);
+  hand(g, ZT); g.schritt(DT, STILL, FBZ);
   const v = turmZuWelt(g, t, t.lafette.gier[0], 0.4);
   const d = [];
   for (let k = 0; k < n; k++) {
@@ -272,19 +279,20 @@ function detonationen(zuender, reichweite = null, n = 900) {
     for (const e of g.flak.ereignisse.detonationen) d.push(Math.hypot(e.pos.x - m.x, e.pos.y - m.y, e.pos.z - m.z));
   }
   d.sort((a, b) => a - b);
-  return { n: d.length, min: d[0] ?? 0, med: d[d.length >> 1] ?? 0, max: d[d.length - 1] ?? 0 };
+  return { n: d.length, min: d[0] ?? 0, med: d[d.length >> 1] ?? 0, max: d[d.length - 1] ?? 0, rw: t.reichweite };
 }
 {
+  const v0 = WAFFEN_TYP.schwer.flak.v0, g4 = 4 * v0; // Zündergrenze 4 s (FLAK.zuenderMax) = 3800 m
   const a = detonationen(800);
-  zeile('9 Zünder 800 m: Median | min–max (±8 % + Rohr)', '800 ±2 % | 720–880', `${a.med.toFixed(0)} | ${a.min.toFixed(0)}–${a.max.toFixed(0)} (${a.n})`,
-    a.n > 50 && Math.abs(a.med / 800 - 1) < 0.02 && a.min > 720 && a.max < 880);
+  zeile('9 Zünder 800 m (Großgranate): Median | min–max (±8 % + Rohr)', '800 ±2 % | 720–880', `${a.med.toFixed(0)} | ${a.min.toFixed(0)}–${a.max.toFixed(0)} (${a.n})`,
+    a.n >= 12 && Math.abs(a.med / 800 - 1) < 0.02 && a.min > 720 && a.max < 880);
   const b = detonationen(3000);
-  zeile('9 Zünder 3000 m (Reichweite 2500, Grenze 4 s = 4400 m)', '3000 ±2 %', `${b.med.toFixed(0)} | ${b.min.toFixed(0)}–${b.max.toFixed(0)}`, Math.abs(b.med / 3000 - 1) < 0.02);
+  zeile('9 Zünder 3000 m (rw 3000, Grenze 4 s = 3800 m)', '3000 ±2 %', `${b.med.toFixed(0)} | ${b.min.toFixed(0)}–${b.max.toFixed(0)} (${b.n})`, b.n >= 12 && Math.abs(b.med / 3000 - 1) < 0.02);
   const c = detonationen(7000);
-  zeile('9 Zünder 7000 m bei Reichweite 2500 → Grenze 4 s (4400 m ±8 %)', '4400 ±2 %', `${c.med.toFixed(0)} | max ${c.max.toFixed(0)}`, Math.abs(c.med / 4400 - 1) < 0.02 && c.max < 4400 * 1.09);
-  const e = detonationen(7000, 6000);
-  const grenze = 6000 / WAFFEN_TYP.flak.v0 * 1.05 * WAFFEN_TYP.flak.v0;
-  zeile('9 Zünder 7000 m bei Reichweite 6000 → Grenze rw · 1,05 = 6300 m', '6300 ±2 %', `${e.med.toFixed(0)} | max ${e.max.toFixed(0)}`, Math.abs(e.med / grenze - 1) < 0.02);
+  zeile('9 Zünder 7000 m bei rw 3000 → Grenze 4 s (3800 m ±8 %)', g4.toFixed(0) + ' ±2 %', `${c.med.toFixed(0)} | max ${c.max.toFixed(0)} (${c.n})`, c.n >= 12 && Math.abs(c.med / g4 - 1) < 0.02 && c.max < g4 * 1.09);
+  const e = detonationen(7000, 4000); // Großgranate: rw = 3000 · 4000/2500 = 4800 m
+  const grenze = e.rw * 1.05;
+  zeile('9 Zünder 7000 m bei Reichweite 4000 (rw ' + e.rw.toFixed(0) + ') → Grenze rw · 1,05', grenze.toFixed(0) + ' ±2 %', `${e.med.toFixed(0)} | max ${e.max.toFixed(0)} (${e.n})`, e.n >= 12 && Math.abs(e.med / grenze - 1) < 0.02);
 }
 
 // ---------- 10) Reichweite ----------

@@ -978,8 +978,9 @@ function einTurm(startwert, waehle, d = 1000) {
   zeile('R39 Gatling-Spur 144 FPS (Kopf-Weg 7,6 m < 12,5 m): ganze Spur = heller Teil, Lücken — Sorte 2 · 3', '12,50 m, 0',
     g144.map((e) => `${r(e?.gesamtMax)} m, ${e?.luecke}`).join(' · '), g144.every((e) => e && Math.abs(e.gesamtMax - 12.5) < 1e-3 && e.luecke === 0));
   const andere = [f60[4], f60[5], lab[0], lab[1]];
-  zeile('R39/R41: Großgranate (4) · Panzergranate (5) · Labor (0 · 1) — Länge, alles hell (Anteil 1)', '25 · 18 · 25 · 25 m',
-    andere.map((e) => r(e?.gesamtMax)).join(' · '), andere.every((e) => e && e.kernMax === e.gesamtMax) && [25, 18, 25, 25].every((L, k) => Math.abs(andere[k].gesamtMax - L) < 1e-3));
+  // R43: Panzergranate 18 → 8 m (flakgrafik SCHWER_SPUR.panzerLaenge, gewollt: der Granatenkörper trägt jetzt das Bild)
+  zeile('R39/R41/R43: Großgranate (4) · Panzergranate (5) · Labor (0 · 1) — Länge, alles hell (Anteil 1)', '25 · 8 · 25 · 25 m',
+    andere.map((e) => r(e?.gesamtMax)).join(' · '), andere.every((e) => e && e.kernMax === e.gesamtMax) && [25, 8, 25, 25].every((L, k) => Math.abs(andere[k].gesamtMax - L) < 1e-3));
   const ohne = spurMaterial(), mit = spurMaterial({ bruecke: 0.12 });
   zeile('R39 spurMaterial() ohne bruecke (Angreifer/Raketen) ohne aAnteil, mit bruecke mit', 'nein / ja',
     `${ohne.vertexShader.includes('aAnteil') ? 'ja' : 'nein'} / ${mit.vertexShader.includes('aAnteil') ? 'ja' : 'nein'}`,
