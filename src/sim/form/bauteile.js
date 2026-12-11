@@ -4,7 +4,7 @@
 // LIEFERT: BAUTEILE = { ...GESCHUETZE, ...ANTRIEBE } · FLAECHEN (welche Fläche passt) · passtAuf(typ, n) ·
 //          pruefeSchiff(form, schonNormal?) → { flug, meldungen, flugtauglich } · formZuSchiff(form) → { name, kennung, laenge, kugeln,
 //          tuerme, duesen, werte, form, versatz, schwerpunkt, masse, schub, meldungen, flugtauglich,
-//          bruecke (R47: { pos, blick } im Schiffs-Lokal | null) }
+//          bruecke (R47: { pos, blick } im Schiffs-Lokal | null; R48: aus dem Bauteil bruecke, sonst Formfeld bruecke) }
 // REGEL: rein (kein three, kein DOM). Katalogdaten NUR in geschuetze.js (Waffentechniker) und flug.js (Flugsystem);
 //        Kollisionskugeln aus kugeln.js (Schiffbauer). Schiffs-Koordinaten mit Ursprung im SCHWERPUNKT (Protokoll R19,
 //        Entscheidung 7) — sonst dreht das Schiff um einen Punkt neben sich und schlingert sichtbar.
@@ -12,8 +12,10 @@ import { normalisiere, bauteilListe, huelle, koerperListe } from './form.js';
 import { GESCHUETZE, turmAusBauteil, pruefeGeschuetze } from './geschuetze.js';
 import { ANTRIEBE, flugwerte, antriebArt } from './flug.js';
 import { formKugeln } from './kugeln.js';
+import { BRUECKE_TEILE, gueltigeBruecke, ankerAus, brueckenMeldungen } from './bruecke.js';
 
-export const BAUTEILE = { ...GESCHUETZE, ...ANTRIEBE };
+// R48: + Brücke (Kanzelmodul, höchstens eine je Schiff — bruecke.js)
+export const BAUTEILE = { ...GESCHUETZE, ...ANTRIEBE, ...BRUECKE_TEILE };
 
 /** Welche Flächennormalen ein Bauteil annimmt (Werkstatt: Geist grün/rot, Meldung). */
 const NORMALEN = { oben: [0, 1, 0], unten: [0, -1, 0], hinten: [0, 0, -1], vorn: [0, 0, 1], links: [1, 0, 0], rechts: [-1, 0, 0] };
@@ -33,7 +35,7 @@ export function pruefeSchiff(roh, schonNormal = false) {
   // Geschütz-Prüfung (WeakMap je Form-Objekt) träfe dann nie
   const form = schonNormal ? roh : normalisiere(roh);
   const flug = flugwerte(form, BAUTEILE);
-  const meldungen = [...flug.meldungen, ...pruefeGeschuetze(form)];
+  const meldungen = [...flug.meldungen, ...pruefeGeschuetze(form), ...brueckenMeldungen(form)];
   return { flug, meldungen, flugtauglich: !meldungen.some((m) => m.stufe === 'fehler') };
 }
 
@@ -71,11 +73,14 @@ export function formZuSchiff(roh) {
   // R24: beginnt der Name mit einer Kennung („SL-01 Silberlanze“), wird sie die Kennung — WARUM: sonst stand „EF SL-01
   // SILBERLANZE“ im HUD. Sonst wie bisher „EF“ (eigene Form).
   const kn = /^([A-ZÄÖÜ]{1,4}-\d{1,4})\s+(.+)$/.exec(form.name.trim());
+  // R48: Brücken-Bauteil vor dem alten Formfeld — WARUM: in der Werkstatt verschoben, soll der Anker mitwandern
+  const eb = gueltigeBruecke(form);
+  const bruecke = eb ? { pos: schieb(ankerAus(eb)), blick: [0, 0, 1] } : form.bruecke ? { pos: schieb(form.bruecke.pos), blick: [...form.bruecke.blick] } : null;
   return {
     name: (kn ? kn[2] : form.name).toUpperCase(), kennung: kn ? kn[1] : 'EF', laenge, kugeln, tuerme, duesen, werte: flug.werte, form, versatz,
     schwerpunkt: sp, masse: flug.masse, schub: flug.schub, meldungen, flugtauglich,
     // R47: Brückenanker im SELBEN Schiffs-Lokal wie Türme und Kugeln (nach dem Schwerpunkt-Versatz) — WARUM: Glasblick-
     // Kamera = Schiffslage × Anker; ohne Versatz säße sie einige Meter neben dem Turmkopf. Ohne Anker: null.
-    bruecke: form.bruecke ? { pos: schieb(form.bruecke.pos), blick: [...form.bruecke.blick] } : null,
+    bruecke,
   };
 }

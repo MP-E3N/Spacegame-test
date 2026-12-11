@@ -18,6 +18,7 @@
 //   - Codes: seitenmontage, im_rumpf, zu_dicht, auf_spiegelebene (fehler); schraeg, ueber_kante, rohre_kreuzen,
 //     kein_schussfeld (warnung). Je Bauteil und Code höchstens eine Meldung (Spiegelkopien zählen zum Original).
 import { koerperListe, huelle, profilPunkte, bauteilListe, ACHSEN } from './form.js';
+import { mitBruecke } from './bruecke.js';
 import { TURM, TURM_ZERLEGER, TURM_SCHROT, muendungenFuer } from '../schiffe/turm.js';
 
 const PI = Math.PI, VOLL = [0, PI];
@@ -66,7 +67,8 @@ const szenen = new WeakMap(); // form → Szene (WARUM: formZuSchiff ruft turmAu
 function szene(form) {
   let s = szenen.get(form);
   if (s) return s;
-  s = koerperListe(form).map(({ k, lage }) => {
+  // R48: mit den Körpern der Brücke (Bauteil) — WARUM: sonst schössen Türme durch die Kanzel und stünden in ihr
+  s = koerperListe(mitBruecke(form)).map(({ k, lage }) => {
     const sp = k.spanten, ringe = sp.map((x) => profilPunkte(x));
     // WARUM Umlaufsinn messen: normalisiere() dreht eigene Umrisse gegen den Uhrzeigersinn, Vorlagen sind es schon —
     // aber die Außen-Richtung der Mantel-Dreiecke hängt daran, und ein falsches Vorzeichen kehrt innen/außen um.

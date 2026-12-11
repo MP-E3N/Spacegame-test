@@ -14,7 +14,8 @@
 //   Körper { id, typ, op: 'plus'|'minus', mat, pos: [x,y,z], dreh: [rx,ry,rz] (Grad, Reihenfolge X→Y→Z), spiegel,
 //            spanten: [Spant] (z aufsteigend, mind. 2), teil? (R47: 'turm' | 'kopf', Brückenturm) }
 //   bruecke (R47, optional) { pos: [x,y,z] Boden-Mitte der Brücke, blick: Achse } — Form-Koordinaten; formZuSchiff
-//            verschiebt pos mit dem Schwerpunkt-Versatz.
+//            verschiebt pos mit dem Schwerpunkt-Versatz. R48: ein Bauteil typ 'bruecke' geht vor (bruecke.js).
+//   kugeln (R48, optional) 'jeKoerper' — Kollisionskugeln je Plus-Körper statt über die ganze Hülle (kugeln.js).
 //   Spant { z, b, h, x?, y?, rundung (0..1), fase (0..1), p? } — b/h = VOLLE Breite/Höhe (anders als TEILE der Werft!)
 //          ecken (Runde 21, optional, nur ohne p): [e0, e1, e2, e3] je null | { f: m } (Fase-Abstand) | { r: m } (Radius);
 //          Ecke 0 = (+x, +y), 1 = (−x, +y), 2 = (−x, −y), 3 = (+x, −y) — überschreibt rundung/fase NUR an dieser Ecke.
@@ -92,7 +93,8 @@ export function neuerKoerper(vorlage, id, { pos = [0, 0, 0], op = 'plus', mat = 
 }
 
 // ---------------- Prüfen / Normalisieren ----------------
-// R47: 'glas' = dunkles Fensterband (Brückenturm TR-30 Warte). WARUM am Ende: alte Reihenfolge bleibt.
+// R47: 'glas' = dunkles Fensterband (R47 Brückenturm der TR-30 Warte, seit R48 Kanzel des Bauteils bruecke). WARUM am Ende:
+// alte Reihenfolge bleibt.
 const MATERIALIEN = ['rumpf', 'dunkel', 'metall', 'duese', 'schacht', 'warn', 'glas'];
 // R47: Teile eines Brückenturms (Körper-Feld teil). 'kopf' = Turmkopf (Grafik: eigene Gruppe modell.turmkopf, der
 // Glasblick blendet sie aus), 'turm' = übriger Turm. Beide bekommen eigene Kollisionskugeln (kugeln.js).
@@ -125,6 +127,8 @@ export function normalisiere(form) {
       spiegel: spiegelAchsen(b?.spiegel), ...(b?.fest === true && { fest: true }),
     })),
     ...brueckeFeld(form?.bruecke),
+    // R48: Kollisionskugeln je Plus-Körper (kugeln.js) — Feld nur, wenn gesetzt (alte Formen JSON-bitgleich)
+    ...(form?.kugeln === 'jeKoerper' && { kugeln: 'jeKoerper' }),
   };
 }
 /**

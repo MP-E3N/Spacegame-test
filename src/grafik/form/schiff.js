@@ -4,7 +4,8 @@
 // LIEFERT: erstelleFormSchiff(scene, schiff, { mats, effekte }) → { name, kennung, laenge, gruppe, tuerme,
 //          darstellen(pos, rot, z, zeit, dt), drawCalls, bruecke, turmkopf } (wie erstelleBollwerk)
 //          R47: bruecke = schiff.bruecke ({ pos, blick } im Schiffs-Lokal | null) · turmkopf = THREE.Group (Kind von gruppe)
-//          mit allen Netzen des Turmkopfs (Körper teil 'kopf', eigene CSG, je Material ein Netz) | null ohne Anker · bauteilGrafik(eintrag, mats, form)
+//          mit allen Netzen des Turmkopfs (Körper teil 'kopf', eigene CSG, je Material ein Netz) | null ohne Anker
+//          R48: hat die Form ein Bauteil bruecke, ist turmkopf die Kanzel dieses Bauteils (bruecke.js) · bauteilGrafik(eintrag, mats, form)
 //          → THREE.Group in FORM-Koordinaten · steuerNamen(duesen) (Puff-Namen nach Lage) · STEUER_NAMEN
 // REGEL (Protokoll R19, Entscheidungen 7–11):
 //   - schiff = formZuSchiff(form): { name, kennung, laenge, kugeln, tuerme, duesen, werte, form, versatz, schwerpunkt }.
@@ -23,6 +24,7 @@ import { normalisiere, bauteilListe } from '../../sim/form/form.js';
 import { tiefeLaengs } from '../../sim/form/kugeln.js';
 import { BAUTEILE } from '../../sim/form/bauteile.js';
 import { turmAusBauteil } from '../../sim/form/geschuetze.js';
+import { mitBruecke, brueckenKoerper } from '../../sim/form/bruecke.js';
 
 /** Puff-Namen, die ausstattung() kennt (Zuordnung zu Drehwunsch und Querschub dort). */
 export const STEUER_NAMEN = ['bugL', 'bugR', 'bugO', 'bugU', 'heckL', 'heckR', 'heckO', 'heckU', 'podLO', 'podLU', 'podRO', 'podRU'];
@@ -85,7 +87,14 @@ export function bauteilGrafik(eintrag, mats = materialien(), form = null) {
     return g;
   }
   const eimer = leereEimer();
-  bauteilInEimer(eintrag, eimer, form);
+  if (kat?.art === 'bruecke') {
+    // R48: Kanzelmodul — EINMAL am Ursprung verschweißt, dann verschoben. WARUM: die Werkstatt baut den Geist bei jedem
+    // Mausschritt neu; je Lage eine CSG (≈ 40 ms) hätte geruckelt und den Zwischenspeicher wachsen lassen.
+    let h = ablageHuelle.get('bruecke@0');
+    if (!h) { h = formGeometrie({ name: 'Brücke', koerper: brueckenKoerper({ ...eintrag, p: [0, 0, 0] }) }, { pruefen: false }); ablageHuelle.set('bruecke@0', h); }
+    const m = new THREE.Matrix4().makeTranslation(eintrag.p[0], eintrag.p[1], eintrag.p[2]);
+    for (const [name, geo] of Object.entries(h)) (eimer[name] ?? eimer.rumpf).push(nur(geo.clone()).applyMatrix4(m));
+  } else bauteilInEimer(eintrag, eimer, form);
   fuegeZusammen(eimer, mats, g, 'bauteil');
   return g;
 }
@@ -135,8 +144,10 @@ export function erstelleFormSchiff(scene, schiff, { mats = materialien(), effekt
   // R47: mit Brückenanker werden die Turmkopf-Körper (teil 'kopf') getrennt verschweißt → eigene Gruppe turmkopf. WARUM:
   // der Glasblick (Lichtsetzer) blendet sie für den Außen-Durchgang aus — die Kamera steht in ihr und sähe sonst die
   // Innenseiten. Ohne Anker bleibt alles ein Netz je Material wie bisher.
-  const kopfK = schiff.bruecke ? form.koerper.filter((k) => k.teil === 'kopf') : [];
-  const huelle = verschweisst(kopfK.length ? { ...form, koerper: form.koerper.filter((k) => k.teil !== 'kopf') } : form);
+  // R48: die Kanzel des Bauteils bruecke kommt als Körper mit teil 'kopf' dazu (mitBruecke) — sie bildet dann turmkopf
+  const kopfK = schiff.bruecke ? mitBruecke(form).koerper.filter((k) => k.teil === 'kopf') : [];
+  const ohneKopf = schiff.bruecke ? form.koerper.filter((k) => k.teil !== 'kopf') : form.koerper;
+  const huelle = verschweisst(ohneKopf.length < form.koerper.length ? { ...form, koerper: ohneKopf } : form);
   for (const [name, g] of Object.entries(huelle)) (eimer[name] ?? eimer.rumpf).push(nur(g.clone()).applyMatrix4(m4));
   let turmkopf = null;
   if (kopfK.length) {
