@@ -2,6 +2,7 @@
 //        Reine Rechnung: ohne three, ohne DOM, ohne Zufall.
 // LIEFERT: formKugeln(form) → [{ x, y, z, r }] (Form-Koordinaten; formZuSchiff verschiebt sie um den Versatz)
 //          · punktInForm(form, p) → true/false (in einem Plus- und in keinem Minus-Körper) · tiefeLaengs(form, p, n, max)
+//          · MAX_KUGELN_JE_KOERPER (R48)
 // REGEL: Die Hülle aller Plus-Körper (mit Spiegelkopien) wird in Zellen geteilt: Kantenlänge t entlang der längsten
 //        Achse, bei breiten Formen auch entlang der zweiten. Je belegter Zelle EINE Kugel um die Oberflächenpunkte der
 //        Zelle (Mitte = Mitte ihrer Punkte, Radius = weitester Punkt). WARUM Zellen statt einer Kugel je Körper: ein
@@ -9,7 +10,10 @@
 //        Oberflächenpunkte: Profilpunkte jedes Spants, Kanten und Abschnitte so unterteilt, dass kein Abstand > t/2 ist —
 //        jede Zelle deckt damit ihre Hülle ganz (Deckung wie tests/schiffe.mjs). Minus-Körper zählen nicht (lieber zu groß).
 //        Höchstens MAX_KUGELN Kugeln (sonst wird t vergrößert).
+//        R48: Formfeld kugeln 'jeKoerper' → Kugeln je Plus-Körper (kugelnJeKoerper). Die Körper der Brücke (Bauteil,
+//        bruecke.js) zählen mit. punktInForm sieht NUR die Formkörper (ohne Brücke).
 import { normalisiere, koerperListe, profilPunkte, wendeK } from './form.js';
+import { mitBruecke } from './bruecke.js';
 
 export const MAX_KUGELN = 48;
 const T_MIN = 2; // m — kleinste Zelle (WARUM: kleiner bringt der Kollision nichts, kostet aber Kugeln)
@@ -54,9 +58,11 @@ function oberflaeche(k, lage, schritt) {
  */
 export const TURM_KUGELN = 8;
 export function formKugeln(roh) {
-  const form = normalisiere(roh);
+  // WARUM mitBruecke: die Kanzel ist ein Bauteil, wird aber getroffen wie Rumpf (ohne Brücke: dasselbe Objekt, bitgleich)
+  const form = mitBruecke(normalisiere(roh));
   const plus = koerperListe(form).filter((x) => x.k.op === 'plus' && x.k.spanten.length >= 2);
   if (!plus.length) return [];
+  if (form.kugeln === 'jeKoerper') return kugelnJeKoerper(plus, MAX_KUGELN_JE_KOERPER);
   const turm = plus.filter((x) => x.k.teil), rumpf = plus.filter((x) => !x.k.teil);
   if (!turm.length || !rumpf.length) return kugelnAus(plus, MAX_KUGELN);
   return [...kugelnAus(rumpf, MAX_KUGELN - TURM_KUGELN, true), ...kugelnAus(turm, TURM_KUGELN, true)];
@@ -109,6 +115,53 @@ function kugelnAus(plus, maxK, kasten = false) {
   // Rückfall (kommt praktisch nicht vor): eine Kugel um alles
   const c = [0, 1, 2].map((i) => (min[i] + max[i]) / 2);
   return [{ x: r2(c[0]), y: r2(c[1]), z: r2(c[2]), r: r2(Math.hypot(...d) / 2 + 0.01) }];
+}
+
+// ---------------- Kugeln je Körper (R48) ----------------
+/**
+ * R48 (Risiko aus dem Entwurf A1): Formen aus abgesetzten Teilkörpern (Kern, Kapseln an Stegen) haben Lücken. Kugeln über
+ * die ganze Hülle überbrücken sie — Schüsse durch die Lücke träfen. Darum hier je Plus-Körper (Spiegelkopien einzeln)
+ * eigene Zellen mit EINER Zellänge L für alle Körper (mindestens die Dicke des Körpers): längste Achse in ⌈Länge / L⌉
+ * Teile, die zweite nur bei flachen Körpern (Breite > 3 · Dicke); L wächst, bis höchstens maxK Kugeln entstehen.
+ * WARUM gleiche Länge statt gleichem Anteil: sonst bekamen dünne Stangen viele kleine Kugeln und Kern und Schale wenige
+ * riesige (Messung R48: Woge-Schale r 52 m, reichte 20 m in die Lücke). Kugel je Zelle um die Mitte ihrer Hautpunkte, Radius =
+ * weitester Punkt + HAUT_RAND. WARUM Punkte statt Zellquader (kasten): der Quader einer runden Kapsel reicht mit seinen
+ * Ecken weit in die Lücke; Punkte im Abstand ≤ 1 m und 0,75 m Rand decken die Haut trotzdem lückenlos (jeder Hautpunkt
+ * liegt ≤ 0,71 m neben einem Probenpunkt).
+ */
+export const MAX_KUGELN_JE_KOERPER = 64; // = Uniform-Feld der Blasengrafik (blasengrafik.js MAX_KUGELN)
+const HAUT_SCHRITT = 1, HAUT_RAND = 0.75;
+function kugelnJeKoerper(plus, maxK) {
+  const info = plus.map(({ k, lage }) => {
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (const s of k.spanten) for (const [x, y] of profilPunkte(s)) {
+      const p = wendeK(lage, [x, y, s.z]); for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], p[i]); max[i] = Math.max(max[i], p[i]); }
+    }
+    const d = [0, 1, 2].map((i) => max[i] - min[i]), ach = [0, 1, 2].sort((a, b) => d[b] - d[a]);
+    return { k, lage, min, d, ach };
+  });
+  const teilung = (e, L) => {
+    const t = Math.max(L, e.d[e.ach[2]]), nA = Math.max(1, Math.ceil(e.d[e.ach[0]] / t - 1e-9));
+    const nB = e.d[e.ach[1]] > 3 * e.d[e.ach[2]] ? Math.max(1, Math.ceil(e.d[e.ach[1]] / t - 1e-9)) : 1;
+    return [nA, nB];
+  };
+  let f = T_MIN;
+  for (let v = 0; v < 80 && info.reduce((n, e) => { const [a, b] = teilung(e, f); return n + a * b; }, 0) > maxK; v++) f *= 1.05;
+  const kugeln = [];
+  for (const e of info) {
+    const [nA, nB] = teilung(e, f), A = e.ach[0], B = e.ach[1], zellen = new Map();
+    for (const p of oberflaeche(e.k, e.lage, HAUT_SCHRITT)) {
+      const a = Math.min(nA - 1, Math.floor((p[A] - e.min[A]) / (e.d[A] / nA || 1))), b = Math.min(nB - 1, Math.floor((p[B] - e.min[B]) / (e.d[B] / nB || 1)));
+      const key = a * nB + b; let z = zellen.get(key); if (!z) zellen.set(key, z = []); z.push(p);
+    }
+    for (const z of [...zellen.keys()].sort((a, b) => a - b).map((key) => zellen.get(key))) {
+      const lo = [0, 1, 2].map((i) => Math.min(...z.map((p) => p[i]))), hi = [0, 1, 2].map((i) => Math.max(...z.map((p) => p[i])));
+      const c = [0, 1, 2].map((i) => r2((lo[i] + hi[i]) / 2));
+      let r = 0; for (const p of z) r = Math.max(r, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
+      kugeln.push({ x: c[0], y: c[1], z: c[2], r: r2(r + HAUT_RAND + 0.01) });
+    }
+  }
+  return kugeln;
 }
 
 // ---------------- Innen-Test ----------------

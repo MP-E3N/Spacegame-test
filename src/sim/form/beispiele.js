@@ -1,12 +1,12 @@
 // ZWECK: Drei Beispielformen der Form-Werkstatt (Runde 16) — Startinhalt der Werkstatt und Testvorlage.
 // LIEFERT: BEISPIEL_FORMEN = [Brückenturm, Rumpfstück eckig → rund, Triebwerksgondel] (Formen wie form.js)
-//          · BEISPIEL_SCHIFFE = [SL-01 Silberlanze, TR-20 Hochburg, TR-30 Warte] (Runde 23/39/47: ganze Schiffe mit Bauteilen,
+//          · BEISPIEL_SCHIFFE = [SL-01 Silberlanze, TR-20 Hochburg, TR-30 Woge] (Runde 23/39/48: ganze Schiffe mit Bauteilen,
 //            für formZuSchiff/Gefecht; NICHT im Werkstatt-Startinhalt — BEISPIEL_FORMEN bleibt unverändert,
-//            tests/silberlanze.mjs + tests/traeger.mjs + tests/warte.mjs)
+//            tests/silberlanze.mjs + tests/traeger.mjs + tests/warte.mjs). R48: die Woge ersetzt die TR-30 Warte (E-R48-2).
 // REGEL: ohne three. Jede Form zeigt etwas anderes: Spiegel, Plus/Minus, Drehung, mehrere Vorlagen, Rundung ↔ Fase.
 //        Jede Form dockt über formZuModul() in der Werft an (Andockpunkte nach Werft E1/E2/E9). Stil: industriell,
-//        kantig, gepanzert, keine Fenster (Brücke ohne Glas), eigene Entwürfe. Ausnahme R47 (Nutzerwunsch): das Glasband
-//        des Brückenturms der TR-30 Warte (Material 'glas', Brückenanker im Feld bruecke).
+//        kantig, gepanzert, keine Fenster (Brücke ohne Glas), eigene Entwürfe. Ausnahme R47/R48 (Nutzerwunsch): Glas nur in der
+//        Kanzel — bei der TR-30 Woge das Bauteil bruecke (bruecke.js), Rundungen als Formsprache.
 //        Spant { z, b, h, x?, y?, rundung, fase } — b/h VOLLE Maße. Körper-Z = Loft-Richtung; dreh [−90, 0, 0] stellt
 //        einen Körper senkrecht (Körper-+Z → Form-+Y).
 const S = (z, b, h, { rundung = 0, fase = 0, x = 0, y = 0 } = {}) => ({ z, b, h, rundung, fase, ...(x && { x }), ...(y && { y }) });
@@ -220,110 +220,108 @@ const HOCHBURG = {
   ],
 };
 
-// ---------- 6) TR-30 Warte (Runde 47, Nutzer: „neuer Träger, dessen Brücke so sitzt, dass man das Schiff überblickt“) ----
-// Entwurf: .claude/team/protokolle/r47-entwurf/traeger.md (Nutzer-Wahl: Turm mittig im hinteren Drittel, 480 m, Brücke V2).
-// EIN kantiger Pfeilrumpf (Deck oben y 14, Kiel unten y −24 — anders als die Hochburg NICHT oben/unten gespiegelt) mit
-// Startgraben im Deck (oben offen, vorn als Tunnel durch den Bug = Bugmaul), zwei Seitenhangars mit Warnrahmen, Kielfinne,
-// Triebwerksblock am Heck und hohem Brückenturm (Sockel, gepanzerter Schaft, Turmkopf mit gerahmtem Glasband, Mast dahinter).
-// Turmkopf-Körper tragen teil 'kopf' (Grafik: eigene Gruppe modell.turmkopf), der übrige Turm teil 'turm' (eigene Kugeln).
-// WARUM Triebwerke auf Schwerpunkthöhe (WT_Y): das Schiff ist oben/unten nicht gespiegelt — sonst Warnung schub_versatz.
-// Brückenanker: Boden-Mitte der Kanzel (Setbauer V2: Raum 15 × 11 × 4,2 m, Glasmitte 5,5 m vor dem Anker).
+// ---------- 6) TR-30 Woge (Runde 48, ersetzt die TR-30 Warte — E-R48-2; Nutzer-Wahl A1) ------------------------------
+// Entwurf: .claude/team/protokolle/r48-entwurf/traeger.md (Nachtrag A1: „Kern + Kapselgondeln an Bogenstegen“; Nutzer:
+// „nicht nur 2 große Körper, sondern auch Teilkörper, die zusammengefügt werden“). Rundungen als Formsprache, kein Bug,
+// keine Bordwand: flacher Linsenkern (Stadion-Querschnitt), Sensorkopf am Hals, Heckmodul am Hals, Rückenschale „Woge“
+// mit Stufenkinn, je Seite eine Hangarkapsel und eine Triebwerkskapsel (Stange dazwischen) an gewölbten Bogenstegen.
+// Die Kanzel ist das Bauteil bruecke (bruecke.js, E-R48-3) — es steht auf dem Kinn; das Kinn bleibt Rumpfkörper.
+// WARUM Teilkörper höchstens 1 m ineinander: die Masse zählt je Körper (flug.js) — Muffen und Bänder sind deshalb Spanten
+// desselben Körpers, keine umschließenden Ringe (Messung Entwurf: Klammerringe zählten 7 500 m³ doppelt).
+// WARUM kugeln 'jeKoerper': Kugeln über die ganze Hülle überbrückten die Lücke Kern ↔ Kapseln (Schüsse träfen ins Leere).
+// WARUM Triebwerke auf Schwerpunkthöhe (WOGE_WT_Y, gemessen, Fixpunkt): Woge und Kanzel liegen nur oben.
 nr = 0; bt = 0;
-const KT = (teil, ...a) => ({ ...K(...a), teil });
-/** Rumpf-Spant mit Deck-Oberkante oben, Unterkante unten; Fase oben fo, unten fu (Meter, je Ecke — Kiel-Schrägen). */
-const RU = (z, b, oben, unten, fo = 1.5, fu = 12) => ({ z, b, h: oben - unten, rundung: 0, fase: 0, y: (oben + unten) / 2,
-  ecken: [{ f: fo }, { f: fo }, { f: fu }, { f: fu }] });
-/** Wie LANG, aber mit Ecken-Fasen (linear). WARUM eigene: LANG kennt ecken nicht — Zwischenspanten wären sonst knickig. */
-const LANG_E = (sp, schritt, off = 0) => sp.flatMap((b, i) => {
+/** Spant mit Eck-Radien: Oberkante oben, Unterkante unten, Radius oben rO / unten rU (m), Mitte x. Stadion = rO = rU = h/2. */
+const RS = (z, b, oben, unten, rO = (oben - unten) / 2, rU = rO, x = 0) => ({ z, b, h: oben - unten, rundung: 0, fase: 0, ...(x && { x }),
+  y: (oben + unten) / 2, ecken: [{ r: rO }, { r: rO }, { r: rU }, { r: rU }] });
+const rr = (v) => Math.round(v * 1000) / 1000;
+/** Zwischenspant bei z (linear, auch die Eck-Radien). */
+const RS_BEI = (sp, z) => {
+  let i = 0; while (i < sp.length - 2 && z > sp[i + 1].z) i++;
+  const a = sp[i], b = sp[i + 1], t = (z - a.z) / (b.z - a.z), m = (f) => rr((a[f] ?? 0) + ((b[f] ?? 0) - (a[f] ?? 0)) * t);
+  return { z, b: m('b'), h: m('h'), rundung: 0, fase: 0, ...(m('x') && { x: m('x') }), y: m('y'), ecken: a.ecken.map((e, j) => ({ r: rr(e.r + (b.ecken[j].r - e.r) * t) })) };
+};
+/** Wie LANG, aber mit Eck-Radien: Zwischenspanten alle schritt m (Lernbuch R39: lange Dreiecke lassen das CSG lecken). */
+const LANG_R = (sp, schritt, off = 0) => sp.flatMap((b, i) => {
   if (!i) return [b];
-  const a = sp[i - 1], aus = [], m = (x, y, t) => x + (y - x) * t;
-  for (let z = Math.ceil((a.z + off) / schritt) * schritt - off; z < b.z - 0.5; z += schritt) {
-    if (z <= a.z + 0.5) continue;
-    const t = (z - a.z) / (b.z - a.z);
-    aus.push({ z, b: m(a.b, b.b, t), h: m(a.h, b.h, t), rundung: 0, fase: 0, y: m(a.y, b.y, t), ecken: a.ecken.map((e, j) => ({ f: m(e.f, b.ecken[j].f, t) })) });
-  }
+  const a = sp[i - 1], aus = [];
+  for (let z = Math.ceil((a.z + off) / schritt) * schritt - off; z < b.z - 0.5; z += schritt) if (z > a.z + 0.5) aus.push(RS_BEI([a, b], z));
   return [...aus, b];
 });
-// Turmkopf (Setbauer V2 „Kommandokanzel“, außen ≈ 17 × 13 × 5,5 m): Front = 5 Facetten à 3,5 m (Glas 3,2 m + Pfosten),
-// je 25° geknickt, Mittelfacette bei z KOPF_Z. Glasband y 58,45 … 61,95 (Brüstung 0,45 über dem Boden y 58).
-const KOPF_Z = -104, KOPF_U = 57.4, KOPF_O = 62.9, FW = 3.5, RAD = Math.PI / 180;
-// Facetten der Backbordseite (x ≥ 0): Mitte, 25°, 50° — Mittelpunkt [x, z] und Gierwinkel (Körper-Z = Flächennormale)
-const FACETTEN = (() => {
-  const aus = [{ x: 0, z: KOPF_Z, gier: 0 }];
-  let x = FW / 2, z = KOPF_Z;
-  for (const g of [25, 50]) {
-    const dx = FW * Math.cos(g * RAD), dz = FW * Math.sin(g * RAD);
-    aus.push({ x: x + dx / 2, z: z - dz / 2, gier: g }); x += dx; z -= dz;
+/** Bänder (0,6 m Panzerring, 4 m breit) als Spanten DESSELBEN Körpers bei den z in zs. */
+const BAENDER = (sp, zs, d = 0.6) => {
+  const neu = [];
+  for (const zc of zs) for (const [dz, auf] of [[-2.1, 0], [-2, d], [2, d], [2.1, 0]]) {
+    const s = RS_BEI(sp, zc + dz);
+    neu.push(auf ? { ...s, b: rr(s.b + 2 * auf), h: rr(s.h + 2 * auf), ecken: s.ecken.map((e) => ({ r: rr(e.r + auf) })) } : s);
   }
-  aus.ende = [x, z];                                               // äußerer Glasrand: x ±7,17, z −108,16
-  return aus;
-})();
-const KOPF_SP = (z, b) => ({ z, b, h: KOPF_O - KOPF_U, rundung: 0, fase: 0, y: (KOPF_O + KOPF_U) / 2, ecken: [0, 1, 2, 3].map(() => ({ f: 0.35 })) });
-/**
- * Aussparung an einer Facette (Minus, Körper um die Hochachse gedreht): quer t0 … t1 entlang der Facette, tief d0 (in
- * den Kopf) … +1 m (davor), Höhe u … o. spiegel x bei den Seitenfacetten.
- */
-const FENSTER = (f, mat, t0, t1, d0, u, o) => KT('kopf', 'quader', [S(d0, t1 - t0, o - u, { x: (t0 + t1) / 2, y: (o + u) / 2 }), S(1, t1 - t0, o - u, { x: (t0 + t1) / 2, y: (o + u) / 2 })],
-  { op: 'minus', mat, pos: [f.x, 0, f.z], dreh: [0, f.gier, 0], spiegel: f.gier ? ['x'] : [] });
-// Schaft: senkrecht verjüngt (unten 16 × 14, oben 12,5 × 11), Mitte z −116; Bänder bei y 33 und 46 aus derselben Verjüngung
-const SCHAFT_U = 21.5, SCHAFT_O = 57.6, SCHAFT_Z = -116;
-const SCHAFT_BAND = (y) => { const t = (y - SCHAFT_U) / (SCHAFT_O - SCHAFT_U), b = 16 - 3.5 * t + 0.6, d = 14 - 3 * t + 0.6;
-  return KT('turm', 'platte', [S(y - 1, b, d, { fase: 0.15 }), S(y + 1, b, d, { fase: 0.15 })], { mat: 'dunkel', pos: [0, 0, SCHAFT_Z], dreh: AUF }); };
+  return [...sp.filter((s) => !zs.some((zc) => Math.abs(s.z - zc) <= 2.2)), ...neu].sort((a, b) => a.z - b.z);
+};
 const UNTEN = [0, -1, 0];
-// Höhe der Triebwerke = Schwerpunkthöhe ohne Haupttriebwerke (gemessen; Fixpunkt — 3 Reihen symmetrisch dazu)
-const WT_Y = -4.5, WT_D = 11;
-const NAHT3 = (z) => K('quader', [S(z - 0.4, 100, 1.2, { y: 14 }), S(z + 0.4, 100, 1.2, { y: 14 })], { op: 'minus', mat: 'schacht' });
-const WARTE = {
-  name: 'TR-30 Warte', version: 1, art: 'rumpf',
+const XK = 76;                          // Kapsel-Mitte (x)
+const YK = 21, ZA = -40;                // Kanzelboden (Anker y) und Anker z — Kinn-Oberkante = YK − 0,4 (Bauteil-Fuß)
+const WOGE_WT_Y = 1.83;                 // Schwerpunkthöhe (gemessen) — 2 Reihen Triebwerke symmetrisch dazu
+const WT_A = 5.5;                       // Reihenabstand zur Schwerpunkthöhe
+const KERN = LANG_R([RS(-168, 24, 7, -7), RS(-160, 50, 12, -12), RS(-146, 64, 15, -15), RS(60, 64, 15, -15), RS(130, 56, 13.5, -13.5),
+  RS(158, 40, 10, -10), RS(172, 16, 5, -5)], 25, 3);
+const KAPSEL_V = (x) => BAENDER([RS(-6, 12, 5, -5, 5, 5, x), RS(4, 26, 11, -11, 11, 11, x), RS(18, 34, 16, -16, 16, 16, x), RS(104, 34, 16, -16, 16, 16, x),
+  RS(110, 32, 15, -15, 14, 14, x), RS(112, 30, 14, -14, 12, 12, x)], [30, 88]);
+const KAPSEL_H = (x) => BAENDER([RS(-206, 30, 14, -14, 14, 14, x), RS(-204, 36, 17, -17, 17, 17, x), RS(-199, 36, 17, -17, 17, 17, x), RS(-198, 34, 16, -16, 16, 16, x),
+  RS(-80, 34, 16, -16, 16, 16, x), RS(-64, 26, 10, -10, 10, 10, x), RS(-56, 12, 5, -5, 5, 5, x)], [-165, -130, -100]);
+/** Bogensteg vom Kern (x 31) zur Kapsel (x 60), gewölbt nach oben; Körper-Z = Form-+X (dreh 90° um Y). */
+const BOGEN = (z) => K('rumpf', [RS(31, 14, 5, -5, 3, 3), RS(38, 12, 9, 0, 3, 3), RS(45.5, 11, 11, 2.5, 3, 3), RS(53, 12, 9, 0, 3, 3), RS(60, 14, 5, -5, 3, 3)],
+  { mat: 'dunkel', pos: [0, 0, z], dreh: [0, 90, 0], spiegel: ['x'] });
+/** Segmentnaht quer über Ober- und Unterseite des Kerns (0,6 m tief). WARUM Details als Minus: Plus-Körper kosten Kugeln (je Körper). */
+const NAHT_W = (z) => K('quader', [S(z - 0.4, 70, 1.2, { y: 15 }), S(z + 0.4, 70, 1.2, { y: 15 })], { op: 'minus', mat: 'schacht', spiegel: ['y'] });
+const WOGE = {
+  name: 'TR-30 Woge', version: 1, art: 'rumpf', kugeln: 'jeKoerper',
   koerper: [
-    // Pfeilrumpf: schmales Heck im Triebwerksblock → volle Breite 96 m → Pfeilbug; Kiel-Schrägen 12 m, Deckkanten 1,5 m
-    K('rumpf', LANG_E([RU(-200, 70, 14, -17, 1.5, 9), RU(-150, 96, 14, -24), RU(100, 96, 14, -24), RU(140, 88, 14, -22, 1.5, 11),
-      RU(200, 60, 14, -12, 1.5, 8), RU(250, 34, 12.5, -1.5, 1.2, 4)], 30, 7)),
-    K('quader', [F(-233, 82, 38.5, 0.12, { y: -3.25 }), F(-190, 82, 38.5, 0.12, { y: -3.25 })]),                                       // Triebwerksblock
-    // Startgraben (oben offen), Mittellinie im Grabenboden, Warnrahmen am Grabenende; vorn Tunnel durch den Bug + Bugmaul
-    K('quader', LANG([S(-60, 24, 14, { y: 13 }), S(198, 24, 14, { y: 13 })], 20, 3), { op: 'minus', mat: 'schacht' }),
-    K('quader', LANG([S(-56, 1.2, 1, { y: 6 }), S(194, 1.2, 1, { y: 6 })], 20, 9), { op: 'minus', mat: 'warn' }),
-    K('quader', [S(-62, 27, 17, { y: 13.5 }), S(-58.5, 27, 17, { y: 13.5 })], { op: 'minus', mat: 'warn' }),
-    K('quader', [S(196, 23, 4.8, { y: 8 }), S(252, 23, 4.8, { y: 8 })], { op: 'minus', mat: 'schacht' }),
-    K('quader', [S(248, 26, 7.4, { y: 8 }), S(252, 26, 7.4, { y: 8 })], { op: 'minus', mat: 'warn' }),
-    // Seitenhangars Bb/Stb mit Warnrahmen
-    K('quader', [S(-40, 10, 12, { x: 45 }), S(20, 10, 12, { x: 45 })], { op: 'minus', mat: 'schacht', spiegel: ['x'] }),
-    K('quader', [S(-42, 3, 15, { x: 48.5 }), S(22, 3, 15, { x: 48.5 })], { op: 'minus', mat: 'warn', spiegel: ['x'] }),
-    // Kielfinne (Sensoren), Segmentnähte quer übers Deck
-    K('trapez', [S(-45, 4, 3, { fase: 0.2, y: -23.5 }), S(-28, 8, 9, { fase: 0.2, y: -26.5 }), S(45, 8, 9, { fase: 0.2, y: -26.5 }),
-      S(62, 4, 3, { fase: 0.2, y: -23.5 })], { mat: 'dunkel' }),
-    NAHT3(-28), NAHT3(65),
-    // Brückenturm: Sockel (vorn/hinten abgeschrägt), Schaft, zwei Panzerbänder
-    KT('turm', 'trapez', [S(-131, 26, 0.6, { y: 13.3 }), S(-125, 26, 9, { y: 17.5 }), S(-100, 26, 9, { y: 17.5 }), S(-94, 26, 0.6, { y: 13.3 })]),
-    KT('turm', 'trapez', [S(SCHAFT_U, 16, 14, { fase: 0.15 }), S(SCHAFT_O, 12.5, 11, { fase: 0.15 })], { pos: [0, 0, SCHAFT_Z], dreh: AUF }),
-    SCHAFT_BAND(33), SCHAFT_BAND(46),
-    // Turmkopf: kragt 6,5 m vor den Schaft (Setbauer: ≥ 5 m, sonst verdeckt der Schaft den Blick nach unten)
-    KT('kopf', 'rumpf', [KOPF_SP(-117, 17), KOPF_SP(-111, 17), KOPF_SP(FACETTEN.ende[1], 2 * FACETTEN.ende[0]),
-      KOPF_SP(KOPF_Z - FW * Math.sin(25 * RAD), FW + 2 * FW * Math.cos(25 * RAD)), KOPF_SP(KOPF_Z, FW)]),
-    // Glasband: Rahmen (dunkel, 0,25 m tief) und je Facette eine Glasfläche (0,6 m tief) — dazwischen bleiben 0,3-m-Pfosten
-    ...FACETTEN.map((f, i) => FENSTER(f, 'dunkel', -FW / 2, FW / 2 - (i === 2 ? 0.35 : 0), -0.25, 58.3, 62.1)),
-    ...FACETTEN.map((f, i) => FENSTER(f, 'glas', -FW / 2 + 0.15, FW / 2 - (i === 2 ? 0.5 : 0.15), -0.6, 58.45, 61.95)),
-    // Hinter dem Kopf auf dem Schaft: Gerätekasten und Mast mit Querträger (nichts vor oder über der Scheibe)
-    KT('turm', 'quader', [S(-121, 6, 2, { y: 58.3 }), S(-117.6, 6, 2, { y: 58.3 })], { mat: 'dunkel' }),
-    KT('turm', 'quader', [S(57.3, 0.9, 0.9), S(76, 0.5, 0.5)], { mat: 'metall', pos: [0, 0, -119.5], dreh: AUF }),
-    KT('turm', 'quader', [S(-4.5, 0.4, 0.4, { y: 71 }), S(4.5, 0.4, 0.4, { y: 71 })], { mat: 'metall', pos: [0, 0, -119.5], dreh: [0, 90, 0] }),
+    // Kern (Linse 64 × 30 m, Stadion), Segmentnähte
+    K('rumpf', KERN), NAHT_W(20), NAHT_W(100),
+    // Plattenfugen längs am Deckrand (oben + unten) und Mittelfuge über der Woge
+    // WARUM unterbrochen an der Quernaht z 20: kreuzende Fugen ließen das CSG lecken (3 offene Kanten); erst vor der Kanzel
+    K('quader', LANG([S(-45, 0.8, 1, { x: 17, y: 15 }), S(18.5, 0.8, 1, { x: 17, y: 15 })], 25, 11), { op: 'minus', mat: 'schacht', spiegel: ['x', 'y'] }),
+    K('quader', LANG([S(21.5, 0.8, 1, { x: 17, y: 15 }), S(96, 0.8, 1, { x: 17, y: 15 })], 25, 11), { op: 'minus', mat: 'schacht', spiegel: ['x', 'y'] }),
+    K('quader', LANG([S(-150, 0.8, 1.2, { y: 27.5 }), S(-90, 0.8, 1.2, { y: 27.5 })], 25, 11), { op: 'minus', mat: 'schacht' }),
+    // Sensorkopf am Hals (Muffe am Kopf-Ende)
+    K('rumpf', [RS(171, 12, 4, -4), RS(194, 12, 4, -4), RS(195, 18, 5.5, -5.5), RS(199, 18, 5.5, -5.5)], { mat: 'dunkel' }),
+    K('rumpf', [RS(198, 18, 3, -3), RS(208, 44, 6.5, -6.5), RS(225, 54, 7, -7), RS(240, 42, 5.5, -5.5), RS(250, 12, 2, -2)]),
+    // Heckmodul am Hals (Muffe am Heck-Ende)
+    K('rumpf', [RS(-181, 24, 7, -7), RS(-177, 24, 7, -7), RS(-176, 18, 5, -5), RS(-167, 18, 5, -5)], { mat: 'dunkel' }),
+    K('rumpf', [RS(-230, 72, 13, -13, 6, 6), RS(-200, 76, 14, -14, 7, 7), RS(-186, 54, 11, -11, 6, 6), RS(-180, 24, 6, -6)]),
+    // Woge: Rückenschale hinter der Kanzel, überragt den Kern seitlich; Kinn (Stufe) unter der Kanzel, Stirn geneigt
+    K('rumpf', [RS(-162, 30, 21, 14, 4, 1), RS(-150, 58, 26.5, 14, 7, 1), RS(-140, 70, 27.5, 14, 8, 1), RS(-71, 70, 27.5, 14, 8, 1), RS(-59, 60, 27.5, 14, 7, 1),
+      RS(-52, 46, 26.5, 14, 5, 1)]),
+    K('rumpf', [RS(ZA - 11, 30, YK - 0.4, 14, 2, 1), RS(ZA + 6.5, 30, YK - 0.4, 14, 2, 1), RS(ZA + 8.5, 26, YK - 2.4, 14, 2, 1), RS(ZA + 10.5, 20, 16, 14, 0.8, 0.5)]),
+    // Kapseln: vorn Hangarkapsel (Maul nach vorn), hinten Triebwerkskapsel, dazwischen die Stange
+    K('rumpf', KAPSEL_V(XK), { spiegel: ['x'] }),
+    K('rumpf', KAPSEL_H(XK), { spiegel: ['x'] }),
+    K('rumpf', [RS(-57, 10, 4, -4, 4, 4, XK), RS(-5, 10, 4, -4, 4, 4, XK)], { mat: 'dunkel', spiegel: ['x'] }),
+    K('quader', LANG([S(50, 20, 14, { x: XK }), S(114, 20, 14, { x: XK })], 20, 7), { op: 'minus', mat: 'schacht', spiegel: ['x'] }),
+    K('quader', [S(110.5, 24, 18, { x: XK }), S(114, 24, 18, { x: XK })], { op: 'minus', mat: 'warn', spiegel: ['x'] }),
+    // Warnstreifen quer über Rücken und Bauch der Hangarkapseln (vor den Manöverblöcken) und am Heck der Triebwerkskapseln
+    K('quader', [S(99, 14, 0.8, { x: XK, y: 16 }), S(101.5, 14, 0.8, { x: XK, y: 16 })], { op: 'minus', mat: 'warn', spiegel: ['x', 'y'] }),
+    K('quader', [S(-192, 14, 0.8, { x: XK, y: 16 }), S(-189.5, 14, 0.8, { x: XK, y: 16 })], { op: 'minus', mat: 'warn', spiegel: ['x', 'y'] }),
+    // Bogenstege je Seite: an der Hangarkapsel und an der Triebwerkskapsel
+    BOGEN(60), BOGEN(-125),
   ],
   andock: [],
-  bruecke: { pos: [0, 58, -110], blick: [0, 0, 1] },
   bauteile: [
-    T('schwer', [25, 14, 150], OBEN, ['x']), T('schwer', [20, -23.5, 110], UNTEN, ['x']),                       // Hauptbatterie Vordeck + Kiel
-    T('flak', [42, 14, 90], OBEN, ['x']), T('flak', [42, 14, 10], OBEN, ['x']), T('flak', [42, 14, -60], OBEN, ['x']), // Decksränder
-    T('flak', [20, -24, 50], UNTEN, ['x']), T('flak', [20, -24, -80], UNTEN, ['x']),                            // Kiel
-    T('pdc', [31, 14, 180], OBEN, ['x']), T('pdc', [44, 14, 40], OBEN, ['x']), T('pdc', [44, 14, -140], OBEN, ['x']),
-    T('pdc', [24, -22.125, 135], UNTEN, ['x']), T('pdc', [34, -24, 30], UNTEN, ['x']), T('pdc', [32, -24, -140], UNTEN, ['x']),
-    ...[WT_Y + WT_D, WT_Y, WT_Y - WT_D].flatMap((y) => [T('triebwerk_l', [0, y, -233], HECK), T('triebwerk_l', [16, y, -233], HECK, ['x']),
-      T('triebwerk_l', [32, y, -233], HECK, ['x'])]),                                                                     // 3 Reihen × 5
-    T('steuer', [20, 13.25, 225], OBEN, ['x']), T('steuer', [10, -6.75, 225], UNTEN, ['x']),
-    T('steuer', [30, 16, -212], OBEN, ['x']), T('steuer', [30, -22.5, -212], UNTEN, ['x']),
-    // Zerleger und Schrot am Ende der Turmliste (Reihenfolge wie bei der Hochburg); kein Turm mittig hinter dem Turm
-    T('zerleger', [30, 14, -170], OBEN, ['x']), T('zerleger', [16, -24, -125], UNTEN, ['x']),
-    T('schrot', [0, KOPF_O, -112], OBEN), T('schrot', [18, 13.85, 205], OBEN, ['x']), T('schrot', [0, -24, -105], UNTEN),
+    T('schwer', [13, 13.82, 115], OBEN, ['x']), T('schwer', [13, -14.57, 80], UNTEN, ['x']),                         // Hauptbatterie Kern oben/unten
+    T('flak', [XK, 16, 50], OBEN, ['x']), T('flak', [XK, 16, -110], OBEN, ['x']), T('flak', [24, 27.5, -110], OBEN, ['x']),
+    T('flak', [XK, -16, 40], UNTEN, ['x']), T('flak', [XK, -16, -90], UNTEN, ['x']),
+    T('pdc', [14, 6.91, 222], OBEN, ['x']), T('pdc', [XK, 16, -155], OBEN, ['x']), T('pdc', [26, 13.6, -212], OBEN, ['x']),
+    T('pdc', [14, -6.91, 222], UNTEN, ['x']), T('pdc', [XK, -16, -160], UNTEN, ['x']), T('pdc', [16, -15, -60], UNTEN, ['x']),
+    ...[WOGE_WT_Y + WT_A, WOGE_WT_Y - WT_A].flatMap((y) => [T('triebwerk_l', [5.5, y, -230], HECK, ['x']), T('triebwerk_l', [16.5, y, -230], HECK, ['x']),
+      T('triebwerk_l', [27.5, y, -230], HECK, ['x']), T('triebwerk_l', [XK, y, -206], HECK, ['x'])]),                    // 12 Heck + 4 Kapseln
+    T('steuer', [XK, 16, 95], OBEN, ['x']), T('steuer', [XK, -16, 95], UNTEN, ['x']),
+    T('steuer', [26, 13.27, -222], OBEN, ['x']), T('steuer', [26, -13.27, -222], UNTEN, ['x']),
+    // Zerleger und Schrot am Ende der Turmliste (Reihenfolge wie Hochburg/Warte)
+    T('zerleger', [26, 27.5, -140], OBEN, ['x']), T('zerleger', [16, -15, -130], UNTEN, ['x']),
+    T('schrot', [0, 27.5, -75], OBEN), T('schrot', [0, 11, 150], OBEN), T('schrot', [0, 5.9, 236], OBEN), T('schrot', [0, -15, 40], UNTEN),
+    // Brücke (Kanzelmodul, Bauteil) auf dem Kinn: Fuß = Kinn-Oberkante, Anker 0,4 m darüber
+    T('bruecke', [0, YK - 0.4, ZA], OBEN),
   ],
 };
 
-export const BEISPIEL_SCHIFFE = [SILBERLANZE, HOCHBURG, WARTE];
+export const BEISPIEL_SCHIFFE = [SILBERLANZE, HOCHBURG, WOGE];

@@ -1,24 +1,26 @@
-// ZWECK: Abnahme des Beispielschiffs „TR-30 Warte“ (Runde 47, `node tests/warte.mjs`) — Träger mit hohem Brückenturm
-//        (Entwurf .claude/team/protokolle/r47-entwurf/traeger.md, Nutzer-Wahl: Turm mittig im hinteren Drittel, 480 m,
-//        Brücke V2 „Kommandokanzel“, Turm vorerst Kulisse).
-//   Schiff: steht in BEISPIEL_SCHIFFE NACH Silberlanze und Hochburg, alle Nachbarn bitgleich (FNV), flugtauglich ohne
-//   Fehler und Warnungen (Schub auf Schwerpunkthöhe), Länge 450–520 m, 34 Türme ohne Prüf-Meldungen, kein Turm mittig
-//   hinter dem Brückenturm, Gefecht ohne stumme Türme (Gatling-Logik wie tests/traeger.mjs seit R46), Schrot auf Salven,
-//   Startgraben/Bugtunnel offen, Seitenhangars offen.
-//   Brücke (Schnittstelle PL R47): daten.bruecke = { pos, blick } nach dem Schwerpunkt-Versatz, Anker im Turmkopf,
-//   modell.bruecke gleich, modell.turmkopf = eigene Gruppe (wenige Netze, Glas ohne Schatten), Schiffe ohne Anker → null.
-//   Sicht: Strahlen aus Kapitäns- und Navigatorauge durch die Glasfront (Setbauer V2) treffen ohne Turmkopf nur Deck,
-//   Graben oder Türme — nie Turm, Mast oder Sockel; Gegenprobe Mast. Kugeln decken den Turm, Verschweißen dicht (Versuch 0,
-//   Rumpf UND Turmkopf getrennt wie im Spiel), Draw-Calls gegen die Hochburg.
+// ZWECK: Abnahme des Beispielschiffs „TR-30 Woge“ (Runde 48, `node tests/warte.mjs`; Dateiname aus R47, als die TR-30
+//        noch „Warte“ hieß) — Träger aus abgesetzten Teilkörpern mit der Kanzel als Bauteil bruecke (Entwurf
+//        .claude/team/protokolle/r48-entwurf/traeger.md, Nutzer-Wahl A1 „Kern + Kapselgondeln an Bogenstegen“).
+//   Schiff: steht in BEISPIEL_SCHIFFE NACH Silberlanze und Hochburg (ersetzt die Warte, E-R48-2), alle Nachbarn bitgleich
+//   (FNV), flugtauglich ohne Fehler und Warnungen (Schub auf Schwerpunkthöhe), Länge 450–520 m, 34 Türme ohne Prüf-
+//   Meldungen, Gefecht ohne stumme Türme (Gatling-Logik wie tests/traeger.mjs seit R46), Schrot auf Salven, Hangarmäuler offen.
+//   Brücke (E-R48-3): genau ein Bauteil bruecke; daten.bruecke = Bauteil-Fuß + 0,4 m (+ versatz), modell.turmkopf = Grafik
+//   der Kanzel (Glas ohne Schatten), nicht Rumpf/Kinn; Bauteil verschoben → Anker und Kanzel folgen, steht flach auf der
+//   Hülle; Prüfmeldungen bei zwei Brücken oder Unterseite; Formfeld bruecke ohne Bauteil wie bisher.
+//   Sicht: Strahlen aus dem Kapitänsauge (Anker + 0 | 2,3 | 1,9, Setbauer R48) durch die Glasfacetten treffen ohne Kanzel
+//   nur Deck, Kapseln oder Türme; Deck ab ≤ 30 m vor dem Glas. Kein Rumpf vor dem Glas und im Kanzelraum.
+//   Kugeln je Körper (Formfeld kugeln 'jeKoerper'): Haut gedeckt, Lücke Kern ↔ Kapseln frei, Kanzel gedeckt.
+//   Verschweißen dicht (Rumpf und Kanzel getrennt wie im Spiel), Draw-Calls gegen die Hochburg.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“; Exit-Code 1 bei FEHLER.
-// REGEL: Budget ≤ 25 s. Schiffs-Lokal = Form + versatz (Ursprung im Schwerpunkt).
+// REGEL: Budget ≤ 40 s. Schiffs-Lokal = Form + versatz (Ursprung im Schwerpunkt).
 import * as THREE from 'three';
 import { performance } from 'node:perf_hooks';
 import { BEISPIEL_SCHIFFE, BEISPIEL_FORMEN } from '../src/sim/form/beispiele.js';
 import { normalisiere, pruefe, koerperListe } from '../src/sim/form/form.js';
-import { formZuSchiff } from '../src/sim/form/bauteile.js';
+import { formZuSchiff, pruefeSchiff } from '../src/sim/form/bauteile.js';
 import { pruefeGeschuetze } from '../src/sim/form/geschuetze.js';
-import { punktInForm } from '../src/sim/form/kugeln.js';
+import { punktInForm, MAX_KUGELN_JE_KOERPER } from '../src/sim/form/kugeln.js';
+import { mitBruecke, KANZEL, KANZEL_GLAS } from '../src/sim/form/bruecke.js';
 import { erstelleGefecht } from '../src/sim/gefecht.js';
 import { formGeometrie, offeneKanten } from '../src/grafik/form/schweissen.js';
 import { erstelleFormSchiff } from '../src/grafik/form/schiff.js';
@@ -31,13 +33,13 @@ const zeile = (groesse, ziel, wert, ok, hart = true) => {
   zeilen.push({ groesse, ziel, wert: String(wert), ok: ok ? 'ok' : hart ? 'FEHLER' : 'WARN' });
 };
 const fnv = (s) => { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; } return x.toString(16); };
-const NAME = 'TR-30 Warte';
+const NAME = 'TR-30 Woge';
 const f2 = (v) => v.map((x) => x.toFixed(2)).join(', ');
 
 // ---------- Liste + unveränderte Nachbarn ----------
 const idx = BEISPIEL_SCHIFFE.findIndex((f) => f.name === NAME), roh = BEISPIEL_SCHIFFE[idx];
-zeile(`BEISPIEL_SCHIFFE: „${NAME}“ vorhanden, nach Silberlanze + Hochburg`, '2 | SL-01, TR-20', `${idx} | ${BEISPIEL_SCHIFFE[0]?.name}, ${BEISPIEL_SCHIFFE[1]?.name}`,
-  idx === 2 && BEISPIEL_SCHIFFE[0].name === 'SL-01 Silberlanze' && BEISPIEL_SCHIFFE[1].name === 'TR-20 Hochburg');
+zeile(`BEISPIEL_SCHIFFE: „${NAME}“ vorhanden, nach Silberlanze + Hochburg, Warte ersetzt`, '2 | SL-01, TR-20 | 3 Schiffe', `${idx} | ${BEISPIEL_SCHIFFE[0]?.name}, ${BEISPIEL_SCHIFFE[1]?.name} | ${BEISPIEL_SCHIFFE.length}`,
+  idx === 2 && BEISPIEL_SCHIFFE[0].name === 'SL-01 Silberlanze' && BEISPIEL_SCHIFFE[1].name === 'TR-20 Hochburg' && BEISPIEL_SCHIFFE.length === 3);
 // WARUM Prüfsummen: der neue Eintrag darf weder den Werkstatt-Startinhalt noch die alten Schiffe verschieben (Zähler nr/bt)
 const hf = fnv(JSON.stringify(BEISPIEL_FORMEN)), hs = fnv(JSON.stringify(BEISPIEL_SCHIFFE[0])), hh = fnv(JSON.stringify(BEISPIEL_SCHIFFE[1]));
 zeile('BEISPIEL_FORMEN | Silberlanze | Hochburg unverändert (FNV, Stand R46)', 'f88cc380 | 894e9640 | 2d29e560', `${hf} | ${hs} | ${hh}`,
@@ -50,37 +52,36 @@ const spRoh = roh.koerper.reduce((a, k) => a + k.spanten.length, 0), spForm = fo
 const spMax = Math.max(...roh.koerper.map((k) => k.spanten.length));
 zeile('Körper | Bauteile | Spanten (meiste je Körper)', '≤ 64 | ≤ 96 | alle (≤ 24)', `${form.koerper.length} | ${form.bauteile.length} | ${spForm} von ${spRoh} (${spMax})`,
   form.koerper.length <= 64 && form.bauteile.length <= 96 && roh.koerper.length === form.koerper.length && spForm === spRoh && spMax <= 24);
-const nTeil = (t) => form.koerper.filter((k) => k.teil === t).length;
-zeile('Körper mit teil: Turmkopf | übriger Turm (normalisiere hält das Feld)', '≥ 1 | ≥ 1', `${nTeil('kopf')} | ${nTeil('turm')}`, nTeil('kopf') >= 1 && nTeil('turm') >= 1);
+const plusK = form.koerper.filter((k) => k.op === 'plus').length;
+zeile('Teilkörper (Plus) | kein Körper mit teil (Kanzel ist Bauteil) | Formfeld kugeln', '≥ 12 | 0 | jeKoerper',
+  `${plusK} | ${form.koerper.filter((k) => k.teil).length} | ${form.kugeln}`, plusK >= 12 && !form.koerper.some((k) => k.teil) && form.kugeln === 'jeKoerper');
+zeile('normalisiere: idempotent (JSON gleich nach zweitem Durchlauf)', 'ja', JSON.stringify(normalisiere(form)) === JSON.stringify(form) ? 'ja' : 'nein', JSON.stringify(normalisiere(form)) === JSON.stringify(form));
 const wm = pruefe(form).filter((m) => m.code !== 'kein_punkt');
 zeile('Werkstatt-Prüfung (ohne kein_punkt)', '0', wm.length ? wm.map((m) => m.code + ':' + m.id).join(', ') : '0', wm.length === 0);
-const wFlug = daten.meldungen.filter((m) => m.stufe !== 'fehler');
-zeile('formZuSchiff: flugtauglich | Warnungen', 'true | 0', `${daten.flugtauglich} | ${wFlug.length}${daten.meldungen.length ? ' — ' + daten.meldungen.map((m) => m.code).join(', ') : ''}`,
+zeile('formZuSchiff: flugtauglich | Meldungen', 'true | 0', `${daten.flugtauglich} | ${daten.meldungen.length}${daten.meldungen.length ? ' — ' + daten.meldungen.map((m) => m.code).join(', ') : ''}`,
   daten.flugtauglich === true && daten.meldungen.length === 0);
-zeile('Kennung | Name (HUD)', 'TR-30 | WARTE', `${daten.kennung} | ${daten.name}`, daten.kennung === 'TR-30' && daten.name === 'WARTE');
-zeile('Länge (Bugspitze → Heckblock)', '450–520 m', daten.laenge.toFixed(1) + ' m', daten.laenge >= 450 && daten.laenge <= 520);
-zeile('Masse | Schub | aVor | vMax | hpMax', 'Info', `${Math.round(daten.masse)} t | ${daten.schub} kN | ${daten.werte.aVor} m/s² | ${daten.werte.vMax} m/s | ${daten.werte.hpMax}`, true);
-// Schubpunkt: Mittel der Haupttriebwerke (gleich groß) liegt im Schiffs-Lokal auf der Schwerpunkthöhe (Ursprung)
+zeile('Kennung | Name (HUD)', 'TR-30 | WOGE', `${daten.kennung} | ${daten.name}`, daten.kennung === 'TR-30' && daten.name === 'WOGE');
+zeile('Länge (Kopf → Heckmodul)', '450–520 m', daten.laenge.toFixed(1) + ' m', daten.laenge >= 450 && daten.laenge <= 520);
+zeile('Masse | Schub | aVor | vMax | hpMax', 'Info (hpMax gedeckelt)', `${Math.round(daten.masse)} t | ${daten.schub} kN | ${daten.werte.aVor} m/s² | ${daten.werte.vMax} m/s | ${daten.werte.hpMax}`, true);
 const haupt = daten.duesen.filter((d) => d.art === 'haupt'), steuer = daten.duesen.filter((d) => d.art === 'steuer');
 const schubY = haupt.reduce((a, d) => a + d.y, 0) / haupt.length, schubX = haupt.reduce((a, d) => a + d.x, 0) / haupt.length;
-zeile('Schubpunkt neben dem Schwerpunkt (|x| | |y|) · Haupttriebwerke | Manöverdüsen', '< 0,25 m · ≥ 12 | ≥ 4',
-  `${Math.abs(schubX).toFixed(3)} | ${Math.abs(schubY).toFixed(3)} m · ${haupt.length} | ${steuer.length}`,
-  Math.abs(schubX) < 0.25 && Math.abs(schubY) < 0.25 && haupt.length >= 12 && steuer.length >= 4);
+const inKapsel = haupt.filter((d) => Math.abs(d.x - v[0]) > 60).length;
+zeile('Schubpunkt neben dem Schwerpunkt (|x| | |y|) · Haupttriebwerke (davon Kapseln) | Manöverdüsen', '< 0,25 m · ≥ 15 (4) | ≥ 4',
+  `${Math.abs(schubX).toFixed(3)} | ${Math.abs(schubY).toFixed(3)} m · ${haupt.length} (${inKapsel}) | ${steuer.length}`,
+  Math.abs(schubX) < 0.25 && Math.abs(schubY) < 0.25 && haupt.length >= 15 && inKapsel === 4 && steuer.length >= 4);
 
 // ---------- Geschütze ----------
 const geMeld = pruefeGeschuetze(form);
 zeile('pruefeGeschuetze: Meldungen', '0', geMeld.length ? geMeld.map((m) => m.stufe + ' ' + m.code + ':' + m.bauteil).join(', ') : '0', geMeld.length === 0);
 const art = (t) => (t.typ === 'schwer' ? 'schwer' : t.typ === 'zerleger' ? 'zerleger' : t.typ === 'schrot' ? 'schrot' : t.s < 1 ? 'pdc' : 'flak');
 const n = { schwer: 0, flak: 0, pdc: 0, zerleger: 0, schrot: 0 }; for (const t of daten.tuerme) n[art(t)]++;
-zeile('Türme: Hauptbatterie | Flak | PDC | Zerleger | Schrot (Entwurf)', '4 | 10 | 12 | 4 | 4 = 34', `${n.schwer} | ${n.flak} | ${n.pdc} | ${n.zerleger} | ${n.schrot} = ${daten.tuerme.length}`,
+zeile('Türme: Hauptbatterie | Flak | PDC | Zerleger | Schrot', '4 | 10 | 12 | 4 | 4 = 34', `${n.schwer} | ${n.flak} | ${n.pdc} | ${n.zerleger} | ${n.schrot} = ${daten.tuerme.length}`,
   n.schwer === 4 && n.flak === 10 && n.pdc === 12 && n.zerleger === 4 && n.schrot === 4);
 const klasse = (t) => (t.typ === 'schrot' ? 2 : t.typ === 'zerleger' ? 1 : 0);
 zeile('Reihenfolge wie Hochburg: übrige, dann Zerleger, dann Schrot', 'ja', daten.tuerme.every((t, i) => !i || klasse(daten.tuerme[i - 1]) <= klasse(t)) ? 'ja' : 'nein',
   daten.tuerme.every((t, i) => !i || klasse(daten.tuerme[i - 1]) <= klasse(t)));
-// Entwurf: kein Turm auf der Mittellinie hinter dem Brückenturm (er sperrte dort ±15° geradeaus) — Turmdach-Schrot zählt nicht
-const ANKER = roh.bruecke.pos;
-const hinter = daten.tuerme.filter((t) => t.oben && Math.abs(t.x) < 6 && t.z - v[2] < -131 && t.y - v[1] < 40);
-zeile('Türme oben mittig (|x| < 6) hinter dem Turmsockel (z < −131)', '0', hinter.length, hinter.length === 0);
+const aufKapsel = daten.tuerme.filter((t) => Math.abs(Math.abs(t.x - v[0]) - 76) < 1).length;
+zeile('Türme auf den Kapseln (Flak, PDC)', '≥ 8', aufKapsel, aufKapsel >= 8);
 
 // ---------- Gefecht ----------
 const g = erstelleGefecht({ typ: 'form:TR-30', daten, werte: daten.werte });
@@ -120,34 +121,65 @@ zeile('Gefecht 40 s: Schüsse | Abschüsse | Prüfsumme endlich', '> 0 | Info | 
 }
 zeile('Rechenzeit Gefecht-Schritt: Mittel (node)', '≤ 1 ms', `${msSchritt.toFixed(3)} ms`, msSchritt <= 1, false);
 
-// ---------- Hangars (Form-Koordinaten) ----------
+// ---------- Hangarmäuler (Form-Koordinaten) ----------
 const liste = koerperListe(form), drin = (p) => punktInForm(null, p, liste);
-let leer = 0, proben = 0, boden = 0;
-for (let z = -55; z <= 249; z += 1) { proben++; if (!drin([0, 8, z]) && !drin([6, 8, z]) && !drin([-6, 8, z])) leer++; if (drin([0, 4, z])) boden++; }
-const dach = [205, 220, 235, 245].filter((z) => drin([0, 11.5, z])).length;
-zeile('Startgraben + Bugtunnel: Mitte leer (z −55 … 249) | Boden Material | Tunnel-Dach', `${proben} | ${proben} | 4`, `${leer} | ${boden} | ${dach}`, leer === proben && boden === proben && dach === 4);
-let sh = 0; for (let z = -38; z <= 18; z += 2) for (const x of [44, -44]) if (!drin([x, 0, z]) && drin([x, 8, z]) && drin([x, -8, z])) sh++;
-zeile('Seitenhangars Bb/Stb offen (Decke + Boden Material)', '58', sh, sh === 58);
+let leer = 0, proben = 0, wand = 0, wandN = 0;
+for (let z = 52; z <= 114; z += 2) for (const x of [76, -76]) { proben++; if (!drin([x, 0, z]) && !drin([x - 6, 4, z]) && !drin([x + 6, -4, z])) leer++; if (z <= 108) { wandN++; if (drin([x, 9, z]) && drin([x, -9, z])) wand++; } }
+zeile('Hangarmäuler Bb/Stb: innen leer (z 52 … 114) | Decke + Boden Material (bis z 108)', `${proben} | ${wandN}`, `${leer} | ${wand}`, leer === proben && wand === wandN);
 
-// ---------- Brückenanker ----------
-const bd = daten.bruecke;
+// ---------- Brücke (Bauteil) ----------
+const bt = form.bauteile.filter((b) => b.typ === 'bruecke'), bd = daten.bruecke;
+const ANKER = bt[0] ? [bt[0].p[0], bt[0].p[1] + KANZEL.fuss, bt[0].p[2]] : [0, 0, 0];
+zeile('Bauteil bruecke: Anzahl | Fläche | kein Formfeld bruecke', '1 | oben | ja', `${bt.length} | ${bt[0]?.n.join(',')} | ${form.bruecke ? 'nein' : 'ja'}`,
+  bt.length === 1 && bt[0].n.join(',') === '0,1,0' && !form.bruecke);
 const sollPos = ANKER.map((x, i) => x + v[i]);
-zeile('daten.bruecke.pos = Anker + versatz (Schiffs-Lokal) | blick', `${f2(sollPos)} | 0,0,1`, bd ? `${f2(bd.pos)} | ${bd.blick.join(',')}` : 'null',
+zeile('daten.bruecke.pos = Fuß + 0,4 m + versatz | blick', `${f2(sollPos)} | 0,0,1`, bd ? `${f2(bd.pos)} | ${bd.blick.join(',')}` : 'null',
   !!bd && bd.pos.every((x, i) => Math.abs(x - sollPos[i]) < 1e-9) && bd.blick.join(',') === '0,0,1');
-const kopfListe = koerperListe({ ...form, koerper: form.koerper.filter((k) => k.teil === 'kopf') });
-const ankerDrin = [[0, 0.1, 0], [0, 2.3, -2], [0, 2, 4]].map((d) => ANKER.map((x, i) => x + d[i])).filter((p) => punktInForm(null, p, kopfListe)).length;
-zeile('Anker, Kapitänsauge, Navigator-Pult liegen im Turmkopf-Volumen', '3 von 3', `${ankerDrin} von 3`, ankerDrin === 3);
-const hb = formZuSchiff(BEISPIEL_SCHIFFE[1]);
-zeile('Schiff ohne Anker (Hochburg): daten.bruecke', 'null', String(hb.bruecke), hb.bruecke === null);
+// Fuß steht auf dem Kinn: Punkt 0,2 m unter dem Fuß ist Rumpf, 0,2 m darüber nicht (ohne Kanzel)
+const fuss = bt[0].p;
+zeile('Fuß steht flach auf dem Kinn (0,2 m darunter Rumpf, darüber frei — an 5 Stellen)', '5 | 5',
+  `${[[0, 0], [10, -8], [-10, -8], [12, 4], [-12, 4]].filter(([dx, dz]) => drin([fuss[0] + dx, fuss[1] - 0.2, fuss[2] + dz])).length} | ${[[0, 0], [10, -8], [-10, -8], [12, 4], [-12, 4]].filter(([dx, dz]) => !drin([fuss[0] + dx, fuss[1] + 0.2, fuss[2] + dz])).length}`,
+  [[0, 0], [10, -8], [-10, -8], [12, 4], [-12, 4]].every(([dx, dz]) => drin([fuss[0] + dx, fuss[1] - 0.2, fuss[2] + dz]) && !drin([fuss[0] + dx, fuss[1] + 0.2, fuss[2] + dz])));
+const kopfListe = koerperListe({ ...form, koerper: mitBruecke(form).koerper.filter((k) => k.teil === 'kopf') });
+const ankerDrin = [[0, 0.1, 0], [0, 2.3, 1.9], [0, 2, 8], [14, 4.4, -10.5], [-14, 0.2, 4]].map((d) => ANKER.map((x, i) => x + d[i])).filter((p) => punktInForm(null, p, kopfListe)).length;
+zeile('Anker, Kapitänsauge, Navigator-Pult, Raumecken liegen im Kanzel-Volumen', '5 von 5', `${ankerDrin} von 5`, ankerDrin === 5);
+// Kein Rumpf (ohne Kanzel) im Kanzelraum und bis 3 m vor den Glasfacetten (Glas-Innenebene frei)
+let innen = 0; for (let x = -14.5; x <= 14.5; x += 1) for (let z = -10.5; z <= 9; z += 1) for (const yy of [0.2, 2, 4.4]) if (drin([ANKER[0] + x, ANKER[1] + yy, ANKER[2] + z])) innen++;
+let vor = 0, vorN = 0;
+for (let i = 0; i < 7; i++) for (const t of [0.1, 0.5, 0.9]) for (const yy of [0.1, 2, 4]) for (const dd of [0.2, 1, 2, 3]) {
+  const L = yy > 3 ? KANZEL_GLAS.oben : KANZEL_GLAS.unten, a = L[i], b = L[i + 1], ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez), nn = [ez / l, -ex / l];
+  vorN++; if (drin([ANKER[0] + a[0] + ex * t + nn[0] * dd, ANKER[1] + yy, ANKER[2] + a[1] + ez * t + nn[1] * dd])) vor++;
+}
+zeile('Rumpfpunkte im Kanzelraum | vor den Glasfacetten (bis 3 m)', `0 | 0 von ${vorN}`, `${innen} | ${vor}`, innen === 0 && vor === 0);
+// Verschoben: Brücke auf den Kern (z +60) — Anker und Kanzel folgen, steht flach
+{
+  const neuP = [0, 15, 60], f2b = normalisiere({ ...roh, bauteile: roh.bauteile.map((b) => (b.typ === 'bruecke' ? { ...b, p: neuP } : b)) }), d2 = formZuSchiff(f2b);
+  const soll2 = [neuP[0], neuP[1] + KANZEL.fuss, neuP[2]].map((x, i) => x + d2.versatz[i]);
+  const ok2 = !!d2.bruecke && d2.bruecke.pos.every((x, i) => Math.abs(x - soll2[i]) < 1e-9);
+  const k2 = koerperListe({ ...f2b, koerper: mitBruecke(f2b).koerper.filter((k) => k.teil === 'kopf') });
+  const flach = punktInForm(null, [0, 15.2, 60], k2) && !punktInForm(null, [0, 14.9, 60], k2);
+  zeile('Brücke verschoben (Kern z +60): daten.bruecke folgt | Kanzel steht flach (Unterkante = Fuß)', 'ja | ja', `${ok2 ? 'ja' : 'nein'} ${d2.bruecke ? f2(d2.bruecke.pos) : ''} | ${flach ? 'ja' : 'nein'}`, ok2 && flach);
+  const zwei = pruefeSchiff({ ...roh, bauteile: [...roh.bauteile, { typ: 'bruecke', p: [0, 15, 60], n: [0, 1, 0] }] }).meldungen.filter((m) => m.code === 'bruecke_mehrfach');
+  const spieg = pruefeSchiff({ ...roh, bauteile: roh.bauteile.map((b) => (b.typ === 'bruecke' ? { ...b, p: [20, 15, 60], spiegel: ['x'] } : b)) }).meldungen.filter((m) => m.code === 'bruecke_mehrfach');
+  const unten = pruefeSchiff({ ...roh, bauteile: roh.bauteile.map((b) => (b.typ === 'bruecke' ? { ...b, p: [0, -15, 60], n: [0, -1, 0] } : b)) });
+  const uMeld = unten.meldungen.filter((m) => m.code === 'bruecke_flaeche');
+  zeile('Meldungen: zwei Brücken | Brücke mit Spiegelkopie | Brücke unten (Fehler, keine Kanzel)', '≥ 1 | ≥ 1 | ≥ 1, null',
+    `${zwei.length} | ${spieg.length} | ${uMeld.length}, ${formZuSchiff({ ...roh, bauteile: roh.bauteile.map((b) => (b.typ === 'bruecke' ? { ...b, p: [0, -15, 60], n: [0, -1, 0] } : b)) }).bruecke}`,
+    zwei.length >= 1 && zwei.every((m) => m.stufe === 'fehler') && spieg.length >= 1 && uMeld.length >= 1 && !unten.flugtauglich);
+  const alt = formZuSchiff({ name: 'Alt', koerper: BEISPIEL_SCHIFFE[1].koerper, bauteile: BEISPIEL_SCHIFFE[1].bauteile, bruecke: { pos: [0, 30, 10], blick: [0, 0, 1] } });
+  zeile('Formfeld bruecke ohne Bauteil (wie R47) | Hochburg ohne Anker', 'pos aus Feld | null', `${f2(alt.bruecke.pos.map((x, i) => x - alt.versatz[i]))} | ${formZuSchiff(BEISPIEL_SCHIFFE[1]).bruecke}`,
+    alt.bruecke.pos.every((x, i) => Math.abs(x - alt.versatz[i] - [0, 30, 10][i]) < 1e-9) && formZuSchiff(BEISPIEL_SCHIFFE[1]).bruecke === null);
+}
 
-// ---------- Verschweißen (wie im Spiel: Rumpf und Turmkopf getrennt, Versuch 0) ----------
-const ohneKopf = { ...form, koerper: form.koerper.filter((k) => k.teil !== 'kopf') }, nurKopf = { ...form, koerper: form.koerper.filter((k) => k.teil === 'kopf') };
-const tw = performance.now(), geoR = formGeometrie(ohneKopf, { pruefen: false }), geoK = formGeometrie(nurKopf, { pruefen: false }), msSchweiss = performance.now() - tw;
-const dR = offeneKanten(geoR), dK = offeneKanten(geoK), dG = offeneKanten(formGeometrie(form, { pruefen: false }));
-zeile('Verschweißt (Versuch 0): offene Kanten Rumpf | Turmkopf | ganze Form (Werkstatt)', '0 | 0 | 0', `${dR.kanten} | ${dK.kanten} | ${dG.kanten}`, dR.kanten === 0 && dK.kanten === 0 && dG.kanten === 0);
+// ---------- Verschweißen (wie im Spiel: Rumpf und Kanzel getrennt, Versuch 0) ----------
+const nurKopf = { ...form, koerper: mitBruecke(form).koerper.filter((k) => k.teil === 'kopf') };
+const tw = performance.now(), geoR = formGeometrie(form, { pruefen: false }), geoK = formGeometrie(nurKopf, { pruefen: false }), msSchweiss = performance.now() - tw;
+const dR = offeneKanten(geoR), dK = offeneKanten(geoK);
+zeile('Verschweißt (Versuch 0): offene Kanten Rumpf | Kanzel', '0 | 0', `${dR.kanten} | ${dK.kanten}`, dR.kanten === 0 && dK.kanten === 0);
 const tri = (gg) => (gg ? (gg.index?.count ?? gg.attributes.position.count) / 3 : 0);
-zeile('Turmkopf: Glas | Rahmen (dunkel) Dreiecke · Glas nur im Kopf', '> 0 | > 0 · 0 im Rumpf', `${tri(geoK.glas)} | ${tri(geoK.dunkel)} · ${tri(geoR.glas)}`, tri(geoK.glas) > 0 && tri(geoK.dunkel) > 0 && !geoR.glas);
-zeile('Verschweißen Rumpf + Kopf in node | Dreiecke', '≤ 2000 ms | Info', `${msSchweiss.toFixed(0)} ms | ${Object.values(geoR).reduce((a, x) => a + tri(x), 0) + Object.values(geoK).reduce((a, x) => a + tri(x), 0)}`, msSchweiss <= 2000, false);
+zeile('Kanzel: Glas | Rahmen (dunkel) Dreiecke · Glas nur in der Kanzel · Warnfarbe am Rumpf', '> 0 | > 0 · 0 im Rumpf · > 0', `${tri(geoK.glas)} | ${tri(geoK.dunkel)} · ${tri(geoR.glas)} · ${tri(geoR.warn)}`,
+  tri(geoK.glas) > 0 && tri(geoK.dunkel) > 0 && !geoR.glas && tri(geoR.warn) > 0);
+zeile('Verschweißen Rumpf + Kanzel in node | Dreiecke', '≤ 4000 ms | Info', `${msSchweiss.toFixed(0)} ms | ${Object.values(geoR).reduce((a, x) => a + tri(x), 0) + Object.values(geoK).reduce((a, x) => a + tri(x), 0)}`, msSchweiss <= 4000, false);
 
 // ---------- Modell ----------
 const mats = new Proxy({}, { get: (z, k) => (z[k] ??= new THREE.MeshStandardMaterial()) });
@@ -158,29 +190,33 @@ zeile('modell.bruecke = daten.bruecke | turmkopf: Gruppe im Modell, Netze (Glas 
   JSON.stringify(modell.bruecke) === JSON.stringify(bd) && tk?.isGroup && tk.parent === modell.gruppe && tkNetze.length >= 2 && tkNetze.length <= 4
   && tkNetze.some((m) => m.name === 'turmkopf-glas' && !m.castShadow));
 const kb = new THREE.Box3().setFromObject(tk), ap = new THREE.Vector3(...bd.pos);
-zeile('Turmkopf-Box (Schiffs-Lokal) enthält den Anker | Maße', 'ja | ≈ 17 × 5,5 × 13 m', `${kb.containsPoint(ap) ? 'ja' : 'nein'} | ${(kb.max.x - kb.min.x).toFixed(1)} × ${(kb.max.y - kb.min.y).toFixed(1)} × ${(kb.max.z - kb.min.z).toFixed(1)} m`,
-  kb.containsPoint(ap));
-const mh = erstelleFormSchiff(null, hb, { mats, effekte: false });
+const kMass = [kb.max.x - kb.min.x, kb.max.y - kb.min.y, kb.max.z - kb.min.z];
+zeile('Kanzel-Box (Schiffs-Lokal) enthält den Anker | Maße (nur Kanzel, kein Kinn)', 'ja | ≈ 31,4 × 6 × 23 m', `${kb.containsPoint(ap) ? 'ja' : 'nein'} | ${kMass.map((x) => x.toFixed(1)).join(' × ')} m`,
+  kb.containsPoint(ap) && Math.abs(kMass[0] - 31.4) < 0.2 && kMass[1] < 6.5 && kMass[2] < 23.5);
+const mh = erstelleFormSchiff(null, formZuSchiff(BEISPIEL_SCHIFFE[1]), { mats, effekte: false });
 zeile('Hochburg-Modell: turmkopf | bruecke', 'null | null', `${mh.turmkopf} | ${mh.bruecke}`, mh.turmkopf === null && mh.bruecke === null);
 // Ziel ≤ 280 Draw-Calls bei Hochburg 332 (Browser-Messung bildzeit) — hier gleiche Zählweise für beide (Netze × 2 mit Schatten)
 const zielDC = Math.round(mh.drawCalls * 280 / 332);
-zeile('Draw-Calls (node, inkl. Schatten) Warte | Hochburg | Ziel (280/332 der Hochburg)', `≤ ${zielDC}`, `${modell.drawCalls} | ${mh.drawCalls} | ${zielDC}`, modell.drawCalls <= zielDC);
+zeile('Draw-Calls (node, inkl. Schatten) Woge | Hochburg | Ziel (280/332 der Hochburg)', `≤ ${zielDC}`, `${modell.drawCalls} | ${mh.drawCalls} | ${zielDC}`, modell.drawCalls <= zielDC);
 
-// ---------- Sicht durch die Glasfront (ohne Turmkopf, wie der Glasblick) ----------
-// Glasfront Setbauer V2: 5 Facetten à 3,2 m, je 25° geknickt, Mitte 5,5 m vor dem Anker, Unterkante 0,5 / Oberkante 3,9 m über dem Boden.
-const glas = []; { let x = 1.6, z = 5.5; glas.push({ a: [-1.6, 5.5], b: [1.6, 5.5] });
-  for (const gw of [25, 50]) { const nx = x + 3.2 * Math.cos(gw * Math.PI / 180), nz = z - 3.2 * Math.sin(gw * Math.PI / 180); glas.push({ a: [x, z], b: [nx, nz] }, { a: [-x, z], b: [-nx, nz] }); x = nx; z = nz; } }
-/** Schnitt eines Strahls (Raum-Koordinaten, Ursprung Anker) mit der Glasfront → true, wenn er durchs Glas geht. */
-const durchsGlas = (o, d) => glas.some(({ a, b }) => {
-  const ex = b[0] - a[0], ez = b[1] - a[1], den = d[0] * ez - d[2] * ex; if (Math.abs(den) < 1e-12) return false;
-  const t = ((a[0] - o[0]) * ez - (a[1] - o[2]) * ex) / den, s = ((a[0] - o[0]) * d[2] - (a[1] - o[2]) * d[0]) / den;
-  const y = o[1] + t * d[1]; return t > 0 && s >= 0 && s <= 1 && y >= 0.5 && y <= 3.9;
-});
+// ---------- Sicht durch die Glasfront (ohne Kanzel, wie der Glasblick) ----------
+/** Schnitt eines Strahls (Raum-Koordinaten, Ursprung Anker) mit den Glasfacetten (Unterkante 0,1, Oberkante 4,0 m). */
+const durchsGlas = (o, d) => {
+  for (let i = 0; i < 7; i++) {
+    const a = KANZEL_GLAS.unten[i], b = KANZEL_GLAS.unten[i + 1], ex = b[0] - a[0], ez = b[1] - a[1], den = d[0] * ez - d[2] * ex;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((a[0] - o[0]) * ez - (a[1] - o[2]) * ex) / den, s = ((a[0] - o[0]) * d[2] - (a[1] - o[2]) * d[0]) / den;
+    const y = o[1] + t * d[1]; if (t > 0 && s >= 0 && s <= 1) return y >= KANZEL.glas.unten && y <= KANZEL.glas.oben;
+  }
+  return false;
+};
 const ziele = modell.gruppe.children.filter((o) => o !== tk);
 const rc = new THREE.Raycaster(); rc.far = 3000;
-// Rumpf, feste Bauteile und Turm sind die Netze „form-*“ direkt in der Gruppe; alles andere sind Geschütztürme
 const istTurmGruppe = (o) => !(o.parent === modell.gruppe && o.name.startsWith('form-'));
-/** Fächer aus einem Auge (Raum-Koordinaten): Treffer nur Deck/Graben (Form-y ≤ 14,05) oder Türme, sonst Fehler. */
+const DECK_Y = 17; // Kern-Deck y 15, Kapsel-Rücken y 16 (+ Bänder 0,6) — alles darüber vor dem Glas wäre ein Hindernis
+// WARUM Ausnahme auf den Kapseln (|x| > 55, y ≤ 19): dort stehen die Manöverdüsen-Blöcke (2 m hoch) — Ausstattung, kein Hindernis
+const deckLage = (x, y) => y <= DECK_Y || (Math.abs(x) > 55 && y <= 19);
+/** Fächer aus einem Auge (Raum-Koordinaten): Treffer nur Deck/Kapseln (Form-y ≤ DECK_Y) oder Türme, sonst FALSCH. */
 function faecher(auge, nickMin, nickMax, gierMax) {
   const o = auge.map((x, i) => x + ANKER[i] + v[i]);
   let strahlen = 0, frei = 0, deck = 0, turm = 0; const falsch = []; let nahDeck = Infinity;
@@ -193,64 +229,51 @@ function faecher(auge, nickMin, nickMax, gierMax) {
     if (!h) { frei++; continue; }
     if (istTurmGruppe(h.object)) { turm++; continue; }
     const yForm = h.point.y - v[1], zForm = h.point.z - v[2];
-    if (yForm <= 14.05) { deck++; if (Math.abs(gier) <= 5) nahDeck = Math.min(nahDeck, zForm); } else falsch.push(`${gier}°/${nick}° y${yForm.toFixed(0)} z${zForm.toFixed(0)}`);
+    if (deckLage(h.point.x - v[0], yForm)) { deck++; if (Math.abs(gier) <= 5) nahDeck = Math.min(nahDeck, zForm); } else falsch.push(`${gier}°/${nick}° y${yForm.toFixed(0)} z${zForm.toFixed(0)}`);
   }
   return { strahlen, frei, deck, turm, falsch, nahDeck };
 }
-const KOPF_VORN = -104; // Front der Mittelfacette (Form-z) — „vor dem Turm“ gemessen ab hier
-const kap = faecher([0, 2.3, -2], -16, 10, 60), nav = faecher([0, 1.7, 3.6], -35, 10, 75);
-zeile('Kapitän (Auge 2,3 m, z −2; −16° … +10°, ±60°): Strahlen durchs Glas | frei | Deck | Turm | FALSCH', '> 100 | Info | > 0 | Info | 0',
+const GLAS_Z = ANKER[2] + 9.4; // Glas-Unterkante Mitte (Form-z)
+const kap = faecher(KANZEL.auge, -17, 10, 70);
+zeile('Kapitän (Auge 0 | 2,3 | 1,9; −17° … +10°, ±70°): Strahlen durchs Glas | frei | Deck | Turm | FALSCH', '> 100 | Info | > 0 | Info | 0',
   `${kap.strahlen} | ${kap.frei} | ${kap.deck} | ${kap.turm} | ${kap.falsch.length}${kap.falsch.length ? ' — ' + kap.falsch.slice(0, 4).join(', ') : ''}`,
   kap.strahlen > 100 && kap.deck > 0 && kap.falsch.length === 0);
-// WARUM 100–200 m statt Entwurf 135 m: aus dem Sitz (z −2) begrenzt die Brüstung (0,5 m) den Blick auf ≈ 14° nach unten —
-// steiler sieht nur, wer ans Glas tritt (Navigator-Zeile). Der Raum gehört dem Setbauer; hier zählt: Deck überhaupt sichtbar.
-zeile('Kapitän: Deck sichtbar ab (geradeaus, Sitz) vor der Kopf-Front', '100–200 m (Entwurf ≈ 135)', `${(kap.nahDeck - KOPF_VORN).toFixed(0)} m (Form-z ${kap.nahDeck.toFixed(0)}, Graben ab z −60)`,
-  kap.nahDeck - KOPF_VORN >= 100 && kap.nahDeck - KOPF_VORN <= 200);
-zeile('Navigator (Auge 1,7 m, z +3,6; −35° … +10°, ±75°): Strahlen | Deck | Turm | FALSCH', '> 100 | > 0 | Info | 0',
-  `${nav.strahlen} | ${nav.deck} | ${nav.turm} | ${nav.falsch.length}${nav.falsch.length ? ' — ' + nav.falsch.slice(0, 4).join(', ') : ''} · Deck ab ${(nav.nahDeck - KOPF_VORN).toFixed(0)} m`,
+zeile('Kapitän: Deck geradeaus sichtbar ab … vor dem Glas (Glaskante ≈ 16°)', '≤ 30 m', `${(kap.nahDeck - GLAS_Z).toFixed(0)} m (Form-z ${kap.nahDeck.toFixed(0)})`, kap.nahDeck - GLAS_Z <= 30);
+const nav = faecher([0, 1.7, 7.5], -35, 10, 80);
+zeile('Navigator am Glas (Auge 1,7 m, z +7,5; −35° … +10°, ±80°): Strahlen | Deck | Turm | FALSCH', '> 100 | > 0 | Info | 0',
+  `${nav.strahlen} | ${nav.deck} | ${nav.turm} | ${nav.falsch.length}${nav.falsch.length ? ' — ' + nav.falsch.slice(0, 4).join(', ') : ''}`,
   nav.strahlen > 100 && nav.deck > 0 && nav.falsch.length === 0);
-// Gegenprobe: dieselbe Einordnung erkennt eigene Aufbauten — Strahl von 40 m vor dem Anker auf den Schaft (y 40) und von
-// der Seite auf den Mast (y 68) trifft ein Rumpfnetz oberhalb des Decks (wäre im Fächer FALSCH)
-{
-  const treffer = [[[0, 40, -70], [0, 40, -112]], [[30, 68, -119.5], [0, 68, -119.5]]].map(([op, zp]) => {
-    const o = new THREE.Vector3(op[0] + v[0], op[1] + v[1], op[2] + v[2]);
-    const q = new THREE.Vector3(zp[0] + v[0], zp[1] + v[1], zp[2] + v[2]);
-    rc.set(o, q.clone().sub(o).normalize()); const h = rc.intersectObjects(ziele, true)[0];
-    return h && !istTurmGruppe(h.object) && h.point.y - v[1] > 14.05 ? `y ${(h.point.y - v[1]).toFixed(1)}` : null;
-  });
-  zeile('Gegenprobe: Strahl auf Schaft | Mast wird als Aufbau erkannt', 'ja | ja', treffer.map((x) => x ?? 'nein').join(' | '), treffer.every(Boolean));
-}
 
-// ---------- Kollisionskugeln ----------
+// ---------- Kollisionskugeln (je Körper) ----------
 const ku = daten.kugeln;
-zeile('Kugeln: Anzahl | größter Radius', '≤ 48 | ≤ 45 m', `${ku.length} | ${Math.max(...ku.map((k) => k.r)).toFixed(1)} m`, ku.length <= 48 && Math.max(...ku.map((k) => k.r)) <= 45);
-// Turm-Oberfläche: Rasterpunkte im Turm (Sockel, Schaft, Kopf, Mast), deren Nachbar 0,5 m weiter außen leer ist → Hautpunkte
+zeile('Kugeln: Anzahl | größter Radius', `≤ ${MAX_KUGELN_JE_KOERPER} | ≤ 45 m`, `${ku.length} | ${Math.max(...ku.map((k) => k.r)).toFixed(1)} m`, ku.length <= MAX_KUGELN_JE_KOERPER && Math.max(...ku.map((k) => k.r)) <= 45);
 const inKugel = (p) => ku.some((k) => Math.hypot(p[0] + v[0] - k.x, p[1] + v[1] - k.y, p[2] + v[2] - k.z) <= k.r);
-const turmListe = koerperListe({ ...form, koerper: form.koerper.filter((k) => k.teil) });
-let th = 0, thDrin = 0, mh0 = 0, mhDrin = 0;
-// WARUM Raster 1 m, Nachbar 0,5 m: 0,5-m-Raster brauchte 17 s; der Mast (0,5–0,9 m) liegt auf x = 0 und wird getroffen
-const S = 0.5, NB = [[S, 0, 0], [-S, 0, 0], [0, S, 0], [0, -S, 0], [0, 0, S], [0, 0, -S]];
-for (let x = -13; x <= 13; x += 1) for (let y = 14.25; y <= 76.25; y += 1) for (let z = -131.5; z <= -93.5; z += 1) {
-  const p = [x, y, z]; if (!punktInForm(null, p, turmListe)) continue;
-  if (NB.every((d) => punktInForm(null, [x + d[0], y + d[1], z + d[2]], liste))) continue;
-  th++; const k = inKugel(p); if (k) thDrin++;
-  if (Math.abs(x) < 1) { mh0++; if (k) mhDrin++; }
+// Haut aller Formkörper: Rasterpunkte (3 m quer/längs, 2 m hoch) im Material, deren Nachbar 1 m weiter außen leer ist
+// WARUM 3 m: das 2-m-Raster allein brauchte ~15 s
+let haut = 0, hautDrin = 0;
+const NB = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+for (let x = -96; x <= 96; x += 3) for (let y = -20; y <= 30; y += 2) for (let z = -232; z <= 252; z += 3) {
+  if (!drin([x, y, z]) || NB.every((q) => drin([x + q[0], y + q[1], z + q[2]]))) continue;
+  haut++; if (inKugel([x, y, z])) hautDrin++;
 }
-zeile('Kugeln decken die Turm-Haut: alle | Mittellinie |x| < 1 m', '100 % | 100 %', `${(100 * thDrin / th).toFixed(1)} % (${th}) | ${(100 * mhDrin / mh0).toFixed(1)} % (${mh0})`, thDrin === th && mhDrin === mh0 && th > 500);
+let kh = 0, khDrin = 0;
+for (let x = -15.5; x <= 15.5; x += 1) for (let y = -0.3; y <= 5.4; y += 0.5) for (let z = -11.5; z <= 11; z += 1) {
+  const p = [ANKER[0] + x, ANKER[1] + y, ANKER[2] + z]; if (!punktInForm(null, p, kopfListe)) continue; kh++; if (inKugel(p)) khDrin++;
+}
+zeile('Kugeln decken die Haut aller Teilkörper | die Kanzel', '100 % | 100 %', `${(100 * hautDrin / haut).toFixed(2)} % (${haut}) | ${(100 * khDrin / kh).toFixed(1)} % (${kh})`, hautDrin === haut && khDrin === kh && haut > 3000);
+// Lücke Kern ↔ Kapseln: Kern-Rand x 32, Kapsel-Innenkante x 59 → Mitte 45,5 ± 2 m, y −10 … 10, z ohne die Bogenstege (± 20 m)
+let lN = 0, lT = 0; const lBsp = [];
+for (let z = -170; z <= 110; z += 2) { if ([60, -125].some((s) => Math.abs(z - s) < 20)) continue;
+  for (const x of [43.5, 45.5, 47.5]) for (const y of [-10, -5, 0, 5, 10]) for (const sx of [1, -1]) { lN++; if (inKugel([sx * x, y, z])) { lT++; if (lBsp.length < 3) lBsp.push(`${sx * x}/${y}/${z}`); } } }
+zeile('Schüsse durch die Lücke Kern ↔ Kapseln (x ±43,5 … 47,5, ohne Stege): Treffer', `0 von ${lN}`, `${lT}${lBsp.length ? ' — ' + lBsp.join(', ') : ''}`, lT === 0);
 const hfeld = g.hoehenfeld;
-let haut = 0, hautDrin = 0, mitte = 0, mitteDrin = 0;
-for (let k = 0; k < hfeld.nz; k++) for (let i = 0; i < hfeld.nx; i++) for (const ob of [true, false]) {
-  const y = (ob ? hfeld.oben : hfeld.unten)[k * hfeld.nx + i]; if (!Number.isFinite(y)) continue;
-  const x = hfeld.x0 + i * hfeld.zelle, z = hfeld.z0 + k * hfeld.zelle, p = [x, y - (ob ? 1 : -1) * 0.51, z];
-  const dr = ku.some((q) => Math.hypot(p[0] - q.x, p[1] - q.y, p[2] - q.z) <= q.r);
-  haut++; if (dr) hautDrin++;
-  if (Math.abs(x) < 3) { mitte++; if (dr) mitteDrin++; }
-}
-zeile('Kugeln decken Ober-/Unterseite (Höhenfeld): alle | Mittellinie |x| < 3 m', '≥ 99 % | ≥ 99 %', `${(100 * hautDrin / haut).toFixed(1)} % | ${(100 * mitteDrin / mitte).toFixed(1)} %`,
-  hautDrin / haut >= 0.99 && mitteDrin / mitte >= 0.99, false);
+let ueber = 0;
+for (const k of ku) { const i = Math.round((k.x - hfeld.x0) / hfeld.zelle), kk = Math.round((k.z - hfeld.z0) / hfeld.zelle);
+  const o = i >= 0 && i < hfeld.nx && kk >= 0 && kk < hfeld.nz ? hfeld.oben[kk * hfeld.nx + i] : -Infinity; if (Number.isFinite(o)) ueber = Math.max(ueber, k.y + k.r - o); }
+zeile('Kugel-Überstand über der Oberkante (größter)', '≤ 25 m', `${ueber.toFixed(1)} m`, ueber <= 25, false);
 
 const dauer = (performance.now() - START) / 1000;
-zeile('Dauer der ganzen Datei', '≤ 25 s', `${dauer.toFixed(1)} s`, dauer <= 25, false);
+zeile('Dauer der ganzen Datei', '≤ 40 s', `${dauer.toFixed(1)} s`, dauer <= 40, false);
 console.table(zeilen);
 console.log(harte ? `${harte} FEHLER` : 'Alle harten Prüfungen ok.');
 process.exit(harte ? 1 : 0);
