@@ -3,9 +3,24 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 47 gepusht** 2026-12-11).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 47 gepusht** 2026-12-11, R48 nur lokal).
 >
-> **Hier stehen geblieben (2026-12-10, Runde 47 = Teil B, Team, gepusht 2026-12-11 zusammen mit R46; Nutzer testet selbst):**
+> **Hier stehen geblieben (2026-12-11, Runde 48, Team, lokal committet, NICHT gepusht; Nutzer testet selbst):**
+> - **Kanzel 'c' begehbar und 2× so groß** (Setbauer): 30 × 21,6 × 4,6 m, Glasfront 7 Facetten (Sehne 26 m), Podest 0,6 m
+>   begehbar über 2 Treppen an den hinteren Ecken (Sperrbügel weg), Augenhöhe folgt dem Boden (`laufebene.js`), Holotisch-Stand
+>   an der Bugseite, Navigator/Waffen neben der Mittelinsel, Wege ≥ 1,55 m, 0 Gehäuse ragen in Wand/Glas.
+> - **TR-30 „Woge“ ersetzt „Warte“** (Schiffbauer, Nutzer-Wahl A1 nach zwei Skizzenrunden): Kern + Kopfscheibe + Heckmodul an
+>   Hälsen, Rückenwelle mit Kinn-Stufe, 4 Kapselgondeln an Bogenstegen; 480 m, 34 Türme, 16 Triebwerke, 305 Draw-Calls.
+>   `gefecht.html?form=beispiel:TR-30 Woge`. Kugeln je Körper (Lücke Kern ↔ Kapsel trifft nicht).
+> - **Brücke = Bauteil `bruecke`** (Kanzelmodul, max 1, Oberseite); Werkstatt-Palette „◈ Brücke (Kanzel)“, erneutes Setzen versetzt,
+>   nie Spiegelkopie. Glasblick und Anker folgen dem Bauteil.
+> - `npm test` auf main grün (Exit 0). Protokoll `.claude/team/protokolle/2026-12-11-runde48.md`, Skizzen `r48-entwurf/`.
+> - **Nicht geprüft:** WASD-Laufen über die Treppe im Browser (nur Node-Gehprobe), F am Podest, FPS, Probeflug/Gefecht mit
+>   versetzter Brücke, Freiflug mit Woge.
+> - **Kann/Ideen:** Brücke drehbar (Bauteile ohne Gierfeld) · HP-Deckel 10 000 für große Schiffe · Werkstatt-Schalter
+>   `kugeln: 'jeKoerper'` · Projektion vom Eingang nur von hinten lesbar · Kapitäns-Sitzansichten (absolute Augpunkte) auf dem Podest prüfen.
+>
+> **Davor (2026-12-10, Runde 47 = Teil B, Team, gepusht 2026-12-11 zusammen mit R46):**
 > - **Neuer Träger TR-30 „Warte“** (483 m, Pfeilrumpf, Startgraben + Bugtunnel, 2 Seitenhangars, 34 Türme, 15 Triebwerke,
 >   Brückenturm mittig hinten, Kopf mit dunklem Fensterband). Gefecht-Schiffswahl, `freiflug.html?form=beispiel:TR-30 Warte`,
 >   Werkstatt-Beispiele. Anker `daten.bruecke.pos` [0, 62.461, −78.687]; `modell.turmkopf` eigene Group. Test `tests/warte.mjs`.

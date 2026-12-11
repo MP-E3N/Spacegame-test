@@ -485,19 +485,25 @@ function rasteBauteil(typ, p, n) {
   }
   return q;
 }
+/** R48: Bauteile mit max (Brücke: 1) bekommen nie eine Spiegelkopie — die Kopie zählte als zweites Stück (Fehler). */
+const spiegelFuer = (typ, p) => (symmetrie && !BAUTEILE[typ]?.max && Math.abs(p[0]) >= halbBreite(typ) ? ['x'] : []);
 function platziereBauteil(b) {
   const id = form.bauteile.reduce((m, x) => Math.max(m, x.id), -1) + 1;
   // WARUM erst ab halber Breite spiegeln (Spieltest R19, Muss): bei x = ±0,5 lagen Original und Kopie übereinander
-  const neu = { id, ...b, spiegel: symmetrie && Math.abs(b.p[0]) >= halbBreite(b.typ) ? ['x'] : [] };
-  aendere({ ...form, bauteile: [...form.bauteile, neu] });
-  zeigeMeldungKurz(`${BAUTEILE[b.typ]?.name ?? b.typ} gesetzt${neu.spiegel.length ? ' (mit Spiegelkopie)' : ''} — weiter klicken setzt mehr, Esc beendet`);
+  const neu = { id, ...b, spiegel: spiegelFuer(b.typ, b.p) };
+  // R48 (Nutzer: „Brücke anfassen und an eine andere Stelle setzen“): ist das Höchstmaß erreicht, ersetzt das neue Stück
+  // das älteste — die Brücke wird also versetzt statt verdoppelt.
+  const max = BAUTEILE[b.typ]?.max, gleiche = form.bauteile.filter((x) => x.typ === b.typ);
+  const weg = max && gleiche.length >= max ? new Set(gleiche.slice(0, gleiche.length - max + 1).map((x) => x.id)) : null;
+  aendere({ ...form, bauteile: [...form.bauteile.filter((x) => !weg?.has(x.id)), neu] });
+  zeigeMeldungKurz(`${BAUTEILE[b.typ]?.name ?? b.typ} ${weg ? 'versetzt' : 'gesetzt'}${neu.spiegel.length ? ' (mit Spiegelkopie)' : ''} — ${max ? 'zum Verschieben anfassen und ziehen' : 'weiter klicken setzt mehr'}, Esc beendet`);
 }
 function waehleBauteil(id) {
   bauteilWahl = id;
   if (id !== null) { gewaehlt = null; punkteModus = false; griff.detach(); }
   zeigeBauteile(); zeigeHilfen(); zeigeTafeln();
   const b = form.bauteile.find((x) => x.id === id);
-  if (b) zeigeMeldungKurz(`${BAUTEILE[b.typ]?.name ?? b.typ} ${b.id} gewählt — Entf löscht, M schaltet die Spiegelkopie`);
+  if (b) zeigeMeldungKurz(`${BAUTEILE[b.typ]?.name ?? b.typ} ${b.id} gewählt — ${BAUTEILE[b.typ]?.max ? 'anfassen und ziehen versetzt sie, Entf löscht' : 'Entf löscht, M schaltet die Spiegelkopie'}`);
 }
 function loescheBauteil() {
   if (bauteilWahl === null) return false;
@@ -506,6 +512,8 @@ function loescheBauteil() {
 }
 function spiegleBauteil() {
   if (bauteilWahl === null) return false;
+  const typ = form.bauteile.find((b) => b.id === bauteilWahl)?.typ;
+  if (BAUTEILE[typ]?.max) { zeigeMeldungKurz(`${BAUTEILE[typ].name}: höchstens ${BAUTEILE[typ].max} je Schiff — keine Spiegelkopie`); return true; }
   aendere({ ...form, bauteile: form.bauteile.map((b) => (b.id === bauteilWahl ? { ...b, spiegel: b.spiegel.includes('x') ? [] : ['x'] } : b)) }); return true;
 }
 async function probeflug() {
@@ -778,9 +786,9 @@ function zeigeMeldungKurz(text) {
 // ---------------- Bedienelemente verdrahten ----------------
 for (const [typ, v] of Object.entries(BAUTEILE)) {
   const b = document.createElement('button');
-  b.textContent = (v.art === 'geschuetz' ? '⌖ ' : '▲ ') + v.name; b.title = `Auf die ${flaechenText(typ)} setzen (${v.masse ?? '?'} t)`;
+  b.textContent = ({ geschuetz: '⌖ ', bruecke: '◈ ' }[v.art] ?? '▲ ') + v.name; b.title = `Auf die ${flaechenText(typ)} setzen (${v.masse ?? '?'} t)`;
   b.addEventListener('click', () => { bauteilWahl = null; bedienung.setzeBauteil(typ); });
-  $(v.art === 'geschuetz' ? 'geschuetze' : 'antriebe').append(b);
+  $({ geschuetz: 'geschuetze', bruecke: 'bruecken' }[v.art] ?? 'antriebe').append(b);
 }
 function flaechenText(typ) { return [...new Set((BAUTEILE[typ]?.flaeche ?? ['alle']).map((x) => FLAECHEN[x] ?? x))].join(' oder '); }
 for (const [name, v] of Object.entries(VORLAGEN)) {
@@ -1023,7 +1031,7 @@ bedienung = erstelleBedienung({ scene, camera, leinwand: $('leinwand'), steuer, 
   klickVerbraucht() { gedrueckt = null; },
   // R21: gerade Ansicht (Kantengriffe), Bauteile anfassen (umsetzen) und wählen
   gerade: geradeAnsicht, bauteilGruppe, waehleBauteil,
-  spiegelFuer: (typ, p) => (symmetrie && Math.abs(p[0]) >= halbBreite(typ) ? ['x'] : []), // R22: wie platziereBauteil
+  spiegelFuer, // R22: wie platziereBauteil (R48: ohne Kopie bei max-Bauteilen)
   // R19: Bauteile setzen
   passtAuf, flaechenText, bauteilName: (typ) => BAUTEILE[typ]?.name ?? typ, platziereBauteil, rasteBauteil,
   // Triebwerke gehören ans Heck: Kamera schräg von hinten, sonst sieht man die Fläche nicht (Spieltest R19, Soll)

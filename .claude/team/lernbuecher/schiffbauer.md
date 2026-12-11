@@ -96,3 +96,8 @@
   Felder nur setzen, wenn vorhanden (alte Formen bitgleich); Sichtprüfung an der echten Glasfront messen — aus dem Sitz
   begrenzt die Brüstung den Blick (≈ 14° statt 16° → Deck erst ab 192 m); Strahl-Einordnung per Netzname, nicht per
   Turm-Rückgabewert; nicht oben/unten gespiegelte Schiffe: Triebwerksreihen symmetrisch um die gemessene Schwerpunkthöhe.
+- 2026-12-11 R48 Entwurf + Bau TR-30 Woge (A1) — Entwürfe als grobe Formdaten (beispiele.js-Format) messen statt Skizzen raten
+  (Masse, Turmplätze, Sicht). Überlappende Plus-Körper zählen doppelt (≤ 1 m halten; Muffen an Gliedenden, keine Klammerringe, kein
+  Rückgrat durch Module). Kugeln je Körper: Radius aus Oberflächenpunkten der Zelle, Details als Minus-Körper (sonst Kugelbudget).
+  Kreuzende Minus-Fugen gleicher Tiefe → CSG-Lecks (Fuge unterbrechen). Bauteil-CSG einmal am Ursprung, dann verschieben.
+  Triebwerksreihen symmetrisch zum gemessenen Schwerpunkt-y.

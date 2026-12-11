@@ -178,3 +178,8 @@
   3 Worktrees parallel. Wichtig: Befund eines Experten (Kapitänssicht 14°) per SendMessage an den noch laufenden Setbauer →
   in derselben Runde gelöst. Integrations-Experte (Lichtsetzer) in 2 Teilen: Teil 1 gegen Attrappen, Teil 2 am echten Stand mit
   eigenem Vite-Server im Worktree (launch.json-Eintrag, danach entfernt). Lehre: Durchsicht-Flächen im Bild messen.
+- 2026-12-11 Runde 48 (Kanzel begehbar + 2×, TR-30 Woge aus Teilkörpern, Brücke als Bauteil) — Befund im Browser vor dem Kickoff
+  (Pult in der Endwand) gab das Messziel „0 Gehäuse ragen hinaus“. Entwurf zweistufig (A/B/C → A1/A2) per SendMessage am selben
+  Schiffbauer, Bau danach ebenso → nur 2 Experten für die ganze Runde. Frühwarnung fand den Widerspruch „Kanzel Teil der Stufe“ ↔
+  „Brücke frei verschiebbar“ → Kanzel als eigenes Bauteil. Nutzer brach meine Knopf-Auswahl nach den Skizzen ab und antwortete frei
+  mit einer Änderung → nach Skizzen offen fragen. Einmalige Bauteile brauchen eine Regel in der Bedienung, nicht nur in der Prüfung.

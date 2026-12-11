@@ -75,3 +75,8 @@
   0/2520 Strahlen hinter dem Glas; Licht ≥ 3,32 m am Glas; DC 41; A/B-Fingerabdruck gleich. Lehre: Blickkegel und „nichts hinter
   dem Glas“ ZUERST als Test, dann Grundriss; schräge Ebenen an JEDER Höhe schneiden; Wandschirme brauchen freie Sichtlinien
   vom Eingang — Tür und Kulissen danach legen.
+- 2026-12-11 R48 Kanzel C begehbar/2× — (1) Laufregel mit Bodenhöhe in EINER Datei (laufebene.js), die Spiel und Test importieren.
+  (2) Körperradius-Randpunkte statt nur der Mitte, sonst steht man halb über der Podestkante; Auftritt > Körperradius. (3) Laufwege
+  früh als Kasten-Abstand je Möbelgruppe messen (Pulte vor dem Tisch passten rechnerisch nie). (4) Netz-Ecken gegen ALLE Raumebenen
+  prüfen (9 cm Pfosten durch die Decke). (5) Jede neue Kulisse auch als Verdecker anlegen, schräge Teile fein stückeln. (6) Größerer
+  Raum: Lesbarkeit vom Eingang neu prüfen (Projektion nur von hinten).
