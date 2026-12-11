@@ -3,9 +3,9 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 47 gepusht** 2026-12-11, R48 nur lokal).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 48 gepusht** 2026-12-11).
 >
-> **Hier stehen geblieben (2026-12-11, Runde 48, Team, lokal committet, NICHT gepusht; Nutzer testet selbst):**
+> **Hier stehen geblieben (2026-12-11, Runde 48, Team, vom Nutzer getestet und abgenommen („passt“), gepusht):**
 > - **Kanzel 'c' begehbar und 2× so groß** (Setbauer): 30 × 21,6 × 4,6 m, Glasfront 7 Facetten (Sehne 26 m), Podest 0,6 m
 >   begehbar über 2 Treppen an den hinteren Ecken (Sperrbügel weg), Augenhöhe folgt dem Boden (`laufebene.js`), Holotisch-Stand
 >   an der Bugseite, Navigator/Waffen neben der Mittelinsel, Wege ≥ 1,55 m, 0 Gehäuse ragen in Wand/Glas.
@@ -15,7 +15,7 @@
 > - **Brücke = Bauteil `bruecke`** (Kanzelmodul, max 1, Oberseite); Werkstatt-Palette „◈ Brücke (Kanzel)“, erneutes Setzen versetzt,
 >   nie Spiegelkopie. Glasblick und Anker folgen dem Bauteil.
 > - `npm test` auf main grün (Exit 0). Protokoll `.claude/team/protokolle/2026-12-11-runde48.md`, Skizzen `r48-entwurf/`.
-> - **Nicht geprüft:** WASD-Laufen über die Treppe im Browser (nur Node-Gehprobe), F am Podest, FPS, Probeflug/Gefecht mit
+> - **Nutzertest bestanden** (Brücke ablaufen, Stationen, Holotisch, Woge, Werkstatt). Von mir nicht gesondert gemessen: FPS, Probeflug/Gefecht mit
 >   versetzter Brücke, Freiflug mit Woge.
 > - **Kann/Ideen:** Brücke drehbar (Bauteile ohne Gierfeld) · HP-Deckel 10 000 für große Schiffe · Werkstatt-Schalter
 >   `kugeln: 'jeKoerper'` · Projektion vom Eingang nur von hinten lesbar · Kapitäns-Sitzansichten (absolute Augpunkte) auf dem Podest prüfen.
