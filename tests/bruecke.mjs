@@ -40,6 +40,10 @@
 //      Kapitänsschirm + Schalter über dem Gradring (platte + 3 mm), Q-Ansicht Schild/Griff frei.
 //   R39 (E-R39-3): 18) Kapitänspult auf Sockel + Steg — seitlich kein Durchblick, Boden unter dem Pult von 7 Augen
 //      unsichtbar, tiefste Ecke 0, nichts von pult/rahmen/spanten über y 1,02 innerhalb r 1,856 (Gradring).
+//   R48 (E-R48-1, nur C): Laufebene mit Höhe — Rasterflutung vom Eingang mit begehbar.boden (Stufe je Schritt ≤ stufe,
+//      Boden unter dem Körper eben genug) erreicht alle Stände, den ganzen Kapitänsring auf dem Podest und den Holotisch-
+//      Stand; Weg führt über die Treppe; Gehprobe mit grafik/bruecke/laufebene.js (= bruecke.js); Laufwege ≥ 1,5 m zwischen
+//      den Möbelgruppen; jede Netz-Ecke und jedes Gehäuse innerhalb aller raumEbenen; 19) Glas mit 7 Facetten.
 //   Jede Gegenprobe füttert die Prüfung mit absichtlich falschen Daten und MUSS anschlagen.
 // LIEFERT: Tabelle „Messgröße | Ziel | Wert | ok“ je Variante; Exit-Code 1 bei FEHLER.
 //   `node tests/bruecke.mjs` = Vergleich + beide Varianten (je ein Kindprozess) · `node tests/bruecke.mjs b` = nur B ·
@@ -81,7 +85,8 @@ if (!process.argv[2]) {
     fehl.push('Schlüssel ungleich: nur A ' + a.filter((x) => !b.includes(x)).join(' ') + ' · nur B ' + b.filter((x) => !a.includes(x)).join(' '));
   }
   // R47: C hat alle Schlüssel von A/B; dazu (nur C) glas, aussenLicht, podest, kapitaenAuge, begehbar.boden/ebenen, kapitaenRing.hoehe
-  const C_EXTRA = ['glas', 'aussenLicht', 'podest', 'kapitaenAuge'];
+  // R48: + holoStand, raumEbenen, rahmenBoxen, begehbar.stufe/gruppen
+  const C_EXTRA = ['glas', 'aussenLicht', 'podest', 'kapitaenAuge', 'holoStand', 'raumEbenen', 'rahmenBoxen'];
   const ohneExtra = (r) => {
     const o = Object.fromEntries(Object.keys(r).filter((k) => !C_EXTRA.includes(k)).map((k) => [k, r[k]]));
     o.begehbar = { grenze: r.begehbar.grenze, hindernisse: r.begehbar.hindernisse };
@@ -93,7 +98,7 @@ if (!process.argv[2]) {
     const c = gC.split(','), b = gB.split(',');
     fehl.push('Schlüssel C ungleich: nur C ' + c.filter((x) => !b.includes(x)).join(' ') + ' · nur B ' + b.filter((x) => !c.includes(x)).join(' '));
   }
-  if (!C_EXTRA.every((k) => k in R.c) || typeof R.c.begehbar.boden !== 'function' || !Array.isArray(R.c.begehbar.ebenen)) fehl.push('C: glas/aussenLicht/podest/begehbar.boden/ebenen fehlen');
+  if (!C_EXTRA.every((k) => k in R.c) || typeof R.c.begehbar.boden !== 'function' || !Array.isArray(R.c.begehbar.ebenen) || !(R.c.begehbar.stufe > 0) || !Array.isArray(R.c.begehbar.gruppen)) fehl.push('C: glas/aussenLicht/podest/holoStand/raumEbenen/begehbar.boden/ebenen/stufe/gruppen fehlen');
   // R47: A und B bitgleich zum Stand vor R47 (Fingerabdruck über Szene-Geometrie, Matrizen, Materialien, Lichter und die
   // Schnittstellen-Zahlen). WARUM fest eingetragen: C teilt Bausteine mit A/B (station() mit Pultform) — eine
   // Ergänzung dort darf A/B nicht verschieben. Ändert eine spätere Runde A/B ABSICHTLICH, neuen Wert hier eintragen.
@@ -362,11 +367,9 @@ const freiheit = (x, z, hind = H) => {
   return d;
 };
 const stande = Object.fromEntries(POSTEN.map((p) => [p, B.posten[p].stand]));
-// R47: in C steht der Kapitän auf dem Podest (Kulisse, nicht begehbar); posten.kapitaen.stand ist dort der Aufstiegspunkt
-// auf dem Hauptboden. Alle Blick- und Augprüfungen des Kapitäns gehen vom Ringpunkt 0° aus (Auge aufrecht 2,3 m =
-// B.kapitaenAuge), die Lauf-Prüfungen vom Aufstiegspunkt.
+// R47/R48: in C steht der Kapitän auf dem Podest (R48 begehbar); posten.kapitaen.stand ist der Ringpunkt 0° auf dem Podest
+// (Auge 0,6 + 1,7 m = B.kapitaenAuge). Alle Blick- und Augprüfungen des Kapitäns gehen von dort aus.
 const kapPlatz = VARIANTE === 'c' ? B.kapitaenAuge.clone() : stande.kapitaen;
-const podestH = VARIANTE === 'c' ? new Set(B.podest.hindernisse) : new Set();
 const standText = Object.entries(stande).map(([k, v]) => `${k} ${freiheit(v.x, v.z).toFixed(2)}`).join(' · ') + ` · eingang ${freiheit(B.eingang.pos.x, B.eingang.pos.z).toFixed(2)}`;
 zeile('Abstand stand → Wand/Hindernis (eingang ≥ 0,3)', '≥ 0,40 m', standText,
   Object.values(stande).every((v) => freiheit(v.x, v.z) >= 0.4) && freiheit(B.eingang.pos.x, B.eingang.pos.z) >= RADIUS);
@@ -374,11 +377,19 @@ const s0 = B.posten.waffen.stand, kisteW = { minX: s0.x - 0.1, maxX: s0.x + 0.1,
 zeile('Gegenprobe: Kiste auf dem Waffen-stand', '< 0,40 m', freiheit(s0.x, s0.z, [...H, kisteW]).toFixed(2), freiheit(s0.x, s0.z, [...H, kisteW]) < 0.4);
 
 // Dijkstra auf 5-cm-Raster (8 Nachbarn, √2 diagonal) → Weglänge in m von beliebigen Startpunkten
+// R48 (E-R48-1): mit Laufebene (C: begehbar.boden) ist eine Zelle nur frei, wenn der Boden unter dem Körper (Mitte + 8
+// Randpunkte, r 0,3) um ≤ begehbar.stufe von der Mitte abweicht (Regel wie grafik/bruecke/laufebene.js, hier mit r 0,3
+// statt 0,28 — strenger), und ein Rasterschritt darf höchstens stufe steigen/fallen. wege().stufeMax = größter Schritt.
+const BODEN = typeof B.begehbar?.boden === 'function' ? B.begehbar.boden : null, STUFE = B.begehbar?.stufe ?? 0.25;
+const RAND8 = [...Array(8).keys()].map((i) => [Math.cos(i * Math.PI / 4) * RADIUS, Math.sin(i * Math.PI / 4) * RADIUS]);
+const bodenOk = (x, z, boden = BODEN) => { if (!boden) return true; const b0 = boden(x, z); for (const [dx, dz] of RAND8) if (Math.abs(boden(x + dx, z + dz) - b0) > STUFE) return false; return true; };
 const Z = 0.05, NX = Math.round((G.maxX - G.minX) / Z) + 1, NZ = Math.round((G.maxZ - G.minZ) / Z) + 1;
 const zelle = (v) => Math.round((v.z - G.minZ) / Z) * NX + Math.round((v.x - G.minX) / Z);
-const freiRaster = (hind) => { const f = new Uint8Array(NX * NZ); for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) f[j * NX + i] = freiheit(G.minX + i * Z, G.minZ + j * Z, hind) >= RADIUS ? 1 : 0; return f; };
-const wege = (frei, starts) => {
+const freiRaster = (hind, boden = BODEN) => { const f = new Uint8Array(NX * NZ); for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = G.minX + i * Z, z = G.minZ + j * Z; f[j * NX + i] = freiheit(x, z, hind) >= RADIUS && bodenOk(x, z, boden) ? 1 : 0; } return f; };
+const wege = (frei, starts, boden = BODEN) => {
   const d = new Float64Array(NX * NZ).fill(Infinity), heap = []; // Float64: Float32 rundete ab → w > d[c] verwarf Knoten
+  const hb = boden ? new Float64Array(NX * NZ) : null, vor = new Int32Array(NX * NZ).fill(-1);
+  if (hb) for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) hb[j * NX + i] = boden(G.minX + i * Z, G.minZ + j * Z);
   const push = (c, w) => { heap.push([w, c]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
   for (const s of starts) { const c = zelle(s); if (frei[c]) { d[c] = 0; push(c, 0); } }
@@ -390,21 +401,28 @@ const wege = (frei, starts) => {
       const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= NX || b >= NZ) continue;
       const n = b * NX + a; if (!frei[n]) continue;
       if (di && dj && (!frei[j * NX + a] || !frei[b * NX + i])) continue; // keine Ecke schneiden
-      const nw = w + k * Z; if (nw < d[n]) { d[n] = nw; push(n, nw); }
+      if (hb && Math.abs(hb[n] - hb[c]) > STUFE) continue;                // R48: keine Stufe > stufe je Schritt
+      const nw = w + k * Z; if (nw < d[n]) { d[n] = nw; vor[n] = c; push(n, nw); }
     }
   }
-  return (v) => d[zelle(v)];
+  const f = (v) => d[zelle(v)];
+  let sm = 0; if (hb) for (let c = 0; c < d.length; c++) if (vor[c] >= 0) sm = Math.max(sm, Math.abs(hb[c] - hb[vor[c]]));
+  f.stufeMax = sm;
+  /** Rasterweg Start → v als Punkte (x, z), jeder n-te. */
+  f.pfad = (v, n = 6) => { const p = []; let c = zelle(v), k = 0; if (!isFinite(d[c])) return null; while (c >= 0) { if (k++ % n === 0 || vor[c] < 0) p.push([G.minX + (c % NX) * Z, G.minZ + ((c / NX) | 0) * Z]); c = vor[c]; } return p.reverse(); };
+  return f;
 };
 const FREI = freiRaster(H);
 const vomEingang = wege(FREI, [B.eingang.pos]);
 const ringPunkte = [];
 for (let w = KR.winkelMin; w <= KR.winkelMax + 1e-9; w += 5 * Math.PI / 180) ringPunkte.push({ w, p: KR.punkt ? KR.punkt(w) : new THREE.Vector3(KR.mitte.x - Math.sin(w) * KR.radius, 0, KR.mitte.z - Math.cos(w) * KR.radius) });
-// R47 C: Podest-Kästen zählen nicht (der Ring liegt darauf), alles andere schon
-const ringFrei = ringPunkte.filter(({ p }) => freiheit(p.x, p.z, H.filter((h) => !podestH.has(h))) < RADIUS).map(({ w }) => grad(w));
-// R47 C: der Ring liegt auf dem Podest (Kulisse) — statt „erreichbar“ muss jeder Ringpunkt auf dem Podest liegen
+// R48 C: das Podest ist begehbar (E-R48-1) — Geländer zählen als Hindernis wie alles andere, der Ring muss zu Fuß erreichbar sein
+const ringFrei = ringPunkte.filter(({ p }) => freiheit(p.x, p.z, H) < RADIUS || !bodenOk(p.x, p.z)).map(({ w }) => grad(w));
+const HOLO = VARIANTE === 'c' ? B.holoStand?.stand : null;
 const nichtErreicht = [...Object.entries(stande).filter(([, v]) => !isFinite(vomEingang(v))).map(([k]) => k),
-  ...ringPunkte.filter(({ p }) => (VARIANTE === 'c' ? B.begehbar.boden(p.x, p.z) !== B.podest.hoehe : !isFinite(vomEingang(p)))).map(({ w }) => 'Ring ' + grad(w))];
-zeile(VARIANTE === 'c' ? 'Vom Eingang erreichbar: alle stand (Kapitän: Aufstiegspunkt) · Ring ganz auf dem Podest (C)' : 'Vom Eingang erreichbar: alle stand + ganzer Kapitänsring (Körper r 0,3)', 'alle', nichtErreicht.length ? nichtErreicht.join(', ') : 'alle', !nichtErreicht.length);
+  ...ringPunkte.filter(({ p }) => !isFinite(vomEingang(p))).map(({ w }) => 'Ring ' + grad(w)),
+  ...(VARIANTE === 'c' && !(HOLO && isFinite(vomEingang(HOLO))) ? ['Holotisch-Stand'] : [])];
+zeile(VARIANTE === 'c' ? 'Vom Eingang erreichbar (C: Laufebene mit Höhe): alle stand + ganzer Kapitänsring auf dem Podest + Holotisch-Stand (Körper r 0,3)' : 'Vom Eingang erreichbar: alle stand + ganzer Kapitänsring (Körper r 0,3)', 'alle', nichtErreicht.length ? nichtErreicht.join(', ') : 'alle', !nichtErreicht.length);
 const sperre = wege(freiRaster([...H, { minX: G.minX, maxX: G.maxX, minZ: B.eingang.pos.z + 0.5, maxZ: B.eingang.pos.z + 0.7 }]), [B.eingang.pos]);
 zeile('Gegenprobe: Querwand hinter dem Eingang', 'Navigator unerreichbar', isFinite(sperre(B.posten.navigator.stand)) ? 'erreichbar' : 'unerreichbar', !isFinite(sperre(B.posten.navigator.stand)));
 zeile('Kapitänsring frei (alle 5°, Körper r 0,3)', `${grad(KR.winkelMin)} … ${grad(KR.winkelMax)}, r ${KR.radius}`, ringFrei.length ? 'blockiert bei ' + ringFrei.join(', ') : `${ringPunkte.length} Punkte frei`,
@@ -417,10 +435,95 @@ const vomRing = wege(FREI, ringPunkte.map(({ p }) => p));
 const vomKap = wege(FREI, [stande.kapitaen]);
 const STATIONEN = ['navigator', 'waffen', 'technik'];
 if (VARIANTE === 'c') {
-  // R47 C: vom Ring geht man nicht zu Fuß (Podest); bruecke.js bietet den Kapitänsplatz an, wenn man ≤ 1,5 m (NAH) vom
-  // Aufstiegspunkt oder vom Ring (im Winkelbereich) steht → Aufstiegspunkt ≤ 1,5 m vom Ringende, frei, erreichbar
-  const ende = [KR.punkt(KR.winkelMin), KR.punkt(KR.winkelMax)].map((p) => Math.hypot(p.x - stande.kapitaen.x, p.z - stande.kapitaen.z));
-  zeile('C: Aufstiegspunkt Kapitän → nächstes Ringende (bruecke.js NAH 1,5 m)', '≤ 1,5 m', ende.map((d) => d.toFixed(2)).join(' / ') + ' m', Math.min(...ende) <= 1.5);
+  // ---- R48 (E-R48-1) Laufebene mit Höhe: Podest, Treppen, Kapitänsring, Holotisch, Laufwege ----
+  const PH = B.podest.hoehe, R48 = [];
+  // Ring + Kapitäns-stand auf dem Podest, Augenhöhe = Boden + 1,7 an allen Ständen
+  const ringHoch = ringPunkte.filter(({ p }) => Math.abs(BODEN(p.x, p.z) - PH) > 1e-9).map(({ w }) => grad(w));
+  const augeFehl = POSTEN.filter((p) => Math.abs(stande[p].y - (BODEN(stande[p].x, stande[p].z) + 1.7)) > 1e-6);
+  zeile('C: Kapitänsring ganz auf dem Podest (Boden 0,6) · Augenhöhe stand = Boden + 1,7 (Kapitän 2,3 m, Ringpunkt 0°)', 'alle',
+    `${ringHoch.length ? 'Ring tief bei ' + ringHoch.join(',') : 'Ring ' + ringPunkte.length + ' Punkte auf 0,6'} · ${augeFehl.length ? 'Auge falsch: ' + augeFehl.join(',') : POSTEN.map((p) => p + ' ' + stande[p].y.toFixed(2)).join(' / ')}`,
+    !ringHoch.length && !augeFehl.length && stande.kapitaen.distanceTo(kapPlatz) < 1e-6);
+  // Treppen als Weg: kürzester Weg Eingang → Ring 0° führt über eine Treppe (höchster Punkt 0,6, Zwischenstufen
+  // betreten), keine Stufe > stufe je Rasterschritt; Gegenprobe: ohne Treppen (Boden nur 0 | 0,6) ist der Ring unerreichbar
+  const ring0 = KR.punkt(0), weg0 = vomEingang.pfad(ring0, 1) ?? [];
+  const hoehen = new Set(weg0.map(([x, z]) => BODEN(x, z).toFixed(2)));
+  const ohneTreppe = (x, z) => (BODEN(x, z) >= PH - 1e-9 ? PH : 0);
+  const sperrT = wege(freiRaster(H, ohneTreppe), [B.eingang.pos], ohneTreppe);
+  zeile('C: Treppen als Weg — Eingang → Ring 0° über Stufen (Höhen auf dem Weg) · größte Stufe je Rasterschritt ≤ begehbar.stufe · Weglänge', `0,15/0,30/0,45 dabei · ≤ ${STUFE}`,
+    `Höhen ${[...hoehen].sort().join('/')} · Stufe max ${vomEingang.stufeMax.toFixed(3)} m · ${vomEingang(ring0).toFixed(1)} m`,
+    ['0.15', '0.30', '0.45', '0.60'].every((h) => hoehen.has(h)) && vomEingang.stufeMax <= STUFE + 1e-9 && isFinite(vomEingang(ring0)));
+  zeile('Gegenprobe: Boden ohne Treppen (nur 0 | 0,6)', 'Ring unerreichbar', isFinite(sperrT(ring0)) ? 'erreichbar' : 'unerreichbar', !isFinite(sperrT(ring0)));
+  // Gehprobe mit der Regel aus grafik/bruecke/laufebene.js (dieselbe wie bruecke.js, Körper 0,28 m, 60 Hz, 2,2 m/s):
+  // (1) Rasterweg Eingang → Ring 0° abgehen: kommt an, Auge 1,7 → 2,3 ohne Sprung > 0,05 m je Bild;
+  // (2) vom Ring geradeaus zum Tisch: bleibt vor der Podestkante stehen (r ≥ Bogen + Körper), Auge bleibt 2,3;
+  // (3) vom Hauptboden quer gegen die Podest-Seite: bleibt vor dem Geländer stehen, Auge bleibt 1,7.
+  const { laufebene } = await import('../src/grafik/bruecke/laufebene.js');
+  const LE = laufebene(B.begehbar, 0.28), DT = 1 / 60, V0 = 2.2;
+  const gehe = (start, punkte, maxS = 90) => {
+    const p = { x: start[0], z: start[1] }; let aug = LE.auge(p.x, p.z), sprung = 0, i = 0, t = 0, steck = 0, augMin = aug, augMax = aug;
+    while (i < punkte.length && t < maxS) {
+      const [zx, zz] = punkte[i], dx = zx - p.x, dz = zz - p.z, d = Math.hypot(dx, dz);
+      if (d < 0.12) { i++; continue; }
+      const v = Math.min(V0, d / DT), ax = p.x, az = p.z;
+      LE.schritt(p, dx / d * v, dz / d * v, DT);
+      const neu = LE.augeNach(aug, p.x, p.z, DT); sprung = Math.max(sprung, Math.abs(neu - aug)); aug = neu;
+      augMin = Math.min(augMin, aug); augMax = Math.max(augMax, aug);
+      steck = Math.hypot(p.x - ax, p.z - az) < 1e-4 ? steck + DT : 0; if (steck > 1) break;
+      t += DT;
+    }
+    for (let k = 0; k < 30; k++) aug = LE.augeNach(aug, p.x, p.z, DT);
+    return { p, aug, sprung, an: i >= punkte.length, t, augMin, augMax };
+  };
+  const g1 = gehe([B.eingang.pos.x, B.eingang.pos.z], vomEingang.pfad(ring0, 8) ?? []);
+  const geradeaus = (start, richt, s) => gehe(start, [[start[0] + richt[0] * s, start[1] + richt[1] * s]], 4);
+  // (2) am Ringpunkt, wo OHNE Bodenregel nichts im Weg steht (das Kapitänspult deckt die Mitte ab) — mit Regel muss die
+  //     Podestkante allein stoppen
+  const LEo = laufebene({ grenze: B.begehbar.grenze, hindernisse: B.begehbar.hindernisse }, 0.28);
+  const radial = (le, w) => { const s = KR.punkt(w), d = [L.mitte.x - s.x, L.mitte.z - s.z], n = Math.hypot(...d), p = { x: s.x, z: s.z }; for (let k = 0; k < 180; k++) le.schritt(p, d[0] / n * V0, d[1] / n * V0, DT); return Math.hypot(p.x - L.mitte.x, p.z - L.mitte.z); };
+  const w2 = ringPunkte.map(({ w }) => w).find((w) => radial(LEo, w) < 2.25) ?? 0, s2 = KR.punkt(w2);
+  const g2 = gehe([s2.x, s2.z], [[L.mitte.x, L.mitte.z]], 4);
+  const kanteR = Math.hypot(g2.p.x - L.mitte.x, g2.p.z - L.mitte.z);
+  const tStart = [stande.technik.x, stande.technik.z], g3 = geradeaus(tStart, [1, 0], 3);
+  const g1Ok = g1.an && Math.abs(g1.aug - (PH + 1.7)) < 0.01 && g1.sprung <= 0.05;
+  const g2Ok = kanteR >= 2.25 + 0.27 && g2.augMin > PH + 1.7 - 1e-6;
+  const g3Ok = g3.p.x < -M.RAUM_C.podestX && g3.augMax < 1.7 + 1e-6;
+  zeile('C: Gehprobe (laufebene.js = bruecke.js-Regel, 60 Hz) — Eingang → Treppe → Ring 0° · vom Ring zum Tisch · vom Technik-Stand gegen das Podest', 'an, Auge 2,3, Sprung ≤ 0,05 · stoppt vor der Kante · stoppt am Geländer',
+    `(1) ${g1.an ? 'an' : 'NICHT an'} nach ${g1.t.toFixed(1)} s, Auge ${g1.aug.toFixed(3)} m, Sprung ${g1.sprung.toFixed(3)} m/Bild · (2) Ring ${grad(w2)} stoppt bei r ${kanteR.toFixed(2)} m, Auge ≥ ${g2.augMin.toFixed(2)} · (3) stoppt bei x ${g3.p.x.toFixed(2)}, Auge ≤ ${g3.augMax.toFixed(2)}`,
+    g1Ok && g2Ok && g3Ok);
+  // Gegenprobe: ohne Bodenregel (Boden ignoriert) liefe man vom Ring über die Kante bis an den Tisch
+  const rO = radial(LEo, w2);
+  zeile('Gegenprobe: Gehprobe (2) ohne begehbar.boden (Ringpunkt ' + grad(w2) + ')', 'läuft über die Kante (r < 2,25)', `r ${rO.toFixed(2)} m`, rO < 2.25);
+  // Holotisch: Stand an der Bugseite frei (≥ 0,4), erreichbar, nicht eingeklemmt (freie Fläche im Umkreis 1 m ≥ 60 %),
+  // Blick auf die Tischmitte
+  const HS = B.holoStand, hf = freiheit(HS.stand.x, HS.stand.z);
+  let nFrei = 0, nAlle = 0;
+  for (let dx = -1; dx <= 1 + 1e-9; dx += 0.1) for (let dz = -1; dz <= 1 + 1e-9; dz += 0.1) if (Math.hypot(dx, dz) <= 1) { nAlle++; if (FREI[zelle({ x: HS.stand.x + dx, z: HS.stand.z + dz })]) nFrei++; }
+  const hBlick = HS.blick.clone().sub(HS.stand), hDist = Math.hypot(HS.stand.x - L.mitte.x, HS.stand.z - L.mitte.z) - M.TISCH.rand;
+  zeile('C: Holotisch-Stand (Bugseite) — frei ≥ 0,4 · erreichbar · Fläche im Umkreis 1 m frei ≥ 60 % · Abstand zur Tischkante 0,3–0,8 · Blick zur Tischmitte', 'alle',
+    `frei ${hf.toFixed(2)} m · Weg ${vomEingang(HS.stand).toFixed(1)} m · Umkreis ${(100 * nFrei / nAlle).toFixed(0)} % · Kante ${hDist.toFixed(2)} m · Blick ${f2(hBlick.normalize())}`,
+    hf >= 0.4 && isFinite(vomEingang(HS.stand)) && nFrei / nAlle >= 0.6 && hDist >= 0.3 && hDist <= 0.8 && HS.blick.y < HS.stand.y);
+  // Laufwege: kleinster Abstand zwischen den Hindernis-Kästen je zweier Möbelgruppen (Pulte, Insel = Tisch + Kapitänspult
+  // + Geländer, Brüstung) und von jeder Gruppe zu allem übrigen (Schränke, Wandpulte, Wände) ≥ 1,5 m
+  const GR = B.begehbar.gruppen ?? [];
+  const abK = (a, b) => Math.hypot(Math.max(a.minX - b.maxX, 0, b.minX - a.maxX), Math.max(a.minZ - b.maxZ, 0, b.minZ - a.maxZ));
+  const minAb = (A, Bs) => { let m = Infinity; for (const a of A) for (const b of Bs) m = Math.min(m, abK(a, b)); return m; };
+  const inGruppe = new Set(GR.flatMap((g) => g.hindernisse)), rest = H.filter((h) => !inGruppe.has(h));
+  const paare = [];
+  for (let i = 0; i < GR.length; i++) for (let j = i + 1; j < GR.length; j++) paare.push([GR[i].name + '|' + GR[j].name, minAb(GR[i].hindernisse, GR[j].hindernisse)]);
+  for (const g of GR.filter((g) => g.name !== 'bruestung' && g.name !== 'insel')) {
+    const wand = Math.min(g.hindernisse.reduce((m, h) => Math.min(m, h.minX - G.minX, G.maxX - h.maxX, h.minZ - G.minZ), Infinity) + 0.3);
+    paare.push([g.name + '|rest', Math.min(minAb(g.hindernisse, rest), wand)]);
+  }
+  const eng = paare.filter(([, d]) => d < 1.5);
+  const minPaar = paare.reduce((a, b) => (b[1] < a[1] ? b : a), ['', Infinity]);
+  zeile('C: Laufwege — kleinster Abstand der Hindernis-Kästen je zweier Möbelgruppen (Pulte, Insel, Brüstung) und Pult → übrige Möbel/Wände', '≥ 1,5 m',
+    `${paare.length} Paare · min ${minPaar[1].toFixed(2)} m (${minPaar[0]})${eng.length ? ' · ENG: ' + eng.map(([n, d]) => n + ' ' + d.toFixed(2)).join(', ') : ''} · ${paare.map(([n, d]) => n + ' ' + d.toFixed(2)).join(' · ')}`,
+    GR.length === 5 && !eng.length);
+  // Gegenprobe: Navigator 1 m Richtung Tisch verschoben → Laufweg zur Insel < 1,5
+  const navG = GR.find((g) => g.name === 'navigator')?.hindernisse ?? [], insel = GR.find((g) => g.name === 'insel')?.hindernisse ?? [];
+  const dx0 = -Math.sign(stande.navigator.x) * 1.0;
+  const navV = navG.map((h) => ({ minX: h.minX + dx0, maxX: h.maxX + dx0, minZ: h.minZ, maxZ: h.maxZ }));
+  zeile('Gegenprobe: Navigator-Kästen 1 m zur Insel geschoben', '< 1,5 m', minAb(navV, insel).toFixed(2) + ' m', minAb(navV, insel) < 1.5);
 } else zeile('Weg Kapitänsring (A/D) → Station', '≤ 1,0 m', STATIONEN.map((s) => `${s} ${vomRing(stande[s]).toFixed(2)}`).join(' · '), STATIONEN.every((s) => vomRing(stande[s]) <= 1.0));
 zeile('Weg Kapitänsplatz (fest, Heck) → Station', '≤ 3,5 m (Navigator geometrisch ≥ 6 m)', STATIONEN.map((s) => `${s} ${vomKap(stande[s]).toFixed(2)}`).join(' · '),
   STATIONEN.every((s) => vomKap(stande[s]) <= 3.5), false);
@@ -439,7 +542,8 @@ const pultAbstand = STATIONEN.map((s) => {
   const st = stande[s], rStand = Math.hypot(st.x - tischM.x, st.z - tischM.z);
   return rStand + 0.6 - 1.83;
 });
-zeile('Pultfront → Tischkante (Hufeisen)', '1,2 … 1,8 m', pultAbstand.map((d) => d.toFixed(2)).join(' / '), pultAbstand.every((d) => d >= 1.2 && d <= 1.8));
+// R48 C: Pulte stehen NEBEN der Insel (Laufwege ≥ 1,5 m, eigene Zeile „C: Laufwege“) — Hufeisen-Abstand dort nur Info
+zeile(VARIANTE === 'c' ? 'Pultfront → Tischkante (C: Info, Pulte neben der Insel)' : 'Pultfront → Tischkante (Hufeisen)', VARIANTE === 'c' ? 'Info' : '1,2 … 1,8 m', pultAbstand.map((d) => d.toFixed(2)).join(' / '), VARIANTE === 'c' || pultAbstand.every((d) => d >= 1.2 && d <= 1.8));
 
 // ---------------- 7) Schirme und Sichtlinien ----------------
 B.szene.updateMatrixWorld(true);
@@ -623,17 +727,21 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
   const zuJe = {};
   const ziele2 = [];
   for (const p of POSTEN) { ziele2.push([p, B.posten[p].schirm, B.posten[p].huelle]); if (B.posten[p].lage) ziele2.push([p + '.lage', B.posten[p].lage, B.posten[p].huelle]); }
-  let beideFrei = 0, beideZu = 0, fehlalarm = 0; const durch = [];
+  let beideFrei = 0, beideZu = 0, fehlalarm = 0, eigenZu = 0; const durch = [];
   for (const [an, a] of augen) for (const [zn, s, h] of ziele2) {
     if (an !== 'gebeugt' && zn === 'kapitaen') continue; // eigenes Pult vom Ring aus: Q-Ansicht
     const m = s.getWorldPosition(new THREE.Vector3());
     const n = new THREE.Vector3(0, 0, 1).transformDirection(s.matrixWorld);
     if (n.dot(a.clone().sub(m).normalize()) < 0.1) continue; // Rückseite: zeigt die Projektleitung ohnehin nicht
-    const bz = boxZu(a, m, h), rz = sichtAuf(a, m, s) !== 'frei';
-    if (!bz && !rz) beideFrei++; else if (bz && rz) { beideZu++; zuJe[an] = (zuJe[an] ?? 0) + 1; } else if (bz) fehlalarm++; else durch.push(`${an}→${zn} (${sichtAuf(a, m, s)})`);
+    const bz = boxZu(a, m, h), sa = sichtAuf(a, m, s), rz = sa !== 'frei';
+    // R48: trifft der Strahl das EIGENE Pult (Treffer in der eigenen huelle, z. B. die Tischkante vor dem Lageschirm aus
+    // 16 m vom Eingang), kann kein Kasten das abbilden — die eigene Hülle zählt nie (tafeln.js „eigene“). Eigenverdeckung.
+    const tr = rz && !bz ? /@([\d.]+)\//.exec(sa) : null;
+    if (tr && h.containsPoint(a.clone().addScaledVector(m.clone().sub(a).normalize(), +tr[1]))) { eigenZu++; continue; }
+    if (!bz && !rz) beideFrei++; else if (bz && rz) { beideZu++; zuJe[an] = (zuJe[an] ?? 0) + 1; } else if (bz) fehlalarm++; else durch.push(`${an}→${zn} (${sa})`);
   }
   zeile('verdecker gegen Raycaster (Kapitän gebeugt, Ring alle 20°, Eingang, Stände, Punkte hinter den Pulten; Schirm-Mitten)', 'Durchscheinen 0',
-    `frei ${beideFrei} · beide zu ${beideZu} · nur Box zu ${fehlalarm} · nur Strahl zu ${durch.length}${durch.length ? ': ' + durch.join(', ') : ''}`, !durch.length);
+    `frei ${beideFrei} · beide zu ${beideZu} · nur Box zu ${fehlalarm} · eigenes Pult ${eigenZu} · nur Strahl zu ${durch.length}${durch.length ? ': ' + durch.join(', ') : ''}`, !durch.length);
   const ohneZu = hinter.filter(([an]) => !(zuJe[an] >= 1)).map(([an]) => an);
   zeile('Augpunkte hinter den Pulten (1,2 m): je ≥ 1 Schirm verdeckt (Strahl + Box)', 'alle 3', hinter.map(([an, p]) => `${an} (${p.x.toFixed(2)}|${p.z.toFixed(2)}) ${zuJe[an] ?? 0}`).join(' · '), !ohneZu.length);
   const mW = B.posten.waffen.lage.getWorldPosition(new THREE.Vector3());
@@ -789,11 +897,14 @@ zeile('Gegenprobe: Kiste vor dem Übersichtsschirm', 'verdeckt', vg, vg !== 'fre
     });
     const L14 = lese(PJ.normal);
     const kap = L14.slice(0, 2), rest = L14.slice(2);
-    const lOk = kap.every((l) => l.nd >= 0.95) && L14.every((l) => l.nd >= 0.3 && l.frei >= proben.length * 0.95);
+    // R48 C: der Eingang liegt hinter der Projektion (Heck, 12 m hinter dem Podest) → er sieht die Rückseite; die ist mit
+    // gespiegeltem u lesbar (bausteine.js PROJ_FRAG gl_FrontFacing) → für C zählt dort |n·Blick|.
+    const ndL = (l) => (VARIANTE === 'c' && l.an === 'Eingang' ? Math.abs(l.nd) : l.nd);
+    const lOk = kap.every((l) => l.nd >= 0.95) && L14.every((l) => ndL(l) >= 0.3 && l.frei >= proben.length * 0.95);
     // Schrift 18 px (von 480) aus dem gebeugten Kapitän bei 1080 Bildzeilen, 70° senkrecht
     const pxJeGrad = 1080 / 70, schrift = 18 / 480 * L14[0].hoch * pxJeGrad;
-    zeile('R30: lesbar — Normale·Blick Kapitän ≥ 0,95 · Ring/Eingang ≥ 0,3 (Vorderseite) · Proben frei ≥ 95 %', 'alle',
-      `${kap.map((l) => `${l.an} ${l.nd.toFixed(3)} ${l.frei}/${proben.length} ${l.d.toFixed(1)} m ${l.hoch.toFixed(1)}°`).join(' · ')} · Ring/Eingang n·Blick ≥ ${Math.min(...rest.map((l) => l.nd)).toFixed(2)}, frei ≥ ${Math.min(...rest.map((l) => l.frei))}/${proben.length} · Schrift 18 px ≈ ${schrift.toFixed(1)} px Bild`, lOk);
+    zeile('R30: lesbar — Normale·Blick Kapitän ≥ 0,95 · Ring/Eingang ≥ 0,3 (Vorderseite; C-Eingang: Rückseite gespiegelt) · Proben frei ≥ 95 %', 'alle',
+      `${kap.map((l) => `${l.an} ${l.nd.toFixed(3)} ${l.frei}/${proben.length} ${l.d.toFixed(1)} m ${l.hoch.toFixed(1)}°`).join(' · ')} · Ring/Eingang n·Blick ≥ ${Math.min(...rest.map(ndL)).toFixed(2)}, frei ≥ ${Math.min(...rest.map((l) => l.frei))}/${proben.length} · Schrift 18 px ≈ ${schrift.toFixed(1)} px Bild`, lOk);
     // Gegenproben: umgedrehte Normale MUSS durchfallen, Kiste vor der Fläche MUSS Proben verdecken
     const umgedreht = lese(PJ.normal.clone().negate(), false).slice(0, 2).every((l) => l.nd >= 0.95);
     const kiste14 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2)); kiste14.position.copy(auge.gebeugt).lerp(PJ.mitte, 0.6); kiste14.updateMatrixWorld();
@@ -1663,17 +1774,18 @@ zeile('Gegenprobe: Anker frei im Raum (über dem Tisch)', 'nicht auf Fläche', i
 // ---------------- 19) R47 Variante C „Kommandokanzel“: Glasfront, 16°-Blick, flache Pulte, Licht, aussenLicht ----------------
 if (VARIANTE === 'c') {
   const GR = Math.PI / 180, GL = B.glas, F = GL?.facetten ?? [];
+  const FM = (F.length - 1) >> 1; // R48: Mittelfacette (7 Facetten statt 5)
   B.szene.updateMatrixWorld(true);
   // ---- Glas: Netz, Material (MeshBasic, durchsichtig, ohne Tiefe schreiben, Schmutzkarte), Facetten ----
   const gm = GL?.netze?.[0], mat = gm?.material, karte = mat?.map?.image?.data;
   let aMin = 1, aMax = 0;
   if (karte) for (let i = 3; i < karte.length; i += 4) { aMin = Math.min(aMin, karte[i] / 255); aMax = Math.max(aMax, karte[i] / 255); }
   const wirkMin = aMin * (mat?.opacity ?? 0), wirkMax = aMax * (mat?.opacity ?? 0);
-  const fOk = F.length === 5 && F.every((f) => f.mitte?.isVector3 && f.normal?.isVector3 && Math.abs(f.normal.length() - 1) < 1e-6 && f.breite > 3 && f.hoehe > 3
+  const fOk = F.length === M.GLAS_C.facetten && F.length % 2 === 1 && F.every((f) => f.mitte?.isVector3 && f.normal?.isVector3 && Math.abs(f.normal.length() - 1) < 1e-6 && f.breite > 3 && f.hoehe > 3
     && f.normal.dot(f.mitte.clone().sub(tischM)) > 0);
   const glasOk = gm?.isMesh && gm.parent === B.szene && mat?.isMeshBasicMaterial && mat.transparent && mat.depthWrite === false && mat.map?.isDataTexture
     && wirkMin >= 0.06 - 1e-3 && wirkMax <= 0.10 + 1e-3 && gm.name !== 'raum:glas' && fOk && GL.nah > 0 && typeof GL.nahVon === 'function';
-  zeile('C: Glas — 1 Netz, MeshBasic durchsichtig, depthWrite aus, Schmutzkarte (wirksam 0,06–0,10) · 5 Facetten, Normale nach außen · nah', 'alle',
+  zeile('C: Glas — 1 Netz, MeshBasic durchsichtig, depthWrite aus, Schmutzkarte (wirksam 0,06–0,10) · 7 Facetten (R48), Normale nach außen · nah', 'alle',
     `${GL?.netze?.length} Netz ${gm?.name} · wirksam ${wirkMin.toFixed(3)}–${wirkMax.toFixed(3)} · ${F.map((f) => `${f.breite.toFixed(2)}×${f.hoehe.toFixed(2)}`).join(' ')} · nah ${GL?.nah} m (Kapitän ${GL?.nahVon?.(B.kapitaenAuge).toFixed(1)} m)`, glasOk);
   // ---- Nichts vom Raum hinter der Scheibe: (1) jede Netz-Ecke (Welt) innerhalb aller Glasebenen (Raum ist konvex), (2) Strahlen
   // von 7 Augen durch 9 × 7 Punkte je Facette treffen hinter dem Glaspunkt nichts ----
@@ -1691,7 +1803,7 @@ if (VARIANTE === 'c') {
       }
     }
   });
-  const gAugen = [B.kapitaenAuge, auge.gebeugt, auge.draufsicht, B.eingang.pos, ...STATIONEN.map((s) => stande[s]), new THREE.Vector3(0, 1.7, F[2].mitte.z - 1.5)];
+  const gAugen = [B.kapitaenAuge, auge.gebeugt, auge.draufsicht, B.eingang.pos, ...STATIONEN.map((s) => stande[s]), new THREE.Vector3(0, 1.7, F[FM].mitte.z - 1.5)];
   const andere = ziele.filter((o) => o !== gm);
   let strahlen = 0; const hinter = new Set();
   for (const a of gAugen) for (const f of F) {
@@ -1706,9 +1818,35 @@ if (VARIANTE === 'c') {
   zeile('C: hinter der Glasfront nichts vom Raum — Netz-Ecken außerhalb einer Glasebene · Strahlen hinter dem Glaspunkt', '0 · 0',
     `${Object.keys(aussen).length ? Object.entries(aussen).map(([k, d]) => k + ' ' + d.toFixed(3)).join(', ') : '0'} von ${ecken} Ecken · ${hinter.size ? [...hinter].join(',') : '0'} von ${strahlen} Strahlen`,
     !Object.keys(aussen).length && !hinter.size && strahlen > 2000);
+  // ---- R48: nichts ragt durch Wand, Boden oder Decke (Nutzer R47: „Konsolen werden teilweise abgeschnitten“) — (1) jede
+  // Netz-Ecke innerhalb ALLER raumEbenen (Glas, Seiten, Heck, Boden, Decke; 2 mm Toleranz), (2) jedes Gehäuse als Kasten
+  // (Pult-Hüllen, Übersicht, Außen-Schirm, Projektor, Sirenen, alle verdecker) mit allen 8 Ecken im Raum ----
+  const RE = B.raumEbenen ?? [], reRaus = {}, vR = new THREE.Vector3(), imR = new THREE.Matrix4();
+  const ausserhalb = (p) => { let m = 0; for (const e of RE) m = Math.max(m, e.n.dot(vR.copy(p).sub(e.p))); return m; };
+  let reEcken = 0;
+  B.szene.traverse((o) => {
+    if (!o.isMesh || o === gm || !o.geometry?.attributes?.position) return;
+    const pos = o.geometry.attributes.position, inst = o.isInstancedMesh ? o.count : 1;
+    for (let k = 0; k < inst; k++) {
+      if (o.isInstancedMesh) o.getMatrixAt(k, imR);
+      for (let i = 0; i < pos.count; i++) {
+        const p = new THREE.Vector3().fromBufferAttribute(pos, i); if (o.isInstancedMesh) p.applyMatrix4(imR); p.applyMatrix4(o.matrixWorld); reEcken++;
+        const d = ausserhalb(p); if (d > 0.002) reRaus[o.name] = Math.max(reRaus[o.name] ?? 0, d);
+      }
+    }
+  });
+  const rahmenB = new Set(B.rahmenBoxen ?? []); // schräge Glaspfosten: Achsenkasten ragt prinzipbedingt über die geneigte Scheibe
+  const kaesten = [...POSTEN.map((p) => [p, B.posten[p].huelle]), ...B.verdecker.filter((b) => !rahmenB.has(b)).map((b, i) => ['verdecker ' + i, b])];
+  const kRaus = kaesten.filter(([, b]) => { for (let i = 0; i < 8; i++) { const c = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z); if (ausserhalb(c) > 0.002) return true; } return false; });
+  zeile('C: nichts ragt aus dem Raum — Netz-Ecken außerhalb einer Raumebene (Glas, Wände, Boden, Decke) · Gehäuse-Kästen (Hüllen + verdecker ohne Glaspfosten) mit einer Ecke draußen', '0 · 0',
+    `${RE.length} Ebenen · ${Object.keys(reRaus).length ? Object.entries(reRaus).map(([k, d]) => k + ' ' + d.toFixed(3)).join(', ') : '0'} von ${reEcken} Ecken · ${kRaus.length ? kRaus.map(([n]) => n).join(', ') : '0'} von ${kaesten.length} Kästen`,
+    RE.length >= F.length + 5 && !Object.keys(reRaus).length && !kRaus.length && rahmenB.size > 0 && rahmenB.size < 20);
+  // Gegenprobe: ein Kasten 0,1 m durch die Seitenwand
+  const kWand = new THREE.Box3(new THREE.Vector3(M.RAUM_C.hx - 0.5, 1, 0), new THREE.Vector3(M.RAUM_C.hx + 0.1, 2, 1));
+  zeile('Gegenprobe: Kasten 0,1 m durch die Backbord-Wand', 'draußen', ausserhalb(kWand.max) > 0.002 ? 'draußen' : 'drin', ausserhalb(kWand.max) > 0.002);
   // Gegenprobe: Kasten 0,5 m vor der Mittelfacette (außen) MUSS anschlagen
-  const kisteG = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5)); kisteG.position.copy(F[2].mitte).addScaledVector(F[2].normal, 0.5); kisteG.updateMatrixWorld();
-  ray.set(B.kapitaenAuge, F[2].mitte.clone().sub(B.kapitaenAuge).normalize()); ray.near = B.kapitaenAuge.distanceTo(F[2].mitte) + 0.002; ray.far = 200;
+  const kisteG = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5)); kisteG.position.copy(F[FM].mitte).addScaledVector(F[FM].normal, 0.5); kisteG.updateMatrixWorld();
+  ray.set(B.kapitaenAuge, F[FM].mitte.clone().sub(B.kapitaenAuge).normalize()); ray.near = B.kapitaenAuge.distanceTo(F[FM].mitte) + 0.002; ray.far = 200;
   const gegenG = !!ray.intersectObjects([...andere, kisteG], false)[0]; ray.near = 0;
   zeile('Gegenprobe: Kasten 0,5 m vor der Mittelfacette', 'Treffer', gegenG ? 'Treffer' : 'NICHT erkannt', gegenG);
   // ---- 16°-Blick (PL R47): vom Kapitänsauge (2,3 m, Ringpunkt 0°) geradeaus und ±4° Gier — erster Treffer = Scheibe ----
@@ -1724,7 +1862,7 @@ if (VARIANTE === 'c') {
     `16°: ${blick16.map((b) => (b ? 'frei' : 'ZU')).join('/')} · steilster ${stK.toFixed(2)}° (gebeugt ${stG.toFixed(2)}°, Draufsicht ${stD.toFixed(2)}°) · Tischrand ${tischRand.toFixed(1)}°`,
     blick16.every(Boolean) && stK >= 16 && tischRand >= 16);
   // Gegenprobe: Kasten 0,5 m hoch vor die Brüstung (Mittelgang) MUSS den 16°-Blick sperren
-  const kisteB = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.3)); kisteB.position.set(0, 0.5, F[2].ecken[0].z - 0.6); kisteB.updateMatrixWorld();
+  const kisteB = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.3)); kisteB.position.set(0, 0.5, F[FM].ecken[0].z - 0.6); kisteB.updateMatrixWorld();
   ziele.push(kisteB); const gegen16 = !ersterGlas(kA, 0, 16 * GR); ziele.pop();
   zeile('Gegenprobe: 1 m hohe Kiste im Mittelgang vor der Brüstung', '16° gesperrt', gegen16 ? 'gesperrt' : 'NICHT erkannt', gegen16);
   // ---- Flache Pulte: Schirmreihe ≤ 1,15 m, Hülle (mit Aufsatz) ≤ 1,35 m ----
