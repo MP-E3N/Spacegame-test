@@ -28,6 +28,7 @@ import { erstelleGeschuetzkamera } from './geschuetzkamera.js';
 import { erstelleAussenfeed } from './aussenfeed.js';
 import { erstelleBrueckenEffekte } from '../grafik/bruecke/effekte.js';
 import { erstelleGlasblick, zeichneDurchGlas } from '../grafik/glasblick.js';
+import { laufebene } from '../grafik/bruecke/laufebene.js';
 import { RAUM } from '../grafik/bruecke/raum.js';
 import { STATIONEN, FAHRTSTUFEN } from '../netz/stationsbefehle.js';
 
@@ -198,12 +199,17 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
 
   // ---------- Bewegung mit Kollision (2D-Kästen) ----------
   const B = raum.begehbar;
-  function frei(x, z) {
-    const g = B.grenze;
-    if (x < g.minX + RADIUS || x > g.maxX - RADIUS || z < g.minZ + RADIUS || z > g.maxZ - RADIUS) return false;
-    for (const h of B.hindernisse) if (x > h.minX - RADIUS && x < h.maxX + RADIUS && z > h.minZ - RADIUS && z < h.maxZ + RADIUS) return false;
-    return true;
-  }
+  // R48 (E-R48-1, Setbauer; Nutzer: „ich komme nicht hoch zum Holotisch, Treppen sind versperrt“): Laufebene mit Höhe.
+  // Hat der Raum begehbar.boden(x, z) (Variante C: Podest + Treppen), steht das Auge 1,7 m über dem Boden darunter
+  // (beim Treppensteigen geglättet), und ein Ort ist nur frei, wenn der Boden unter dem Körper (Mitte + 8 Randpunkte im
+  // Körperradius) um höchstens begehbar.stufe von der Mitte abweicht — Stufen 0,15 m gehen, die 0,6-m-Podestkante nicht.
+  // Räume ohne boden (A, B) laufen wie vorher (feste Augenhöhe, keine Bodenprüfung). Regel in grafik/bruecke/laufebene.js
+  // (dieselbe Funktion prüft tests/bruecke.mjs).
+  const LE = laufebene(B, RADIUS), BODEN = LE.boden, frei = LE.frei;
+  let augeY = AUGE;
+  if (BODEN) { augeY = LE.auge(pos.x, pos.z); pos.y = augeY; }
+  /** R48: Auge sofort auf den Boden unter pos setzen (Aufstehen, Springen) — nur mit boden. */
+  function setzeAuge() { if (BODEN) { augeY = LE.auge(pos.x, pos.z); pos.y = augeY; } }
   function laufe(dt) {
     let vx = 0, vz = 0;
     for (const c of tasten) { const l = LAUFTASTEN[c]; if (l) { vx += l[0]; vz += l[1]; } }
@@ -217,10 +223,11 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const nx = pos.x + vel.x * dt, nz = pos.z + vel.y * dt;
     if (frei(nx, pos.z)) pos.x = nx; else vel.x = 0;
     if (frei(pos.x, nz)) pos.z = nz; else vel.y = 0;
+    if (BODEN) { augeY = LE.augeNach(augeY, pos.x, pos.z, dt); pos.y = augeY; }
     // Schrittphase (R25, Nutzer: „beim Laufen ein leichtes Kamerawackeln“): 1,8 Schritte/s beim Gehen
     const alt = Math.floor(schrittPhase / Math.PI);
     schrittPhase += Math.hypot(vel.x, vel.y) / TEMPO.gehen * 1.8 * Math.PI * dt;
-    if (ton && Math.floor(schrittPhase / Math.PI) !== alt) { fuss.set(pos.x, 0.05, pos.z); ton.ereignis('schritt', Math.min(1, 0.6 + 0.3 * Math.hypot(vel.x, vel.y) / TEMPO.gehen), fuss); }
+    if (ton && Math.floor(schrittPhase / Math.PI) !== alt) { fuss.set(pos.x, (BODEN ? BODEN(pos.x, pos.z) : 0) + 0.05, pos.z); ton.ereignis('schritt', Math.min(1, 0.6 + 0.3 * Math.hypot(vel.x, vel.y) / TEMPO.gehen), fuss); }
   }
   const POSTEN_IDS = Object.keys(raum.posten), wTmp = { gier: 0, nick: 0 }; // fest — Befund Prüfer R24 (Soll 6)
   function sucheKandidat() {
@@ -337,6 +344,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     const rx = T.mitte.x - Math.sin(kapWinkel) * RING.radius, rz = T.mitte.z - Math.cos(kapWinkel) * RING.radius;
     if (id === 'kapitaen' && frei(rx, rz)) { pos.x = rx; pos.z = rz; }
     else if (frei(st.x, st.z)) { pos.x = st.x; pos.z = st.z; }
+    setzeAuge(); // R48: auf dem Podest 0,6 + 1,7 m
     fov = fovZiel = 70; kamera.fov = fov; kamera.updateProjectionMatrix();
     cic.zeigePosten(null); lagetisch.setzeEingabe(false); umsehen = false;
     tafeln.zeige(null); if (lagetisch.navModus) schalteNav(false);
@@ -831,7 +839,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
       gehV = v;
       const k = schwanken;
       // R33b: am Kapitänstisch wippt die Sitz-Augenhöhe (gebeugt 2,02 m), nicht die Laufhöhe
-      kamera.position.y = (modus === 'laufen' ? AUGE : pos.y) + Math.sin(schrittPhase * 2) * 0.012 * v * k;
+      kamera.position.y = (modus === 'laufen' ? (BODEN ? augeY : AUGE) : pos.y) + Math.sin(schrittPhase * 2) * 0.012 * v * k;
       kamera.position.x += Math.cos(kopf.gier) * Math.sin(schrittPhase) * 0.006 * v * k;
       kamera.position.z -= Math.sin(kopf.gier) * Math.sin(schrittPhase) * 0.006 * v * k;
       rr += Math.sin(schrittPhase) * SCHWANKEN.gehRoll * v * k;
@@ -927,7 +935,10 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     // Testhilfen (verdecktes Pane, Konsole)
     geschuetz, feed, schalteFeed, bedienAus, // R34 Testhilfen
     test: {
-      geheZu(id) { const p = raum.posten[id]; pos.set(p.stand.x, AUGE, p.stand.z); blickWinkel(pos, p.blick, kopf); return id; },
+      geheZu(id) { const p = raum.posten[id]; pos.set(p.stand.x, AUGE, p.stand.z); setzeAuge(); blickWinkel(pos, p.blick, kopf); return id; },
+      /** R48: direkt an einen Ort (Boden darunter bestimmt die Augenhöhe) — z. B. raum.holoStand.stand. → frei? */
+      geheNach(x, z) { pos.set(x, AUGE, z); setzeAuge(); return frei(x, z); },
+      get augeY() { return augeY; }, frei,
       uebernehme, stehAuf, get pos() { return pos.clone(); }, get kopf() { return { ...kopf }; }, versatz,
       setzeUmsehen(an) { umsehen = !!an; },
       zeiger: () => zeiger, // R28: Fadenkreuz-Lage setzen (zeiger.setze(x, y)) für Tests mit vorgetäuschtem Fang
