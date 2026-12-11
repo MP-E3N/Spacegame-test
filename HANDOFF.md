@@ -3,9 +3,9 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 45 gepusht** 2026-12-06, R46 lokal).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 47 gepusht** 2026-12-11).
 >
-> **Hier stehen geblieben (2026-12-10, Runde 47 = Teil B, Team, lokal committet, NICHT gepusht):**
+> **Hier stehen geblieben (2026-12-10, Runde 47 = Teil B, Team, gepusht 2026-12-11 zusammen mit R46; Nutzer testet selbst):**
 > - **Neuer Träger TR-30 „Warte“** (483 m, Pfeilrumpf, Startgraben + Bugtunnel, 2 Seitenhangars, 34 Türme, 15 Triebwerke,
 >   Brückenturm mittig hinten, Kopf mit dunklem Fensterband). Gefecht-Schiffswahl, `freiflug.html?form=beispiel:TR-30 Warte`,
 >   Werkstatt-Beispiele. Anker `daten.bruecke.pos` [0, 62.461, −78.687]; `modell.turmkopf` eigene Group. Test `tests/warte.mjs`.
@@ -21,7 +21,7 @@
 >   Werkstatt-Materialliste kennt `glas` nicht · Podest nicht begehbar (feste Augenhöhe in bruecke.js).
 > - Protokoll `.claude/team/protokolle/2026-12-10-runde47.md`, Bilder `r47-entwurf/bild-kanzel-*.png`.
 >
-> **Davor (2026-12-10, Runde 46 = Teil A, Team, lokal committet, NICHT gepusht):**
+> **Davor (2026-12-10, Runde 46 = Teil A, Team, gepusht 2026-12-11):**
 > - **Blase in Korridoren:** je Gefahrenrichtung ein Korridor, wächst in 1,5 s vom Rumpf nach außen + wird dichter, baut beim
 >   Abbau ebenso lange ab (zündet weiter), Richtung schwenkt ≤ 90 °/s. Cheat-Menü **BLASE AUFBAU** 0,5–3 s.
 > - **Zerleger** zeichnet seine 6 Teil-Explosionen gestreut (Lage, 0–0,15 s, Größe) — nur Optik, Sim bitgleich.
