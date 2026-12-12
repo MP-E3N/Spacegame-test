@@ -146,7 +146,7 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
   const bugkamera = bugMesh ? erstelleBugkamera({ bild, gefecht, mesh: bugMesh }) : null;
   // R34 (Nutzer: „Waffentechnik-Station: neuer Bildschirm, über den man ein Geschütz auswählen und manuell feuern kann“)
   const gkMesh = raum.posten.waffen?.oben?.kamera ?? null;
-  const geschuetz = gkMesh && turmModell ? erstelleGeschuetzkamera({ bild, gefecht, zentrale, mesh: gkMesh, turmModell, sende, turmWahl: cic.turmWahl ?? null, meldung }) : null;
+  const geschuetz = gkMesh && turmModell ? erstelleGeschuetzkamera({ bild, gefecht, zentrale, mesh: gkMesh, turmModell, sende, turmWahl: cic.turmWahl ?? null, meldung, zeigerFrei: () => { eigenesLoesen = true; } }) : null;
   let ueberKamera = false; // Fadenkreuz liegt auf der Geschützkamera
   // R34 (Nutzer: „rechts einen großen Bildschirm für Außenaufnahmen, zum Ein- und Ausschalten an der Kapitänskonsole“)
   const feedMesh = raum.aussenSchirm?.mesh ?? raum.aussenSchirm ?? null; // Setbauer S1: { mesh, mitte, normal, breite, hoehe }
@@ -913,7 +913,9 @@ export function erstelleBrueckenAnsicht({ bild, raum, gefecht, zentrale, cic, se
     setzeHtml(hinweis, h);
   }
   // R47: mit Glasfront + Brückenanker Außenwelt durch die Scheibe (glasblick.js), sonst wie bisher nur der Raum
-  function zeichne() { if (!zeichneDurchGlas({ bild, glasblick, raum, innenKamera: kamera, aussen })) bild.zeichnen(raum.szene, kamera); }
+  function zeichne() {
+    if (geschuetz?.vollbild) { bild.zeichnen(bild.scene, geschuetz.kamera); return; } // R49: Turm-POV im Vollbild
+    if (!zeichneDurchGlas({ bild, glasblick, raum, innenKamera: kamera, aussen })) bild.zeichnen(raum.szene, kamera); }
 
   return {
     get aktiv() { return aktiv; }, umschalten, aktualisiere, zeichne, kamera, lagetisch, effekte, glitch, glasblick,

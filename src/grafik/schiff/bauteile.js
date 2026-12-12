@@ -78,7 +78,9 @@ export function boxUv(g, kachel = KACHEL) {
 }
 
 export const kiste = (b, h, t, x, y, z) => nur(new THREE.BoxGeometry(b, h, t).translate(x, y, z));
-export const rohrZ = (r, l, x, y, z, seg = 10) => nur(new THREE.CylinderGeometry(r, r, l, seg).rotateX(Math.PI / 2).translate(x, y, z));
+// R49e: FEIN = Segment-Faktor für Rundteile — nur während feineRohre() > 1 (Geschützkamera lädt dann feine Läufe), sonst 1 (bitgleich)
+let FEIN = 1;
+export const rohrZ = (r, l, x, y, z, seg = 10) => nur(new THREE.CylinderGeometry(r, r, l, seg * FEIN).rotateX(Math.PI / 2).translate(x, y, z));
 export const rohrX = (r, l, x, y, z, seg = 10) => nur(new THREE.CylinderGeometry(r, r, l, seg).rotateZ(Math.PI / 2).translate(x, y, z));
 export const rohrY = (r, l, x, y, z, seg = 10) => nur(new THREE.CylinderGeometry(r, r, l, seg).translate(x, y, z));
 
@@ -163,7 +165,7 @@ const netz = (geo, mat, name) => { const m = new THREE.Mesh(geo, mat); m.castSha
 
 /** Kegelstumpf längs Z von z0 (Radius r0) bis z1 (Radius r1), Achse bei (x, y). */
 const kegelZ = (r0, r1, z0, z1, x, y, seg = 10) =>
-  nur(new THREE.CylinderGeometry(r1, r0, z1 - z0, seg).rotateX(Math.PI / 2).translate(x, y, (z0 + z1) / 2));
+  nur(new THREE.CylinderGeometry(r1, r0, z1 - z0, seg * FEIN).rotateX(Math.PI / 2).translate(x, y, (z0 + z1) / 2));
 
 /**
  * Gatling-Bündel (R23, Nutzer: „die Flak-Geschütze bitte zu Gatlings machen“) als EINE Geometrie, Achse = lokale Z-Achse
@@ -346,6 +348,49 @@ function schrotBuendel(s, z0, z1) {
  *      nicht), Ursprung in der Wiege (position.z = Rückstoß), 4 Netze je Turm. Andere Typen unverändert.
  * @returns { gruppe, drehkranz, wiege, rohre: [Mesh], muendungen: [Object3D], buendel: [Mesh] (leer ohne Gatling) }
  */
+/** R49e: Wiege-Mantel + Rohr-Geometrien eines Turms (Reihenfolge = t.muendungen). Aus turm() herausgelöst, damit
+ *  feineRohre() dieselben Teile mit mehr Segmenten bauen kann. Ergebnis bitgleich zum alten Code in turm(). */
+function rohrTeile(t, gatling) {
+  const s = t.s, P = TURM, schwer = t.typ === 'schwer', zerleger = t.typ === 'zerleger', schrot = t.typ === 'schrot';
+  const mantel = [], teile = [];
+  const z0 = zerleger ? (TURM_ZERLEGER.rohrZ - TURM_ZERLEGER.rohrL / 2) * s // R40: Einzelrohr länger, Mitte weiter vorn
+    : schrot ? (TURM_SCHROT.rohrZ - TURM_SCHROT.rohrL / 2) * s // R41: kurzes Bündel
+    : (P.rohrZ - P.rohrL / 2) * s; // Rohr-Anfang in Wiege-Koord. (wie bisher: Mitte rohrZ, Länge rohrL)
+  if (zerleger) mantel.push(...zerlegerWiege(s));
+  if (schrot) mantel.push(...schrotWiege(s));
+  if (schwer) { // Rohrschild: gepanzerter Block über beiden Rohren, dreht mit der Wiege
+    const xs = t.muendungen.map((m) => Math.abs(m.x)), b = 2 * (Math.max(0, ...xs) + 0.75 * s);
+    mantel.push(kiste(b, 1.5 * s, 0.9 * s, 0, 0, 0.15 * s), kiste(b * 0.8, 0.3 * s, 0.7 * s, 0, 0.85 * s, 0.05 * s));
+  }
+  for (const m of t.muendungen) {
+    const z1 = m.z; // Sim-Mündung (= (rohrZ + rohrL/2) · s) — Spitze bleibt genau dort
+    if (gatling) {
+      // Gehäuse hinter der Rotortrommel (fest an der Wiege) + Munitionszuführung
+      mantel.push(kiste(0.95 * s, 0.95 * s, 1.1 * s, m.x, m.y, z0 - 0.55 * s), kiste(0.35 * s, 0.6 * s, 0.8 * s, m.x + Math.sign(m.x || 1) * 0.62 * s, m.y - 0.15 * s, z0 - 0.5 * s));
+      teile.push({ geo: boxUv(gatlingBuendel(s, z0, z1)), m, art: 'buendel' });
+    } else if (zerleger) teile.push({ geo: boxUv(zerlegerRohr(s, z0, z1)), m, art: 'rohr' });
+    else if (schrot) teile.push({ geo: boxUv(schrotBuendel(s, z0, z1)), m, art: 'rohr' });
+    else {
+      mantel.push(rohrZ(P.mantelR * s * (schwer ? 1.2 : 1), P.mantelL * s, m.x, 0, P.mantelZ * s, 8));
+      teile.push({ geo: boxUv(schwer ? schweresRohr(s, m.x, z0, z1) : rohrZ(P.rohrR * s, P.rohrL * s, m.x, 0, P.rohrZ * s, 8)), m, art: 'rohr' });
+    }
+  }
+  return { mantel, teile };
+}
+
+/**
+ * R49e (Nutzer: „Läufe verfeinern, das detailreiche Modell nur in der Turmansicht laden“): dieselben Rohr- und
+ * Wiege-Teile wie turm(), Rundteile × faktor Segmente. → { rohre: [BufferGeometry] (Index = modell.rohre), wiege: BufferGeometry }
+ * Der Aufrufer tauscht die Geometrien der Netze und gibt sie beim Verlassen zurück (geschuetzkamera.js).
+ */
+export function feineRohre(modell, faktor = 4) {
+  FEIN = faktor;
+  try {
+    const { mantel, teile } = rohrTeile(modell.daten, modell.gatling);
+    return { rohre: teile.map((x) => x.geo), wiege: boxUv(mergeGeometries(mantel)) };
+  } finally { FEIN = 1; }
+}
+
 export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
   const s = t.s, P = TURM, h = t.sockel, schwer = t.typ === 'schwer', zerleger = t.typ === 'zerleger', schrot = t.typ === 'schrot';
   // R14: kleine Türme (PDC, s ≤ 0,7) werfen mit Rohren und Wiege keinen Schatten. WARUM: jedes Netz kostet einen
@@ -365,33 +410,15 @@ export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
   drehkranz.add(netz(boxUv(kasten), mats.rumpf, 'kranz'));
 
   const wiege = new THREE.Group(); wiege.name = 'wiege'; wiege.position.set(0, t.zapfen.y - h, t.zapfen.z); drehkranz.add(wiege);
-  const mantel = [], rohre = [], muendungen = [], buendel = [];
-  const z0 = zerleger ? (TURM_ZERLEGER.rohrZ - TURM_ZERLEGER.rohrL / 2) * s // R40: Einzelrohr länger, Mitte weiter vorn
-    : schrot ? (TURM_SCHROT.rohrZ - TURM_SCHROT.rohrL / 2) * s // R41: kurzes Bündel
-    : (P.rohrZ - P.rohrL / 2) * s; // Rohr-Anfang in Wiege-Koord. (wie bisher: Mitte rohrZ, Länge rohrL)
-  if (zerleger) mantel.push(...zerlegerWiege(s));
-  if (schrot) mantel.push(...schrotWiege(s));
-  if (schwer) { // Rohrschild: gepanzerter Block über beiden Rohren, dreht mit der Wiege
-    const xs = t.muendungen.map((m) => Math.abs(m.x)), b = 2 * (Math.max(0, ...xs) + 0.75 * s);
-    mantel.push(kiste(b, 1.5 * s, 0.9 * s, 0, 0, 0.15 * s), kiste(b * 0.8, 0.3 * s, 0.7 * s, 0, 0.85 * s, 0.05 * s));
-  }
-  for (const m of t.muendungen) {
-    const z1 = m.z; // Sim-Mündung (= (rohrZ + rohrL/2) · s) — Spitze bleibt genau dort
+  const rohre = [], muendungen = [], buendel = [];
+  const { mantel, teile } = rohrTeile(t, gatling);
+  for (const { geo, m, art } of teile) {
     let r;
-    if (gatling) {
-      // Gehäuse hinter der Rotortrommel (fest an der Wiege) + Munitionszuführung
-      mantel.push(kiste(0.95 * s, 0.95 * s, 1.1 * s, m.x, m.y, z0 - 0.55 * s), kiste(0.35 * s, 0.6 * s, 0.8 * s, m.x + Math.sign(m.x || 1) * 0.62 * s, m.y - 0.15 * s, z0 - 0.5 * s));
-      r = netz(boxUv(gatlingBuendel(s, z0, z1)), mats.metall, 'buendel' + buendel.length);
+    if (art === 'buendel') {
+      r = netz(geo, mats.metall, 'buendel' + buendel.length);
       r.position.set(m.x, m.y, 0); // WARUM Lage am Netz statt in der Geometrie: rotation.z dreht dann um die Rohrachse
       buendel.push(r);
-    } else if (zerleger) {
-      r = netz(boxUv(zerlegerRohr(s, z0, z1)), mats.metall, 'rohr' + rohre.length);
-    } else if (schrot) {
-      r = netz(boxUv(schrotBuendel(s, z0, z1)), mats.metall, 'rohr' + rohre.length);
-    } else {
-      mantel.push(rohrZ(P.mantelR * s * (schwer ? 1.2 : 1), P.mantelL * s, m.x, 0, P.mantelZ * s, 8));
-      r = netz(boxUv(schwer ? schweresRohr(s, m.x, z0, z1) : rohrZ(P.rohrR * s, P.rohrL * s, m.x, 0, P.rohrZ * s, 8)), mats.metall, 'rohr' + rohre.length);
-    }
+    } else r = netz(geo, mats.metall, 'rohr' + rohre.length);
     r.castShadow = schatten;
     wiege.add(r); rohre.push(r);
     const o = new THREE.Object3D(); o.name = 'muendung' + muendungen.length; o.position.set(m.x, m.y, m.z);
@@ -402,7 +429,7 @@ export function turm(gruppe, mats, t, { gatling = t.typ === 'flak' } = {}) {
   g.position.set(t.x, t.y, t.z);
   if (!t.oben) g.rotation.z = Math.PI;
   gruppe.add(g);
-  return { gruppe: g, drehkranz, wiege, rohre, muendungen, buendel };
+  return { gruppe: g, drehkranz, wiege, rohre, muendungen, buendel, daten: t, gatling, wiegeNetz: w };
 }
 
 /** Triebwerksdüse (Glocke) mit Gehäuse und Stellzylindern; seg = 8 → achteckig. Liefert die Düsenbeschreibung. */

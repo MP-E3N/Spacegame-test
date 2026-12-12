@@ -3,9 +3,26 @@
 > **Einstieg für die nächste Sitzung:** Diese Datei lesen, dann `CLAUDE.md` (Regeln), `PROJEKT.md` (Aufbau +
 > Schnittstellen), `docs/IDEE.md` (Spielidee), `.claude/team/TEAM.md` (Team + Testrunden-Regel).
 > **Jede Runde läuft mit dem Team** nach `.claude/skills/schwarmfront-team/SKILL.md` (Nutzer hat nachgefragt, als ohne
-> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 48 gepusht** 2026-12-11).
+> Team gebaut wurde). Repo: https://github.com/MP-E3N/Spacegame-test (Branch `main`; **bis Runde 49 gepusht** 2026-12-12).
 >
-> **Hier stehen geblieben (2026-12-11, Runde 48, Team, vom Nutzer getestet und abgenommen („passt“), gepusht):**
+> **Hier stehen geblieben (2026-12-12, Runde 49, Schnellrunden ohne Team auf Nutzerwunsch, 7 Nutzertests, gepusht):**
+> Nutzer: „erstmal nichts mehr an den Brücken, Fokus CIC“. Endstand:
+> - **Geschützgruppen statt Einzeltürme** (`src/bruecke/geschuetzgruppen.js`): BUG BB · BUG STB · HECK BB · HECK STB · HAUPTB.,
+>   je feste Farbe. Feuerleitung + CIC-Tafel wählen/zuweisen nur ganze Gruppen.
+> - **Geschützkamera im Vollbild** (`geschuetzkamera.js`): Ich-Perspektive mit Läufen unten (V = Visierblick), relative,
+>   geglättete Maussteuerung mit Zeigerfang, Marke „ROHR“, Leiste mit Gruppen; Tasten 1–5 Gruppe · Q/E Turm · F/Esc zurück an
+>   den Posten · Tab gesperrt; Rauschen an, Brücken-Tafeln aus; feine Läufe (×4 Segmente) nur für den gesteuerten Turm.
+> - **Hauptbatterie:** BSG-artige Flammenzunge + Feuerball (ohne Funken), Rohrrücklauf 2,6 m + Wiegen-Kippen; in der
+>   Turmsicht stark gedämpft. Kamerawackeln wieder entfernt (Nutzer).
+> - **Fix:** eigene Formen mit CSG-Fehler beim Verschweißen laden wieder (`schweissen.js` `sicher()`, Träger_Test_1).
+> - `npm test` grün (Exit 0); `route.mjs` „Zickzack“ wackelt an der 4-ms-Zeitgrenze gelegentlich (auch ohne R49-Änderungen).
+>
+> **Offen / Rückfragen:** Mitte-Türme (x = 0) zählen zu Backbord (Bollwerk 7/4) — so lassen? · gedämpftes Mündungsfeuer in der
+> Turmsicht jetzt zu schwach? · Naht an der übersprungenen Schweißstelle von Träger_Test_1 nicht angesehen · `cic.js` liest
+> `t.schuesse` (gibt es nicht → Feuer-Blinken der Kacheln tot, alter Befund) · Zeigerfang nur mit echter Maus prüfbar.
+> Verlauf der Runde im Abschnitt „Runde 49“ unten.
+>
+> **Davor (2026-12-11, Runde 48, Team, vom Nutzer getestet und abgenommen („passt“), gepusht):**
 > - **Kanzel 'c' begehbar und 2× so groß** (Setbauer): 30 × 21,6 × 4,6 m, Glasfront 7 Facetten (Sehne 26 m), Podest 0,6 m
 >   begehbar über 2 Treppen an den hinteren Ecken (Sperrbügel weg), Augenhöhe folgt dem Boden (`laufebene.js`), Holotisch-Stand
 >   an der Bugseite, Navigator/Waffen neben der Mittelinsel, Wege ≥ 1,55 m, 0 Gehäuse ragen in Wand/Glas.
@@ -115,6 +132,54 @@
 > verstummen nach ~60 s (R36/R37); Raketen auf dem Holotisch; Nutzerfragen am Ende des R38-Abschnitts. Nicht im Repo (bewusst):
 > `konfig/flak/T2.json`, `konfig/formen/`, `konfig/schiffe/` (Nutzer-Speicherstände).
 > Start: Vorschau „schwarmfront“ bzw. `npm run dev` → http://localhost:5180 (Startmenü) · Tests: `npm test` (27 Dateien, ~180 s).
+
+## Runde 49 (2026-12-12, Schnellrunden) — CIC-Waffenkonsole, Geschützkamera, Hauptbatterie
+- **Geschützgruppen** (`src/bruecke/geschuetzgruppen.js`): Türme fest in BUG BB · BUG STB · HECK BB · HECK STB · HAUPTB.
+  Feuerleitung (`feuerleitung.js`): keine Einzeltürme mehr — Turm-Klick wählt die ganze Gruppe, Rechtsklick = Gruppe
+  Automatik, Knöpfe = Gruppen + ALLE (bei Platzmangel zwei Reihen); gewählte Gruppe = Auswahl-Winkel an allen ihren Türmen.
+- **Geschützkamera im Vollbild** (`geschuetzkamera.js`, `bruecke.zeichne`): Handsteuerung schaltet auf echte Turm-POV über
+  den ganzen Bildschirm, Leiste oben mit den Gruppen (Gruppe = erster nutzbarer Turm), ◀/▶ bzw. ←/→ = Turm in der Gruppe,
+  Rechtsklick/Esc/✕ = Automatik + zurück. Im Browser geprüft: Vollbild an, Leiste (Bollwerk 7/4/7/4/3), Esc zurück, keine Konsolenfehler.
+- **Nachgezogen (gleicher Tag):** `tests/feuerleitung.mjs` auf Gruppen umgeschrieben (grün) · CIC-Tafel (`cic.js`): Knöpfe =
+  Gruppen + ALLE/KEINE, Kachel-Klick wählt die ganze Gruppe (im Browser geprüft: 7 Kacheln) · Feuerleit-Schirm im Bild geprüft,
+  gestrichelte Gruppenrahmen wieder raus (überlappten auf dem Bollwerk). **`npm test` grün (Exit 0)**, nur die bekannten WARN-Zeilen.
+- **R49b nach Nutzertest (3 Punkte):** (1) Vollbild versteckt alle DOM-Elemente außer 3D-Leinwand + Overlay (CIC-Tafel,
+  Hinweise, Hilfeleiste) · (2) Geschütz RELATIV gesteuert: Zeigerfang auf dem Overlay, Mausweg dreht die Soll-Richtung
+  (`STEUER.empf` 0,0011 rad/px ≈ 12,6° je 200 px, im Tele ×12/34) statt „Richtung durch den Zeiger“ (Rückkopplung, zu
+  empfindlich) · (3) im Vollbild gehören alle Tasten dem Geschütz: Tab gesperrt, F/Esc/H = zurück an den Posten (ohne
+  Aufstehen, `zeigerFrei`-Rückruf setzt `eigenesLoesen` der Brücke), 1–5 = Gruppe, ←/→ Turm, Leertaste/Linksklick Feuer, Y Tele.
+  Im Browser geprüft (Tab, 5, F, Ausblenden, Winkel); Zeigerfang selbst nur mit echter Maus prüfbar.
+  `npm test`: nur `route.mjs` rot (Zickzack-Zeitgrenze 4,3–4,4 ms > 4 ms) — auf unverändertem Stand ebenso rot = bekannter Wackler.
+- **R49c nach 2. Nutzertest (6 Punkte):** (1) Sicht folgt der Soll-Richtung GEGLÄTTET (`STEUER.glatt` 14/s, Mausspitzen
+  gekappt 120 px, empf 0,0009), nicht mehr dem ruckartig drehenden Rohr; HUD jedes Bild; Bernstein-Marke „ROHR“ zeigt, wohin
+  das Rohr gerade zeigt · (2) Läufe im Bild: Schulterblick seitlich/über dem Gehäuse (`POV`, Gehäusemaß je Turm aus der
+  Hülle), **V** schaltet auf Visierblick (Mündung, freie Sicht) — je nach Turmlage verdecken Aufbauten im Schulterblick
+  · (3) Zünder = Zerlegeentfernung der Granate, nur erklärt, nichts geändert · (4) Turmwechsel **Q/E** (Pfeile bleiben),
+  Leiste „Q ◀ TURM / TURM ▶ E“; beim Wechsel bleibt die Zielrichtung · (5) Gruppenfarben (`geschuetzgruppen.js` farbe):
+  Scheiben hinter den Türmen der Feuerleitung, Knöpfe getönt, CIC-Kacheln/Knöpfe mit Farbstreifen, Vollbild-Leiste getönt
+  · (6) **Träger_Test_1 lud nicht**: three-bvh-csg warf beim Verschweißen („groupIndices[index] undefined“) → `schweissen.js`
+  `sicher()`: fehlgeschlagener CSG-Schritt lässt die Teile unverschweißt statt abzubrechen (lädt jetzt, 28 Türme; mögliche
+  sichtbare Naht an der Stelle nicht geprüft). Testablauf-Wackler: Hand gleich nach `uebernehme` kann verloren gehen (nur Testskript).
+- **R49d nach 3. Nutzertest („sehr viel besser“):** (1) **Ich-Perspektive** statt Schulterblick: Auge über der Rohrachse
+  (`ICH` in geschuetzkamera.js), beide Läufe unten im Bild (Hauptbatterie im Browser gesehen), V = Visierblick · (2) Rauschen
+  (`#rauschen`) bleibt im Vollbild sichtbar und wird dort eingeschaltet, danach wie vorher · (3) **Mündungsfeuer** neu
+  (`FLAMME` + `muendungsFeuer()` in flakgrafik.js, eigener Zufall rndM): Hauptbatterie 6-gliedrige Flammenzunge + glühender
+  Feuerball + Funkenkegel, Flak kurze 3-gliedrige Zunge · (4) **Kamerawackeln** (`WACKELN`): eigener Schuss Hauptbatterie 1,0 /
+  Flak 0,22 / Gatling 0,06, fremde Hauptbatterie 0,25, klingt mit 7/s ab; gelesen aus `flak.ereignisse.schuesse` je Sim-Takt.
+  Nicht im Bild bestätigt: die Flammenzunge selbst (lebt ~0,2 s), Wackeln (nur Code). Nebenbei: `cic.js` liest `t.schuesse`,
+  das es an den Türmen nicht gibt (Feuer-Blinken der Kacheln dadurch tot — alter Befund, nicht angefasst).
+- **R49e nach 4. Nutzertest:** (1) Hauptbatterie-Mündungsfeuer ohne Funken (`FLAMME.schwer.funken` 0 — die
+  Streifen im Bild waren der Funkenkegel) · (2) Wackeln nur noch große Kaliber (`WACKELN.flak/gatling` 0) · (3) **feine Läufe
+  nur in der Turmsicht**: `rohrTeile()` aus `turm()` herausgelöst (bitgleich), `feineRohre(modell)` baut Rohre + Wiege mit
+  ×4 Segmenten (`FEIN` in rohrZ/kegelZ, sonst 1); geschuetzkamera tauscht die Geometrien des gesteuerten Turms beim Betreten
+  und gibt sie beim Verlassen zurück (geprüft: 2112 ↔ 528 Punkte). Modell liefert jetzt `daten`, `gatling`, `wiegeNetz`.
+- **R49f:** Kamerawackeln komplett entfernt (Nutzer). Stattdessen **Rohrrücklauf der Hauptbatterie** (`RUECKLAUF` in
+  flakgrafik.js): 2,6 m zurück in 0,035 s, 0,09 s halten, 1,5 s hydraulischer Vorlauf (Kurve ^2,2), Wiege kippt 0,035 rad nach
+  oben und fängt sich in 0,55 s. Gemessen per `spiel.bilder` (Pane gedrosselt): beide Rohre −2,6 m, Wiege −0,526 → −0,559 rad.
+- **R49g:** Hauptbatterie-Mündungsfeuer in der Turmsicht gedämpft (`TURMSICHT` in flakgrafik.js, Schalter
+  `bild.scene.userData.turmSicht` aus geschuetzkamera): Blitz/Flamme Kraft ×0,12, Größe ×0,4, Feuerball unsichtbar, Rauch ohne
+  Glut ×0,3. Außenansicht unverändert. Bildprüfung: 3 Bilder nach dem Schuss kein Blenden mehr.
+- **Offen:** Mitte-Türme (x = 0) zählen zu Backbord (daher 7/4) · Nutzertest (Gruppen sinnvoll geschnitten? Vollbild-Bedienung?).
 
 ## Runde 42 (2026-12-06, Team) — Schrot zielt auf Bedrohungen (abgenommen), Explosions-Blase (gepusht)
 Protokoll `.claude/team/protokolle/2026-12-06-runde42.md` (Befund, E-R42-1 … 3, Messungen, Retro). Nutzer-Antworten vorab:

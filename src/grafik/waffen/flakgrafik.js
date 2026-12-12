@@ -172,6 +172,15 @@ const WOLKE_R = 42, WOLKE_DECKKRAFT = 0.7; // Quad-Radius m (dichter Kern ~28 m)
 const SIM_DT = 1 / 60;
 const RUECK = 0.7, RUECK_ZEIT = 0.17; // m, s
 // Mündung (R8, Nutzer: „zu rauchig“): Blitz kleiner/kürzer, Rauch nur jeder 3. Schuss, klein, kurz und durchscheinend
+// R49d (Nutzer: „stärkeres Mündungsfeuer, aktuell nur ein Lichtblitz — BSG-Mündungsfeuer der großen Artillerie“):
+// Flammenzunge = Kette von Glühpunkten längs des Rohrs, die nach vorn schießen und nach außen kleiner werden, dazu ein glühender
+// Feuerball (Wolke mit Innenglut) und ein Funkenkegel. Eigener Zufall rndM — die rnd-Folge der übrigen Effekte bleibt bitgleich.
+const FLAMME = {
+  schwer: { glieder: 6, abstand: 3.2, start: 2.5, groesse: 8.5, schrumpf: 0.13, dauer: 0.16, kraft: 2.6, tempo: 55, takt: 0.014,
+    ball: { r0: 3, rMax: 11, dauer: 1.4, tempo: 22, deckkraft: 0.5, jung: 0.95, kuehl: 0.22 }, funken: 0, kegel: 0 }, // R49e: keine Funken (Nutzer: „keine Streupartikel bei der Artillerie“)
+  flak: { glieder: 3, abstand: 1.6, start: 1.2, groesse: 3.4, schrumpf: 0.2, dauer: 0.07, kraft: 1.6, tempo: 30, takt: 0.01,
+    ball: null, funken: 0, kegel: 0 },
+};
 const BLITZ_M = 2.5, BLITZ_S = 0.05, MRAUCH_JEDER = 3, MRAUCH_M = 2.5, MRAUCH_S = 0.3, MRAUCH_DECKKRAFT = 0.3;
 // R23 Gatling (Nutzer: „die Flak-Geschütze zu Gatlings machen“, nur am Schiff, Ereignis sorte 2/3): bis 36 Schuss/s je
 // Turm → Blitz kleiner und kürzer (sonst steht ein Dauerball am Rohr), Mündungsrauch nur jeder 10. Schuss, KEIN Rückstoß
@@ -181,6 +190,16 @@ const GATLING = { blitzM: 1.4, blitzS: 0.03, rauchJeder: 10, drehzahl: 6 * Math.
 // immer sichtbar. Einschlag: Funkenkern + Funken entgegen der Flugrichtung + Rauchpuff. Großgranate: Wolke und Kern größer
 // (Ereignis gewicht 2,2), Gatling-Detonation kleiner (gewicht 0,35: Zusatz-Explosionen anteilig über einen Zähler).
 const SCHWER = { blitzM: 6, blitzS: 0.09, rauchM: 6, rauchS: 0.8, rauchDeckkraft: 0.35, rueck: 1.4, rueckZeit: 0.45 };
+// R49f (Nutzer: „einen richtigen Rückstoß bei großen Geschützen“): Rohrrücklauf wie Schiffsartillerie — in stoss s um weg m
+// zurückschlagen, halt s hinten bleiben, dann in vorlauf s hydraulisch wieder vor (schnell anlaufend, weich auslaufend).
+// Dazu kippt die Wiege kurz nach oben (Mündung springt, kipp rad, klingt in kippZeit s ab). Nur Grafik.
+// R49g (Nutzer: „Mündungsfeuer der großen Geschütze in der Turmansicht drastisch reduzieren, das blendet“): solange
+// scene.userData.turmSicht gesetzt ist (Geschützkamera im Vollbild), Hauptbatterie-Blitz/-Flamme/-Feuerball gedämpft.
+// WARUM nur Faktoren: gleiche Anzahl Zufallsaufrufe → übrige Effekte bitgleich.
+// Bildprüfung R49g: der Feuerball füllte trotz 0,4 × Größe das Bild → in der Turmsicht unsichtbar (deckkraft 0, Zufallsaufruf bleibt),
+// Mündungsrauch ohne Glut und durchsichtiger.
+const TURMSICHT = { kraft: 0.12, groesse: 0.4, ball: 0.4, deckkraft: 0, rauch: 0.3 };
+const RUECKLAUF = { weg: 2.6, stoss: 0.035, halt: 0.09, vorlauf: 1.5, kipp: 0.035, kippSpitze: 0.05, kippZeit: 0.55 };
 const PANZER_SPUR = { laenge: 9, hell: 3 }; // R43: hell 10 → 3, der Granatenkörper trägt das Bild
 // R44 (Nutzer: „bei jedem Artillerie-Treffer eine eindeutige Einschlag-Explosion“): Kern 9 → 26 m, länger, mehr Funken,
 // dazu ein Feuerball (wolke) und ein Nachglühen. Nur Grafik, Schaden unverändert.
@@ -287,7 +306,24 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
   const rndF = zufall(9001); // eigener Zufall der Füll-Flak — WARUM: fuellen > 0 darf die Folge der echten Effekte nicht ändern
   // R40: eigener Zufall für Funken und für Zerleger-Effekte — WARUM: die rnd-Folge (4711) der übrigen Effekte bleibt gleich,
   // auch wenn Funken an/aus sind oder Zerleger feuern
-  const rndS = zufall(5150), rndZ = zufall(6061);
+  const rndS = zufall(5150), rndZ = zufall(6061), rndM = zufall(7717); // rndM: R49d Mündungsfeuer
+  /** R49d: Flammenzunge + Feuerball + Funken an der Mündung (p = Mündung, r = Rohrrichtung, v = Schiffstempo). */
+  function muendungsFeuer(F_, p, r, vx, vy, vz, D = null) {
+    const fg = D ? D.groesse : 1, fk = D ? D.kraft : 1;
+    for (let j = 0; j < F_.glieder; j++) {
+      const d = F_.start + j * F_.abstand, g = F_.groesse * Math.max(0.25, 1 - j * F_.schrumpf) * (0.85 + 0.3 * rndM()) * fg;
+      neuesGluehen(p.x + r.x * d, p.y + r.y * d, p.z + r.z * d, g, F_.dauer * (1 + j * 0.15), F_.kraft * (1 - j * 0.08) * fk, 0, j * F_.takt,
+        vx + r.x * F_.tempo, vy + r.y * F_.tempo, vz + r.z * F_.tempo);
+    }
+    const B = F_.ball;
+    if (B) {
+      const d = F_.start + 2;
+      const fb = D ? D.ball : 1, fd = D ? D.deckkraft : 1;
+      setzeWolke(freierPlatz(W, MAX_RAUCH), rndM, p.x + r.x * d, p.y + r.y * d, p.z + r.z * d, B.r0 * fb, B.rMax * fb, B.dauer,
+        vx + r.x * B.tempo, vy + r.y * B.tempo, vz + r.z * B.tempo, 1, B.deckkraft * fd, 0, true, B.jung * fd, B.kuehl);
+    }
+    if (F_.funken) funkenBuendel(p.x + r.x * F_.start, p.y + r.y * F_.start, p.z + r.z * F_.start, F_.funken, r.x, r.y, r.z, F_.kegel, 0, vx, vy, vz);
+  }
   const regler = Object.fromEntries(Object.entries(GRAFIK_REGLER).map(([k, v]) => [k, v.standard]));
   regler.spurImmer = SPUR_IMMER_STANDARD;
   /** Reglerwert geklemmt (die Seite schreibt frei hinein). */
@@ -450,13 +486,16 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       }
       if (so === 8) continue; // Teile werden nicht abgefeuert (nur Sicherheit)
       if (so >= 4) { // Hauptbatterie (R23): großer Blitz + Rauch je Rohr, Rückstoß
-        neuesGluehen(p.x + s.richtung.x * 3, p.y + s.richtung.y * 3, p.z + s.richtung.z * 3, SCHWER.blitzM, SCHWER.blitzS, 1.4, 0, 0, vx, vy, vz);
+        const D = scene.userData?.turmSicht ? TURMSICHT : null; // R49g
+        neuesGluehen(p.x + s.richtung.x * 3, p.y + s.richtung.y * 3, p.z + s.richtung.z * 3, SCHWER.blitzM * (D ? D.groesse : 1), SCHWER.blitzS, 1.4 * (D ? D.kraft : 1), 0, 0, vx, vy, vz);
+        muendungsFeuer(FLAMME.schwer, p, s.richtung, vx, vy, vz, D); // R49d
         neueWolke(p.x + s.richtung.x * 4, p.y + s.richtung.y * 4, p.z + s.richtung.z * 4, 1.5, SCHWER.rauchM, SCHWER.rauchS,
-          s.richtung.x * 12 + vx, s.richtung.y * 12 + vy, s.richtung.z * 12 + vz, 0.3, SCHWER.rauchDeckkraft);
+          s.richtung.x * 12 + vx, s.richtung.y * 12 + vy, s.richtung.z * 12 + vz, D ? 0 : 0.3, SCHWER.rauchDeckkraft * (D ? D.rauch : 1));
         if (k < NT) rueck[k * 2 + s.rohr] = 0;
         continue;
       }
       neuesGluehen(p.x + s.richtung.x * 1.2, p.y + s.richtung.y * 1.2, p.z + s.richtung.z * 1.2, BLITZ_M, BLITZ_S, 1, 0, 0, vx, vy, vz);
+      muendungsFeuer(FLAMME.flak, p, s.richtung, vx, vy, vz); // R49d: kurze Flammenzunge auch an der Flak
       // Mündungsrauch: kleiner Puff, treibt etwas mit dem Rohr — WARUM: ohne Leuchtspur soll man trotzdem sehen, dass
       // geschossen wird. WARUM nur jeder 3. Schuss: bei 10 Schuss/s standen sonst ~6 Puffs je Turm übereinander (Wurst).
       if (k < NT && ++mRauchZaehler[k] >= MRAUCH_JEDER) {
@@ -914,6 +953,18 @@ export function erstelleFlakGrafik(scene, camera, { turmModelle = null } = {}) {
       }
       // R40: Zerleger = Einzelrohr (rohre[1] fehlt → wird unten übersprungen), eigener Rückstoß
       const schwer = t.typ === 'schwer', zl = t.typ === 'zerleger';
+      if (schwer) { // R49f: Rohrrücklauf + Wiegen-Kippen
+        const R = RUECKLAUF; let kipp = 0;
+        for (let r = 0; r < 2; r++) {
+          const k = i * 2 + r, z = (rueck[k] += dt);
+          if (!m.rohre[r]) continue;
+          const w = z < R.stoss ? Math.sin(z / R.stoss * Math.PI / 2) : z < R.stoss + R.halt ? 1 : Math.max(0, 1 - (z - R.stoss - R.halt) / R.vorlauf) ** 2.2;
+          m.rohre[r].position.z = -R.weg * w;
+          if (z < R.kippZeit) kipp = Math.max(kipp, z < R.kippSpitze ? z / R.kippSpitze : Math.max(0, 1 - (z - R.kippSpitze) / (R.kippZeit - R.kippSpitze)) ** 2);
+        }
+        m.wiege.rotation.x -= R.kipp * kipp;
+        continue;
+      }
       const RU = schwer ? SCHWER.rueck : zl ? ZERLEGER.rueck : RUECK, RZ = schwer ? SCHWER.rueckZeit : zl ? ZERLEGER.rueckZeit : RUECK_ZEIT;
       for (let r = 0; r < 2; r++) {
         const k = i * 2 + r, z = (rueck[k] += dt);

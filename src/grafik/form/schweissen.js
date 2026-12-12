@@ -114,6 +114,15 @@ export function formGeometrie(roheForm, { schweissen = true, zugabe = true, prue
   return geos;
 }
 
+/** R49c: CSG-Schritt, der nie wirft — null bei Fehler der Bibliothek (Warnung einmal je Sitzung). */
+let csgWarnung = false;
+function sicher(a, b, op) {
+  try { return ev().evaluate(a, b, op); } catch (e) {
+    if (!csgWarnung) { csgWarnung = true; console.warn('Verschweißen: CSG-Schritt übersprungen (Teile bleiben einzeln):', e?.message ?? e); }
+    return null;
+  }
+}
+
 /** Ein Durchgang des Verschweißens mit Zugaben-Versuch v (0 = wie bisher). */
 function einmal(form, { schweissen, zugabe, pruefen }, versuch, t0) {
   const liste = koerperListe(form).map(({ k, lage }, i) => ({ k, lage, h: huelle(k, lage), e: zugabe ? zugabeVon(i, versuch) : 0 }));
@@ -151,13 +160,17 @@ function einmal(form, { schweissen, zugabe, pruefen }, versuch, t0) {
         for (let i = 0; i < stufe.length; i += 2) {
           if (i + 1 === stufe.length) { naechste.push(stufe[i]); continue; }
           const a = stufe[i], b = stufe[i + 1];
-          naechste.push({ b: ev().evaluate(a.b, b.b, ADDITION), h: vereine(a.h, b.h) }); csg++;
+          // R49c (Nutzer: „Träger_Test_1 lädt nicht, Ladebildschirm endet nicht“): three-bvh-csg wirft bei manchen
+          // Körperlagen („groupIndices[index] undefined“) — dann diesen Satz UNVERSCHWEISST übernehmen statt abzubrechen
+          const r = sicher(a.b, b.b, ADDITION); csg++;
+          if (r) naechste.push({ b: r, h: vereine(a.h, b.h) });
+          else { zerlege(a.b, eimer); naechste.push(b); }
         }
         stufe = naechste;
       }
       let erg = stufe[0].b;
       // Minus ebenso in Sätzen: der abgezogene Brush muss selbst überschneidungsfrei sein (README three-bvh-csg)
-      for (const s of saetze(treffer)) { erg = ev().evaluate(erg, satzBrush(s, 2), SUBTRACTION); csg++; }
+      for (const s of saetze(treffer)) { const r = sicher(erg, satzBrush(s, 2), SUBTRACTION); csg++; if (r) erg = r; }
       zerlege(erg, eimer);
     }
   }

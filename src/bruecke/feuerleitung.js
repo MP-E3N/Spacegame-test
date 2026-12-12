@@ -15,7 +15,9 @@
 //          wahl = Set der Turm-Indizes (gemeinsam mit der CIC-Tafel) — nur über add/delete/clear geändert, nie ersetzt.
 //          weiseZu(zielId | null, tuerme[]) — die Projektleitung macht daraus den Befehl waffen.zuweisung.
 //          Turm-Index i = Index in gefecht.flak.tuerme. Zuweisung gelesen aus zentrale.zustand.waffen.zuweisung.
-// BEDIENUNG: Turm-Klick = nur diesen wählen · Strg/Umschalt-Klick = dazu/ab · Klick ins Leere der Draufsicht = Auswahl
+// R49 (Nutzer): keine Einzeltürme mehr — Türme sind zu GESCHÜTZGRUPPEN zusammengefasst (geschuetzgruppen.js). Klick auf
+//          einen Turm oder Gruppenknopf wählt immer die ganze Gruppe; Rechtsklick = ganze Gruppe Automatik.
+// BEDIENUNG (vor R49): Turm-Klick = nur diesen wählen · Strg/Umschalt-Klick = dazu/ab · Klick ins Leere der Draufsicht = Auswahl
 //          leeren · Rechtsklick Turm = dieser Turm Automatik · Gruppenknopf = Gruppe wählen (Strg = dazu) ·
 //          Klick auf Kontakt = gewählte Türme → Ziel (Auswahl bleibt) · Rechtsklick Kontakt = alle Türme dieses Ziels
 //          Automatik · Rechtsklick ins Leere = gewählte Türme Automatik · Knopf oben rechts = Radar 3 km / 1,5 km.
@@ -25,6 +27,7 @@
 //        Farben ≤ 1. Baut sich neu, wenn sich Leinwandgröße, gefecht.daten oder gefecht.flak ändern.
 import { neueLeinwand, quelleVon, grenzenVon, rastereSicht, maskeAus } from './umriss.js';
 import { zuSchiff } from '../sim/ki/schiffsrahmen.js';
+import { geschuetzgruppen, gruppeVon } from './geschuetzgruppen.js';
 
 // Röhrenschirm-Farben wie schadensbild.js / schirme.js
 const GRUEN = '#8affa8', MATT = '#4f9a66', DUNKEL = '#1d3826', RAHMEN = '#2c4a34', BERN = '#e0a040', ROT = '#ff5a3a';
@@ -96,7 +99,14 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     // ---------- Layout ----------
     const rand = Math.round(FL.rand * f), kopfH = Math.round(FL.kopf * f), fussH = Math.round(FL.fuss * f), knopfH = Math.round(FL.knopfH * f);
     const L = { x: rand, y: kopfH + 4 * f, w: Math.round(W * FL.links) - rand };
-    const knopfY = H - fussH - knopfH - 6 * f;
+    // R49: Gruppen vorab — bei zu langen Knopfreihen zwei Reihen (Draufsicht wird entsprechend kürzer)
+    const grp = geschuetzgruppen(tuerme);
+    const gListe = [...grp.map((g) => [g.id, g.kurz]), ['alle', 'ALLE']];
+    ctx.font = 'bold ' + fs + SCHRIFT;
+    const tb = gListe.map(([, t]) => ctx.measureText(t).width), luecke = 6 * f;
+    const reihen = tb.reduce((a, b) => a + b, 0) + (luecke + 8 * f) * gListe.length > L.w ? 2 : 1;
+    const kh = reihen === 2 ? Math.round(knopfH * 0.9) : knopfH;
+    const knopfY = H - fussH - kh * reihen - 4 * f * (reihen - 1) - 6 * f;
     L.h = knopfY - 6 * f - L.y;
     const P = { x: L.x + L.w + rand, y: L.y };
     P.w = W - rand - P.x; P.h = H - fussH - 4 * f - P.y;
@@ -159,11 +169,14 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     }
 
     // Gruppen (wie cic.js R31): OBEN/UNTEN = Flak oben/unten, HAUPTBATT. = alle schweren, ALLE
-    const gruppe = GRUPPEN.map(([id]) => {
+    // R49: Geschützgruppen (Sektoren) + ALLE
+    const gruppe = gListe.map(([id], j) => {
       const m = new Uint8Array(n);
-      for (let i = 0; i < n; i++) m[i] = id === 'alle' ? 1 : id === 'schwer' ? tSchwer[i] : !tSchwer[i] && (id === 'oben' ? tOben[i] : !tOben[i]) ? 1 : 0;
+      if (id === 'alle') m.fill(1); else for (const i of grp[j].tuerme) m[i] = 1;
       return m;
     });
+    const turmGruppe = new Int8Array(n);
+    for (let i = 0; i < n; i++) turmGruppe[i] = gruppeVon(grp, i);
 
     // ---------- Grund (Hintergrund, Kopf, Felder, Rumpf, Führungslinien, Beschriftung) ----------
     const grund = neueLeinwand(canvas, W, H), gc = grund.getContext('2d');
@@ -195,12 +208,23 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     gc.textAlign = 'left'; gc.fillText('BB', cx - Rr + 8 * f, cy - 14 * f);
     gc.textAlign = 'right'; gc.fillText('STB', cx + Rr - 8 * f, cy - 14 * f);
 
-    // ---------- Gruppenknöpfe (Lage aus der Textbreite) ----------
+
+    // ---------- R49c: Gruppenfarbe als Scheibe hinter jedem Turm-Symbol (Nutzer: „Turmgruppen farbig hinterlegt“) ----------
+    for (let i = 0; i < n; i++) {
+      const gj = turmGruppe[i]; if (gj < 0) continue;
+      gc.fillStyle = grp[gj].farbe + 'b0'; gc.beginPath(); gc.arc(tX[i], tY[i], tR[i] + 7 * f, 0, Math.PI * 2); gc.fill();
+    }
+
+    // ---------- Gruppenknöpfe (Lage aus der Textbreite; zu breit → zwei Reihen) ----------
     gc.font = 'bold ' + fs + SCHRIFT;
-    const tb = GRUPPEN.map(([, t]) => gc.measureText(t).width), luecke = 6 * f;
-    const pad = Math.max(4 * f, (L.w - tb.reduce((a, b) => a + b, 0) - luecke * (GRUPPEN.length - 1)) / GRUPPEN.length);
-    let bx = L.x;
-    const knoepfe = GRUPPEN.map(([id, text], j) => { const kn = { id, text, x: bx, y: knopfY, w: tb[j] + pad, h: knopfH }; bx += kn.w + luecke; return kn; });
+    const jeReihe = Math.ceil(gListe.length / reihen), knoepfe = [];
+    for (let r = 0; r < reihen; r++) {
+      const teil = gListe.slice(r * jeReihe, (r + 1) * jeReihe), tw = tb.slice(r * jeReihe, (r + 1) * jeReihe);
+      const pad = Math.max(4 * f, (L.w - tw.reduce((a, b) => a + b, 0) - luecke * (teil.length - 1)) / teil.length);
+      let bx = L.x;
+      const y = knopfY + r * (kh + 4 * f);
+      teil.forEach(([id, text], j) => { knoepfe.push({ id, text, farbe: grp.find((g) => g.id === id)?.farbe ?? null, x: bx, y, w: tw[j] + pad, h: kh }); bx += tw[j] + pad + luecke; });
+    }
 
     // ---------- Zeilenraster des Röhrenschirms (fest, sehr schwach) ----------
     const ober = neueLeinwand(canvas, W, H), oc = ober.getContext('2d');
@@ -209,14 +233,14 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
 
     // Kopfzeile: Schrittführung (Lagen fest, Farbe je Bild)
     gc.font = 'bold ' + fs + SCHRIFT;
-    const s1 = '① TÜRME WÄHLEN', pfeil = '→', s2 = '② ZIEL ANKLICKEN';
+    const s1 = '① GRUPPE WÄHLEN', pfeil = '→', s2 = '② ZIEL ANKLICKEN';
     const k1 = 12 * f + titelB + 28 * f, kp = k1 + gc.measureText(s1).width + 14 * f, k2 = kp + gc.measureText(pfeil).width + 14 * f;
 
     // Kontakt-Vorrat (fest, ein Platz je angreifer.ziele-Platz)
     const nk = (gefecht.zieleAlle ?? gefecht.angreifer?.ziele)?.length ?? 0; // R38: + Raketen-Plätze
     A = {
       W, H, f, fs, ft, L, P, cx, cy, Rr, mk, pk, knopfY, kopfH, fussH, s, xs, k, hx, hy, hw, rumpf, rumpfB: R.b, rumpfH: R.h, Lz,
-      grund, ober, knoepfe, gruppe, n, tuerme, tX, tY, aX, aY, tOben, tSchwer, tR, tNr, bX, bY, rT, minAbstand,
+      grund, ober, knoepfe, gruppe, turmGruppe, grp, n, tuerme, tX, tY, aX, aY, tOben, tSchwer, tR, tNr, bX, bY, rT, minAbstand,
       tAus: new Uint8Array(n), tSlot: new Int8Array(n), schuss: new Int32Array(n).fill(-1), blitz: new Float32Array(n),
       kX: new Float32Array(nk), kY: new Float32Array(nk), kDy: new Float32Array(nk), kD: new Float32Array(nk),
       kId: new Int32Array(nk), kPanzer: new Uint8Array(nk), kRak: new Uint8Array(nk), kRand: new Uint8Array(nk), kAnzahl: 0,
@@ -398,9 +422,9 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
       const kn = A.knoepfe[j], m = A.gruppe[j];
       let gleich = wahl.size > 0, leer = true;
       for (let i = 0; i < n; i++) { if (m[i]) leer = false; if ((m[i] === 1) !== wahl.has(i)) { gleich = false; } }
-      ctx.fillStyle = gleich ? BERN : j === zKnopf ? '#12301c' : FELD; ctx.fillRect(kn.x, kn.y, kn.w, kn.h);
-      ctx.strokeStyle = gleich ? BERN : j === zKnopf ? GRUEN : RAHMEN; ctx.lineWidth = 2; ctx.strokeRect(kn.x + 1, kn.y + 1, kn.w - 2, kn.h - 2);
-      ctx.fillStyle = gleich ? GRUND : leer ? DUNKEL : GRUEN; ctx.fillText(kn.text, kn.x + kn.w / 2, kn.y + kn.h / 2 + 1);
+      ctx.fillStyle = gleich ? BERN : kn.farbe ? kn.farbe + (j === zKnopf ? '99' : '66') : j === zKnopf ? '#12301c' : FELD; ctx.fillRect(kn.x, kn.y, kn.w, kn.h);
+      ctx.strokeStyle = gleich ? BERN : j === zKnopf ? GRUEN : kn.farbe ?? RAHMEN; ctx.lineWidth = 2; ctx.strokeRect(kn.x + 1, kn.y + 1, kn.w - 2, kn.h - 2);
+      ctx.fillStyle = gleich ? GRUND : leer ? DUNKEL : kn.farbe ? HELL : GRUEN; ctx.fillText(kn.text, kn.x + kn.w / 2, kn.y + kn.h / 2 + 1);
     }
 
     // 4) Radar: Ringe, Kiellinie, Sensorgrenze
@@ -505,7 +529,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
       const tw = 300 * f, th = 30 * f, y = A.P.y + A.P.h - 50 * f;
       ctx.fillStyle = GRUND; ctx.fillRect(cx - tw / 2, y - th / 2, tw, th);
       ctx.strokeStyle = BERN; ctx.lineWidth = 2; ctx.strokeRect(cx - tw / 2 + 1, y - th / 2 + 1, tw - 2, th - 2);
-      ctx.fillStyle = an ? BERN : MATT; ctx.fillText('ERST TÜRME WÄHLEN ◄', cx, y + 1);
+      ctx.fillStyle = an ? BERN : MATT; ctx.fillText('ERST GRUPPE WÄHLEN ◄', cx, y + 1);
     }
 
     // 8) Fußzeile: gewählt / zugewiesen, Bedienhinweis
@@ -548,7 +572,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     // Gruppenknöpfe
     const kn = knopfBei(x, y);
     if (kn >= 0) {
-      if (rechts) return true;
+      if (rechts) { const m = A.gruppe[kn], liste = []; for (let i = 0; i < A.n; i++) if (m[i]) liste.push(i); zurAutomatik(liste, 'Gruppe ' + A.knoepfe[kn].text + ' → AUTOMATIK'); return true; }
       if (!dazu) wahl.clear();
       const m = A.gruppe[kn]; let k = 0;
       for (let i = 0; i < A.n; i++) if (m[i]) { wahl.add(i); k++; }
@@ -558,9 +582,12 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
     // Turm
     const t = turmBei(x, y);
     if (t >= 0) {
-      if (rechts) { zurAutomatik([t], 'Turm ' + A.tNr[t] + ' → AUTOMATIK'); return true; }
-      if (dazu) { if (wahl.has(t)) wahl.delete(t); else wahl.add(t); }
-      else { wahl.clear(); wahl.add(t); }
+      // R49: immer die ganze Gruppe des Turms
+      const gj = A.turmGruppe[t], liste = gj >= 0 ? A.grp[gj].tuerme : [t], name = gj >= 0 ? A.grp[gj].name : 'Turm ' + A.tNr[t];
+      if (rechts) { zurAutomatik(liste, 'Gruppe ' + name + ' → AUTOMATIK'); return true; }
+      const schonDrin = liste.every((i) => wahl.has(i));
+      if (dazu) { for (const i of liste) { if (schonDrin) wahl.delete(i); else wahl.add(i); } }
+      else { wahl.clear(); for (const i of liste) wahl.add(i); }
       return true;
     }
     // Draufsicht ins Leere
@@ -582,7 +609,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
           else meldung('Kein Turm auf Ziel ' + kennung(id));
           return true;
         }
-        if (!wahl.size) { hinweisAngefordert = true; meldung('Erst Türme wählen (Turm anklicken oder OBEN / UNTEN / HAUPTBATT. / ALLE)'); return true; }
+        if (!wahl.size) { hinweisAngefordert = true; meldung('Erst eine Geschützgruppe wählen (Gruppenknopf oder Turm anklicken)'); return true; }
         const liste = [...wahl];
         const r = weiseZu(id, liste);
         if (!(r && r.ok === false)) meldung(zahlTuerme(liste.length) + ' → Ziel ' + kennung(id));
@@ -620,7 +647,7 @@ export function erstelleFeuerleitung({ canvas, gefecht, zentrale, wahl, weiseZu 
       sichere();
       return {
         quelle: A.quelle, massstab: A.s, quer: A.xs, minAbstand: A.minAbstand, trefferRadius: A.rT, draufsicht: A.L, radar: { x: A.P.x, y: A.P.y, w: A.P.w, h: A.P.h, cx: A.cx, cy: A.cy, r: A.Rr },
-        knoepfe: A.knoepfe.map((k) => ({ id: k.id, x: k.x, y: k.y, w: k.w, h: k.h })), massKnopf: A.mk, prioKnoepfe: A.pk,
+        knoepfe: A.knoepfe.map((k) => ({ id: k.id, text: k.text, x: k.x, y: k.y, w: k.w, h: k.h })), massKnopf: A.mk, prioKnoepfe: A.pk,
         tuerme: Array.from({ length: A.n }, (_, i) => ({ x: A.tX[i], y: A.tY[i], r: A.tR[i], ankerX: A.aX[i], ankerY: A.aY[i] })),
       };
     },

@@ -21,6 +21,7 @@ import { erstelleLageschirm, MASSSTAEBE } from './lageschirm.js';
 import { zuWelt, zuSchiff } from '../sim/ki/schiffsrahmen.js';
 import { BEREICHE, FAHRTSTUFEN, ANWEISUNGEN, ANSAGE_MAX, ENERGIE_SUMME, STATIONEN } from '../netz/stationsbefehle.js';
 import { ZENTRALE } from '../sim/zentrale.js';
+import { geschuetzgruppen, gruppeVon } from '../bruecke/geschuetzgruppen.js';
 
 const GRAD = Math.PI / 180;
 const VOR = Object.freeze({ x: 0, y: 0, z: 1 }), LINKS = Object.freeze({ x: 1, y: 0, z: 0 });
@@ -148,7 +149,7 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   }
   /** R32: tuerme = Liste der Turm-Indizes (Standard: die Auswahl) — auch vom Feuerleit-Schirm (feuerleitung.js) benutzt. */
   function weiseZu(zielId, tuerme = [...turmWahl]) {
-    if (!tuerme.length) { meldeStatus('Erst Türme auswählen (Kacheln oder OBEN / UNTEN / HAUPTBATT.)', true); return false; }
+    if (!tuerme.length) { meldeStatus('Erst eine Geschützgruppe wählen (Gruppenknopf oder Kachel)', true); return false; }
     const r = schicke({ station: 'waffen', art: 'zuweisung', tuerme, zielId });
     if (r && r.ok === false) return false;
     meldeStatus(zielId === null ? tuerme.length + ' Türme zurück auf AUTOMATIK' : tuerme.length + ' Türme → Ziel ' + String(zielId).padStart(2, '0'));
@@ -271,11 +272,17 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   el('div', 'cic-zwischentitel', 'TÜRME', waf.inhalt);
   const turmFeld = el('div', 'cic-tuerme', null, waf.inhalt);
   const tuerme = gefecht.flak.tuerme;
+  const ggruppen = geschuetzgruppen(tuerme); // R49: Kachel-Klick wählt immer die ganze Geschützgruppe
   el_.turm = tuerme.map((t, i) => {
     const schwer = (t.typ ?? t.lafette?.typ) === 'schwer';
     const c = el('div', 'cic-turm' + (schwer ? ' schwer' : ''), null, turmFeld);
     c.dataset.klick = '1'; // R31: auswählbar (auch mit dem Fadenkreuz der Brücke)
-    c.addEventListener('click', () => { if (turmWahl.has(i)) turmWahl.delete(i); else turmWahl.add(i); zeichneJetzt(); });
+    { const gg = ggruppen[gruppeVon(ggruppen, i)]; if (gg) c.style.borderLeft = '6px solid ' + gg.farbe; } // R49c: Gruppenfarbe
+    c.addEventListener('click', () => {
+      const g = ggruppen[gruppeVon(ggruppen, i)], liste = g ? g.tuerme : [i], drin = liste.every((k) => turmWahl.has(k));
+      for (const k of liste) { if (drin) turmWahl.delete(k); else turmWahl.add(k); }
+      zeichneJetzt();
+    });
     el('b', null, (schwer ? 'S' : 'T') + String(t.id).padStart(2, '0'), c);
     const s = el('span', null, '', c);
     c.title = (schwer ? 'Schwerer Turm' : 'Flak-Turm') + ' ' + t.id + (t.lafette?.oben === false ? ' · unten' : ' · oben');
@@ -283,11 +290,9 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
   });
   // R31: Gruppen-Auswahl + Zuweisung
   const wahlReihe = el('div', 'cic-reihe', null, waf.inhalt); el('label', null, 'AUSWAHL', wahlReihe);
-  const gruppe = (pruef) => { turmWahl.clear(); tuerme.forEach((t, i) => { if (pruef(t)) turmWahl.add(i); }); zeichneJetzt(); };
-  const istSchwer = (t) => (t.typ ?? t.lafette?.typ) === 'schwer';
-  knopf('OBEN', () => gruppe((t) => !istSchwer(t) && t.lafette?.oben !== false), wahlReihe, 'klein');
-  knopf('UNTEN', () => gruppe((t) => !istSchwer(t) && t.lafette?.oben === false), wahlReihe, 'klein');
-  knopf('HAUPTBATT.', () => gruppe(istSchwer), wahlReihe, 'klein');
+  const gruppe = (pruef) => { turmWahl.clear(); tuerme.forEach((t, i) => { if (pruef(t, i)) turmWahl.add(i); }); zeichneJetzt(); };
+  // R49: Geschützgruppen statt OBEN/UNTEN
+  for (const g of ggruppen) { const b = knopf(g.kurz, () => { const m = new Set(g.tuerme); gruppe((_, i) => m.has(i)); }, wahlReihe, 'klein'); if (b?.style) b.style.borderLeft = '6px solid ' + g.farbe; }
   knopf('ALLE', () => gruppe(() => true), wahlReihe, 'klein');
   knopf('KEINE', () => { turmWahl.clear(); zeichneJetzt(); }, wahlReihe, 'klein');
   const zuwReihe = el('div', 'cic-reihe', null, waf.inhalt); el('label', null, 'ZUWEISEN', zuwReihe);
@@ -463,8 +468,8 @@ export function erstelleCic({ gefecht, zentrale, flakBefehl, sende, name = 'BT-1
       setze(e.s, grund === 1 ? 'SCHADEN' : grund === 2 ? 'O.BES.' : zst === 'manuell' ? 'HAND' : zw >= 0 ? '→' + String(zw).padStart(2, '0') : mun);
     }
     // R31: Zeile zur Auswahl
-    setze(el_.zuweisung, turmWahl.size ? turmWahl.size + ' TÜRME GEWÄHLT — jetzt Kontakt anklicken (Liste / Radar) = zuweisen'
-      : (W.zugewiesen ? W.zugewiesen + ' Türme zugewiesen · ' : '') + 'Türme anklicken oder OBEN / UNTEN / HAUPTBATT. wählen');
+    setze(el_.zuweisung, turmWahl.size ? turmWahl.size + ' TÜRME (GRUPPE) GEWÄHLT — jetzt Kontakt anklicken (Liste / Radar) = zuweisen'
+      : (W.zugewiesen ? W.zugewiesen + ' Türme zugewiesen · ' : '') + 'Geschützgruppe wählen (Knopf oder Kachel)');
   }
   const bordbuchTmp = [];
 

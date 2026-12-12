@@ -18,6 +18,9 @@ import { erstelleGefecht } from '../src/sim/gefecht.js';
 import { BEISPIEL_SCHIFFE } from '../src/sim/form/beispiele.js';
 import { normalisiere } from '../src/sim/form/form.js';
 import { formZuSchiff } from '../src/sim/form/bauteile.js';
+import { geschuetzgruppen, gruppeVon } from '../src/bruecke/geschuetzgruppen.js';
+// R49: Klick auf einen Turm wählt immer seine ganze Geschützgruppe
+const gruppeMenge = (g, i) => { const G = geschuetzgruppen(g.flak.tuerme); return new Set(G[gruppeVon(G, i)].tuerme); };
 
 const START = performance.now(), DT = 1 / 60;
 const zeilen = [];
@@ -86,7 +89,7 @@ function pruefeTreffer(name, g) {
     for (let k = 0; k < 8; k++) pkt.push([t.x + Math.cos(k * Math.PI / 4) * 0.95 * A.trefferRadius, t.y + Math.sin(k * Math.PI / 4) * 0.95 * A.trefferRadius]);
     for (const [x, y] of pkt) if (S.fl.turmAm(...px2uv(S, x, y)) !== i) fehl++;
     S.wahl.clear(); klickPx(S, t.x, t.y);
-    if (!(S.wahl.size === 1 && S.wahl.has(i))) fehl++;
+    if (!gleicheMenge(S.wahl, gruppeMenge(g, i))) fehl++;
   });
   zeile(name + ': Klick auf jedes Symbol (Mitte + 8 Randpunkte)', '0 Fehltreffer', `${fehl} von ${n * 10}`, fehl === 0);
   zeile(name + ': Symbole im Feld | größte Verschiebung', `${n}/${n} | Info`, `${drin}/${n} | ${abw.toFixed(0)} px`, drin === n);
@@ -109,10 +112,13 @@ pruefeTreffer('Silberlanze', gs);
 {
   const S = B, A = S.fl.ansicht, T = A.tuerme;
   S.wahl.clear(); S.rufe.length = 0;
-  klickPx(S, T[3].x, T[3].y);
-  klickPx(S, T[5].x, T[5].y, 0, { strg: true });
+  // R49: zwei Türme aus verschiedenen Gruppen
+  const G = geschuetzgruppen(g.flak.tuerme), i1 = G[0].tuerme[0], i2 = G[1].tuerme[0];
+  const g1 = G[0].tuerme, g2 = G[1].tuerme;
+  klickPx(S, T[i1].x, T[i1].y);
+  klickPx(S, T[i2].x, T[i2].y, 0, { strg: true });
   const a = mengeText(S.wahl);
-  klickPx(S, T[3].x, T[3].y, 0, { umschalt: true });
+  klickPx(S, T[i1].x, T[i1].y, 0, { umschalt: true });
   const b = mengeText(S.wahl);
   // freie Stelle in der Draufsicht (weit weg von allen Symbolen)
   let frei = null;
@@ -121,28 +127,35 @@ pruefeTreffer('Silberlanze', gs);
       if (T.every((t) => Math.hypot(t.x - x, t.y - y) > 40)) { frei = [x, y]; break; }
   klickPx(S, frei[0], frei[1]);
   const c = mengeText(S.wahl);
-  zeile('Klick | Strg-Klick | Umschalt-Klick | Leere', '{3} → {3,5} → {5} → {}', `${a} → ${b} → ${c}`, a === '{3,5}' && b === '{5}' && c === '{}');
+  const sa = mengeText(new Set([...g1, ...g2])), sb = mengeText(new Set(g2));
+  zeile('Gruppe | Strg + 2. Gruppe | Umschalt 1. Gruppe | Leere', sa + ' → ' + sb + ' → {}', `${a} → ${b} → ${c}`, a === sa && b === sb && c === '{}');
   klickPx(S, T[4].x, T[4].y, 2);
-  const r = S.rufe.at(-1);
-  zeile('Rechtsklick Turm 4', 'weiseZu(null, [4]), Auswahl unverändert', r ? `(${r.id}, [${r.tuerme}]) ${mengeText(S.wahl)}` : 'kein Aufruf',
-    r && r.id === null && r.tuerme.join() === '4' && S.wahl.size === 0);
+  const r = S.rufe.at(-1), g4 = [...gruppeMenge(g, 4)].join();
+  zeile('Rechtsklick Turm 4 = ganze Gruppe', 'weiseZu(null, [' + g4 + ']), Auswahl unverändert', r ? `(${r.id}, [${r.tuerme}]) ${mengeText(S.wahl)}` : 'kein Aufruf',
+    r && r.id === null && r.tuerme.join() === g4 && S.wahl.size === 0);
   // Gruppen — Erwartung unabhängig aus den Turmdaten
-  const tu = g.flak.tuerme, schwer = (t) => t.typ === 'schwer';
+  // R49: Sektor-Gruppen — Erwartung unabhängig aus Turmdaten (Bug/Heck an der Mitte der Leichten, Backbord = x ≥ 0)
+  const tu = g.flak.tuerme, schwer = (t) => t.typ === 'schwer', L = (t) => t.lafette ?? t;
+  const zs = tu.filter((t) => !schwer(t)).map((t) => L(t).z), zm = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const menge = (f) => new Set(tu.map((t, i) => (f(t) ? i : -1)).filter((i) => i >= 0));
   const soll = {
-    oben: new Set(tu.map((t, i) => (!schwer(t) && t.lafette.oben !== false ? i : -1)).filter((i) => i >= 0)),
-    unten: new Set(tu.map((t, i) => (!schwer(t) && t.lafette.oben === false ? i : -1)).filter((i) => i >= 0)),
-    schwer: new Set(tu.map((t, i) => (schwer(t) ? i : -1)).filter((i) => i >= 0)),
+    'bug-bb': menge((t) => !schwer(t) && L(t).z >= zm && L(t).x >= 0),
+    'bug-stb': menge((t) => !schwer(t) && L(t).z >= zm && L(t).x < 0),
+    'heck-bb': menge((t) => !schwer(t) && L(t).z < zm && L(t).x >= 0),
+    'heck-stb': menge((t) => !schwer(t) && L(t).z < zm && L(t).x < 0),
+    haupt: menge(schwer),
     alle: new Set(tu.map((_, i) => i)),
   };
+  zeile('Gruppen (Knöpfe)', 'BUG BB … HAUPTB. + ALLE', A.knoepfe.map((k) => k.text).join(' · '), A.knoepfe.length === Object.values(soll).filter((m) => m.size).length);
   for (const k of A.knoepfe) {
     S.wahl.clear(); S.wahl.add(99);
     klickPx(S, k.x + k.w / 2, k.y + k.h / 2);
     zeile('Gruppe ' + k.id, mengeText(soll[k.id]), mengeText(S.wahl), gleicheMenge(S.wahl, soll[k.id]));
   }
   S.wahl.clear(); S.wahl.add(0);
-  const kS = A.knoepfe.find((k) => k.id === 'schwer');
+  const kS = A.knoepfe.find((k) => k.id === 'haupt');
   klickPx(S, kS.x + kS.w / 2, kS.y + kS.h / 2, 0, { strg: true });
-  const sollDazu = new Set([0, ...soll.schwer]);
+  const sollDazu = new Set([0, ...soll.haupt]);
   zeile('Strg + HAUPTBATT. bei Auswahl {0}', mengeText(sollDazu), mengeText(S.wahl), gleicheMenge(S.wahl, sollDazu));
 }
 
@@ -184,7 +197,7 @@ pruefeTreffer('Silberlanze', gs);
   S.wahl.clear(); const vorher = S.rufe.length;
   klickPx(S, bb.x, bb.y);
   zeile('Klick Kontakt 12 ohne Auswahl', 'kein weiseZu + Hinweis', `${S.rufe.length - vorher} Aufrufe · „${S.meld.at(-1)}“`,
-    S.rufe.length === vorher && /erst türme/i.test(S.meld.at(-1) ?? ''));
+    S.rufe.length === vorher && /erst eine geschützgruppe/i.test(S.meld.at(-1) ?? ''));
   S.wahl.add(7); klickPx(S, sb.x, sb.y); // Turm 7 → 13
   klickPx(S, v.x, v.y, 2);
   const r2 = S.rufe.at(-1);
@@ -277,7 +290,8 @@ pruefeTreffer('Silberlanze', gs);
   // echtes Gefecht: 20 s laufen lassen, alle 5 Schritte zeichnen, zwischendurch Zuweisen per Klick
   const ge = erstelleGefecht(), E = aufbau(ge);
   let fehler = null, kontakte = 0, gezeichnet = 0;
-  E.fl.klick(...px2uv(E, E.fl.ansicht.knoepfe[3].x + 4, E.fl.ansicht.knoepfe[3].y + 4)); // ALLE
+  const kA = E.fl.ansicht.knoepfe.find((k) => k.id === 'alle');
+  E.fl.klick(...px2uv(E, kA.x + 4, kA.y + 4)); // ALLE
   for (let k = 0; k < 20 * 60 && !fehler; k++) {
     ge.schritt(DT, { hebel: 0.3 }, { feuerFrei: true, folgen: true, schirmAbstand: 800, v0: 1100 });
     if (k % 5) continue;
